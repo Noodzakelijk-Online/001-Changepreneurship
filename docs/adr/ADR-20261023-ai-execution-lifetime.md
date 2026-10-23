@@ -211,6 +211,29 @@ approval retry identity and end-user waiting UI still require implementation.
 Do not remove the inactive-ingress gate or claim whole-local-stop from a passing
 foundation test or a manually recorded completion.
 
+## Internal HTTP/auth integration under verification — 2026-10-23
+
+The [current integration checkpoint](../verification/2026-10-23-owned-http-authentication-registry.md)
+implements the actual fixed HTTP caller: prepare-before-forwarding, atomic
+scalar-authentication/binding, matching parent ACK before founder hydration,
+pinned scalar quota/method/consent paths, private binding through billing/SDK
+admission/disclosure and independent sealing after original native cleanup.
+Expiry after a binding lock wait rolls back the prospective owner binding.
+Authenticated does not mean bound; method-only and consent-denial identities
+cannot authorize founder reads. Control uncertainty does not authorize replay.
+
+The current285 distinct scoped passing checks include all three original
+actual-erasure phases: preparation, SDK-exited and post-resolution each retain
+the original live HTTP owner and refuse completed deletion. Eight of nine
+individual registered HTTP cases also pass; settlement-ACK-loss remains red
+before the intended fault, with native DEADLINE and no loopback POST. Cold
+registry/SDK startup and fixture pre-ready HTTPX import still need measurement
+and a proved bounded design, not larger time limits. Earlier timeouts are
+historical, not converted to passes. Full HTTP acceptance, public activation,
+durable retry authority, complete end-user waiting UX and release/operator
+proof remain open. Earlier checkpoints above are historical, not a claim that
+all those callers or user-facing outcomes are now production accepted.
+
 ## Required acceptance before activation
 
 The [bounded outer-control prerequisite](../verification/2026-10-23-outer-http-registry-control.md)

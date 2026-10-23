@@ -35,7 +35,7 @@ class RegisteredOutcome:
 
 
 def run_registered_groq(database_url, user_id, reservation_id, attempt_key,
-        request, api_key, *, deadline):
+        request, api_key, *, deadline, outer_binding=None):
     """Use a committed raw reservation; caller must release old owner locks.
 
     The SDK phase reserves a separate tail for durable exit ACK and registry
@@ -49,7 +49,8 @@ def run_registered_groq(database_url, user_id, reservation_id, attempt_key,
     native = NativeOutcome('UNKNOWN', 'CONTROL_UNAVAILABLE', False, False, False)
     status, confirmed = None, False
     try:
-        channel = RegistryChannel(database_url, user_id, reservation_id, attempt_key, deadline=deadline)
+        channel = RegistryChannel(database_url, user_id, reservation_id, attempt_key, deadline=deadline,
+            **({'outer_binding': outer_binding} if outer_binding is not None else {}))
 
         def stop_requested(work_deadline):
             return is_capability_stopped(AI_PROVIDER) or channel.stop_requested(work_deadline)

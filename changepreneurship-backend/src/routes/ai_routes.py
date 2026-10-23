@@ -994,6 +994,10 @@ def get_insights_report():
           report: { entrepreneur, venture, alignment, readiness, consensus, ... }
         }
     """
+    from src.services.insights_owned_auth import owned_early_response
+    early = owned_early_response()
+    if early is not None:
+        return early
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code

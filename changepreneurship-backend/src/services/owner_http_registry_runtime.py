@@ -1,8 +1,9 @@
-"""Prewarmed outer-lifetime control, not yet wired into the HTTP/auth route.
+"""Prewarmed outer-lifetime control for the fixed internal HTTP/auth route.
 
-No SQL, cold process creation, payload, endpoint override or native-exit claim
-comes from an admitted request. An independent prewarmed sealer survives primary
-ACK uncertainty. It never recreates rows or infers SDK/provider completion.
+No parent-side SQL, cold process creation, body/prompt, endpoint override or
+native-exit claim comes from an admitted request. Scalar credentials go only to
+the primary's fixed authentication operation. An independent prewarmed sealer
+survives primary ACK uncertainty, never recreates rows or infers SDK completion.
 """
 import os
 from pathlib import Path
@@ -39,6 +40,28 @@ def _authority_wire(authority):
     binding = _authority(authority)
     return {name: getattr(binding, name) for name in OwnerHTTPBinding.__slots__} | {
         'exit_capability': authority.exit_capability}
+
+
+def _binding_wire(binding):
+    from src.services.owner_http_operation_service import _binding
+    _binding(binding)
+    return {name: getattr(binding, name) for name in OwnerHTTPBinding.__slots__}
+
+
+def _wire_binding(value):
+    from src.services.owner_http_operation_service import _binding
+    if not isinstance(value, dict) or set(value) != set(OwnerHTTPBinding.__slots__):
+        raise ValueError('Invalid private outer binding')
+    return _binding(OwnerHTTPBinding(*(value[key] for key in OwnerHTTPBinding.__slots__)))
+
+
+def _valid_authentication(value):
+    if (not isinstance(value, dict) or set(value) != {'owner_id', 'session_id', 'status_code'}
+            or type(value['status_code']) is not int or value['status_code'] not in (200, 401, 403)):
+        return False
+    if value['status_code'] in (200, 403):
+        return all(type(value[key]) is int and value[key] > 0 for key in ('owner_id', 'session_id'))
+    return value['owner_id'] is None and value['session_id'] is None
 
 
 def _wire_authority(value):
@@ -99,7 +122,7 @@ class _OuterRegistryProcess(_PrewarmedInsightsProcess):
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0)
 
     def rpc(self, operation, deadline, **fields):
-        allowed = ('prepare', 'bind') if self._role == 'primary' else ('exit', 'unknown')
+        allowed = ('prepare', 'bind', 'authenticate-bind') if self._role == 'primary' else ('exit', 'unknown')
         if operation not in allowed or not _valid_deadline(deadline):
             raise OuterRegistryUnavailable('Outer registry operation unavailable')
         if not self._ownership.acquire(blocking=False):
@@ -131,8 +154,9 @@ class OwnerHTTPRegistry:
     Construct outside admission. prepare/bind use only the primary; finish can
     still seal the known identity after a lost primary ACK. finish accepts no
     boolean, PID or child JSON; it observes the retained native lifetime itself.
-    Scalar authentication and actual HTTP claim forwarding are separate callers
-    still to be implemented. A source caller cannot use this as a public API.
+    Scalar authentication/binding share one committed transaction. Only the
+    child binding, never the exit secret, is forwarded by the fixed HTTP caller.
+    A source caller cannot use this as a public API.
     """
     def __init__(self, owner, database_url, *, startup_deadline):
         if (not isinstance(owner, _PrewarmedInsightsProcess) or owner._process is None
@@ -207,6 +231,25 @@ class OwnerHTTPRegistry:
     def _original(self):
         return self._owner._process is self._process and self._owner._job is self._job
 
+    def authenticate_and_bind(self, selected_token, *, bind_for_ai, deadline):
+        """One scalar-authentication/binding attempt; no user ID from child JSON."""
+        if (not isinstance(selected_token, str) or not 1 <= len(selected_token) <= 8192
+                or type(bind_for_ai) is not bool):
+            raise ValueError('Selected credential required')
+        if not self._lock.acquire(blocking=False):
+            raise OuterRegistryUnavailable('Concurrent outer lifetime operation denied')
+        try:
+            if not self._prepared or self._bind_attempted or self._result is not None or not self._original_live():
+                raise OuterRegistryUnavailable('Outer authentication unavailable')
+            self._bind_attempted = True
+            value = self._primary.rpc('authenticate-bind', deadline,
+                selected_token=selected_token, bind_for_ai=bind_for_ai)
+            if not _valid_authentication(value):
+                raise OuterRegistryUnavailable('Outer authentication unconfirmed')
+            return value
+        finally:
+            self._lock.release()
+
     def _original_live(self):
         return (self._original() and not self._owner._closed and not self._owner._expired.is_set()
             and not self._owner._invalid.is_set() and self._process.poll() is None)
@@ -249,7 +292,10 @@ class OwnerHTTPRegistry:
         try:
             if self._result is not None:
                 return self._result  # immutable observation, never mutation replay
-            native_deadline = deadline - 1.75
+            # Preserve one absolute budget even on short denial/stall paths.
+            # Keep most of the available tail for the independent sealer, but
+            # do not manufacture an already-expired native cleanup deadline.
+            native_deadline = deadline - min(1.75, max(0, deadline - monotonic()) * 0.6)
             primary_clean = self._close(self._primary, native_deadline)
             original = self._original()
             owner_clean = self._close(self._owner, native_deadline) if original else False
@@ -272,7 +318,8 @@ class OwnerHTTPRegistry:
             value, confirmed = None, False
             if self._prepare_attempted and self._sealer is not None:
                 try:
-                    value = self._sealer.rpc('exit' if exited and primary_clean else 'unknown', deadline - 0.25)
+                    value = self._sealer.rpc('exit' if exited and primary_clean else 'unknown',
+                        deadline - min(0.25, max(0, deadline - monotonic()) * 0.2))
                     confirmed = exited and primary_clean and _valid_status(value, confirmed=True)
                     if not _valid_status(value, confirmed=bool(confirmed)):
                         value, confirmed = None, False

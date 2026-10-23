@@ -738,12 +738,12 @@ class RegisteredInsightsContext(_PrivateInsightsValue):
   Never serialize this object: it contains founder input and database credentials.
   """
   __slots__ = ('user_id', 'reservation_id', 'attempt_key', 'request_identity',
-    'request_json', 'database_url', 'deadline')
+    'request_json', 'database_url', 'deadline', 'outer_binding')
 
   def __init__(self, user_id, reservation_id, attempt_key, request_identity,
-      request_json, database_url, deadline):
+      request_json, database_url, deadline, outer_binding=None):
     values = (user_id, reservation_id, attempt_key, request_identity,
-      request_json, database_url, deadline)
+      request_json, database_url, deadline, outer_binding)
     for name, value in zip(self.__slots__, values, strict=True):
       object.__setattr__(self, name, value)
 
@@ -1059,12 +1059,12 @@ class InsightsReportService:
 
     return report
 
-  def bind_registered_generation(self, user_id, reservation_id, prompt, *, deadline):
+  def bind_registered_generation(self, user_id, reservation_id, prompt, *, deadline, outer_binding=None):
     """Bind server-owned scalars after explicit parent transaction handoff.
 
     Does not query, commit, rollback or remove the caller's session. The broker
     independently checks the actual committed reservation and current consent.
-    This internal seam is not yet invoked by the HTTP route.
+    The fixed internal approved HTTP route supplies its private outer binding.
     """
     from src.models.assessment import db
     from src.models.credits import AI_INSIGHTS_ATTEMPT_PREFIX
@@ -1077,13 +1077,16 @@ class InsightsReportService:
       raise ValueError('Explicit parent transaction handoff is required')
     if db.engine.url.drivername != 'postgresql+psycopg':
       raise ValueError('Registered insights require the supported PostgreSQL driver')
+    if outer_binding is not None:
+      from src.services.owner_http_operation_service import _binding
+      _binding(outer_binding)
     request = self._provider_request(prompt)
     request_json = json.dumps(request, ensure_ascii=True, sort_keys=True,
       separators=(',', ':'), allow_nan=False)
     identity = self._cache_key(user_id, prompt, provider_request=request)
     attempt_key = AI_INSIGHTS_ATTEMPT_PREFIX + hashlib.sha256(identity.encode('utf-8')).hexdigest()
     return RegisteredInsightsContext(user_id, reservation_id, attempt_key, identity,
-      request_json, db.engine.url.render_as_string(hide_password=False), deadline)
+      request_json, db.engine.url.render_as_string(hide_password=False), deadline, outer_binding)
 
   def generate_registered_report(self, context, assessment_data, *, prompt):
     """One native registered generation with private typed control evidence.
@@ -1098,7 +1101,7 @@ class InsightsReportService:
     if type(context) is not RegisteredInsightsContext:
       raise ValueError('A private registered insights context is required')
     expected = self.bind_registered_generation(context.user_id, context.reservation_id,
-      prompt, deadline=context.deadline)
+      prompt, deadline=context.deadline, outer_binding=context.outer_binding)
     if context != expected:
       raise ValueError('Registered insights bindings changed')
     if (self.configured_provider != self.PROVIDER
@@ -1107,7 +1110,8 @@ class InsightsReportService:
       raise ValueError('Registered insights provider is unavailable')
     outcome = controller.run_registered_groq(context.database_url, context.user_id,
       context.reservation_id, context.attempt_key, json.loads(context.request_json),
-      self.groq_key, deadline=context.deadline)
+      self.groq_key, deadline=context.deadline, **({'outer_binding': context.outer_binding}
+        if context.outer_binding is not None else {}))
     # Inspect control evidence BEFORE interpreting any provider report content.
     if (type(outcome) is not controller.RegisteredOutcome
         or not isinstance(outcome.native, NativeOutcome)

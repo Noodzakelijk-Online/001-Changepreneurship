@@ -39,7 +39,7 @@ class RegistryChannel:
     no reconnect/retry operation; a failed exchange permanently fences it.
     Popen creation itself retains documented platform interruption limits.
     """
-    def __init__(self, database_url, user_id, reservation_id, attempt_key, *, deadline):
+    def __init__(self, database_url, user_id, reservation_id, attempt_key, *, deadline, outer_binding=None):
         if (sys.platform not in ('win32', 'linux') or type(deadline) not in (int, float)
                 or not math.isfinite(deadline) or not 0 < deadline - monotonic() <= 120):
             raise ValueError('Invalid registry lifetime budget')
@@ -58,6 +58,9 @@ class RegistryChannel:
         self.cleanup_confirmed = False
         config = {'database_url': database_url, 'user_id': user_id, 'reservation_id': reservation_id,
             'attempt_key': attempt_key, 'incarnation': self.incarnation}
+        if outer_binding is not None:
+            from src.services.owner_http_registry_runtime import _binding_wire
+            config['outer_binding'] = _binding_wire(outer_binding)
         raw = self._encode(config)
         startup_deadline = min(deadline - 0.25, monotonic() + 5)
         try:

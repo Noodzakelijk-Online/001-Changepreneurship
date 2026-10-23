@@ -31,6 +31,33 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Internal HTTP/auth outer-registry integration under verification — 2026-10-23
+
+The [current internal integration](verification/2026-10-23-owned-http-authentication-registry.md)
+now prepares the outer row before forwarding a request; atomically authenticates
+scalar session identity and binds the owner before matching parent ACK; pins
+subsequent auth/quota to that identity; propagates the binding through actual
+charge/SDK/disclosure; and requires independent outer sealing after original
+native exit/cleanup before returning a response. Authenticated method/consent
+denials remain scalar-only, with quota and credential-source policy preserved.
+
+Current scoped proof is285 distinct passing checks. In addition to78 actual PG
+policy/control/auth RPC and183 protocol/shared policy/auth/method/quota/SDK
+service cases, bounded individual actual HTTP selections pass eight registered
+route cases,13 owned HTTP controls and all three original erasure phases.
+The original no-completed-deletion-while-HTTP-owner-alive reproducer is green3/3.
+The ninth registered case, settlement-ACK-loss, remains red before its intended
+fault: native DEADLINE, no loopback POST, no settlement marker, no OOM. Fixture
+pre-ready HTTPX import and cold registry/SDK startup still require separate
+measurement; the complete release gate has not passed. Earlier module timeouts
+and RAM-floor refusals remain recorded. Time and memory limits were not relaxed.
+
+The settlement-path deadline failure, full HTTP/runtime verification,
+durable approval/idempotency, pre-Flask ingress/body ownership and pool lifecycle,
+visible bilingual waiting UX, supported-runtime/full product/release and operator
+gates remain open. Public ingress is inactive; main/inspection are not promoted,
+no retained data or deployed schema is changed, and maintenance remains paused.
+
 ## Bounded outer-registry control prerequisite — 2026-10-23
 
 The [new native control path](verification/2026-10-23-outer-http-registry-control.md)

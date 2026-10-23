@@ -65,9 +65,18 @@ def main():
             command = read_frame()
             operation, sequence = command.get('op'), command.get('seq')
             if (type(sequence) is not int or sequence != expected
-                    or operation not in (('prepare', 'bind') if config['role'] == 'primary' else ('exit', 'unknown'))):
+                    or operation not in (('prepare', 'bind', 'authenticate-bind') if config['role'] == 'primary' else ('exit', 'unknown'))):
                 raise ValueError('Invalid outer registry command')
-            if operation == 'bind':
+            if operation == 'authenticate-bind':
+                if (set(command) != {'op', 'seq', 'selected_token', 'bind_for_ai'} or not prepared or bound
+                        or not isinstance(command['selected_token'], str)
+                        or not 1 <= len(command['selected_token']) <= 8192
+                        or type(command['bind_for_ai']) is not bool):
+                    raise ValueError('Invalid outer registry authentication')
+                bound = True
+                value = operations.authenticate_and_bind_owner(authority.binding,
+                    command['selected_token'], bind_for_ai=command['bind_for_ai'])
+            elif operation == 'bind':
                 if (set(command) != {'op', 'seq', 'user_id'} or not prepared or bound
                         or type(command['user_id']) is not int or command['user_id'] <= 0):
                     raise ValueError('Invalid outer registry binding')

@@ -41,11 +41,16 @@ def main():
     arm_parent_guard(int(sys.argv[1]))
     emit({'kind': 'ready', 'version': 1})
     config = read_frame()
-    if (set(config) != {'database_url', 'user_id', 'reservation_id', 'attempt_key', 'incarnation'}
+    keys = {'database_url', 'user_id', 'reservation_id', 'attempt_key', 'incarnation'}
+    if (set(config) not in (keys, keys | {'outer_binding'})
             or any(type(config[key]) is not int or config[key] <= 0 for key in ('user_id', 'reservation_id'))
             or not isinstance(config['database_url'], str) or not 1 <= len(config['database_url']) <= 8192):
         raise ValueError('Invalid registry configuration')
     incarnation = str(UUID(config['incarnation']))
+    outer_binding = None
+    if 'outer_binding' in config:
+        from src.services.owner_http_registry_runtime import _wire_binding
+        outer_binding = _wire_binding(config['outer_binding'])
     logging.disable(logging.CRITICAL)
     from flask import Flask
     from sqlalchemy.engine import make_url
@@ -71,7 +76,8 @@ def main():
     db.init_app(app)
     user_id = config['user_id']
     with app.app_context():
-        claim = executions.prepare_execution(user_id, config['reservation_id'], config['attempt_key'], incarnation)
+        claim = executions.prepare_execution(user_id, config['reservation_id'], config['attempt_key'], incarnation,
+            **({'outer_binding': outer_binding} if outer_binding is not None else {}))
         emit({'kind': 'prepared', 'seq': 0, 'execution_id': claim.execution_id, 'token': claim.token})
         expected = 1
         while True:
@@ -90,7 +96,8 @@ def main():
                 if set(command) != {'seq', 'op'}:
                     raise ValueError('Invalid registry operation fields')
                 if operation == 'admit':
-                    value = executions.admit_execution(user_id, claim)
+                    value = executions.admit_execution(user_id, claim,
+                        **({'outer_binding': outer_binding} if outer_binding is not None else {}))
                 elif operation == 'poll':
                     value = executions.execution_stop_requested(user_id, claim)
                 else:

@@ -16,6 +16,7 @@ from sqlalchemy import text
 
 from src.models.ai_execution import AIExecution
 from src.models.assessment import db
+from src.models.owner_http_operation import OwnerHTTPOperation
 from src.models.credits import AI_INSIGHTS_CREDIT_DESCRIPTION, CreditLedgerEntry
 from src.models.data_consent_log import CATEGORY_AI_PROCESSING, record_consent
 from src.routes import ai_routes
@@ -79,11 +80,19 @@ def test_actual_registered_approved_http_retains_authority_until_acceptance(
 
         def send(raw, deadline):
             acknowledgement = json.loads(raw)
+            if acknowledgement.get('kind') == 'authentication-result' and acknowledgement['value']['status_code'] == 200:
+                with app.app_context():
+                    outer = db.session.get(OwnerHTTPOperation, runner._registry.binding.operation_id)
+                    assert outer.user_id == owner and outer.local_state == 'RUNNING'
+                    assert outer.exit_confirmed_at is None
+                    assert runner._process.poll() is None
+                assert acknowledgement['value']['owner_id'] == owner
             if acknowledgement.get('kind') == 'accept' and 'incarnation' in acknowledgement:
                 with app.app_context():
                     execution = AIExecution.query.filter_by(user_id=owner).one()
                     row = db.session.get(CreditLedgerEntry, execution.reservation_id)
                     assert execution.local_state == 'EXIT_CONFIRMED' and execution.provider_outcome == 'SUCCEEDED'
+                    assert execution.outer_operation_id == runner._registry.binding.operation_id
                     assert str(UUID(execution.executor_incarnation)) == execution.executor_incarnation
                     assert row.status == 'CHARGED'
                     assert credit_service._parse_attempt_reconciliation_description(row.description)
@@ -133,14 +142,31 @@ def test_actual_registered_approved_http_retains_authority_until_acceptance(
             started = monotonic()
             result = runner.request(method='POST', headers=headers, body=body,
                 peer='192.0.2.18', deadline=monotonic() + 15)
-            assert result.local_exit_confirmed and result.cleanup_confirmed
+            assert result.local_exit_confirmed and result.cleanup_confirmed, (
+                result.reason, result.local_exit_confirmed, result.cleanup_confirmed,
+                None if runner._registry._result is None else (
+                    runner._registry._result.status, runner._registry._result.reason,
+                    runner._registry._result.local_exit_confirmed, runner._registry._result.cleanup_confirmed))
             if mode in ('raw-rebegin', 'close-mutation', 'redis-lease-loss',
                     'settlement-ack-loss', 'resolution-ack-loss'):
+                with app.app_context():
+                    execution_status = db.session.query(AIExecution.admission_state,
+                        AIExecution.local_state, AIExecution.provider_outcome).filter_by(user_id=owner).all()
+                wire = {} if result.value is None else json.loads(base64.b64decode(result.value['body']))
+                control_status = control_path.with_suffix('.execution.json')
+                control_status = json.loads(control_status.read_text(encoding='ascii')) if control_status.exists() else None
+                assert control_path.exists(), json.dumps([result.status, result.reason,
+                    None if result.value is None else result.value['status_code'],
+                    wire.get('error_code'), wire.get('execution_status'),
+                    [tuple(row) for row in execution_status], len(posts), ready, control_status])
                 assert control_path.read_text(encoding='ascii') == mode
             if mode == 'backend-loss':
                 assert controls == ['original-backend-blocked-and-revocation-committed']
             if mode == 'missing-ack':
-                assert 14 <= monotonic() - started < 15.5
+                # The original15s total budget now reserves2.25s for the
+                # outer lifetime tail. Observe watchdog expiry of the work
+                # phase, not a delay that consumes the sealer's cleanup tail.
+                assert 12.5 <= monotonic() - started < 15.5
             successful = mode in ('success', 'redis-lease-loss')
             if successful:
                 assert result.status == 'response', result.reason
@@ -167,6 +193,8 @@ def test_actual_registered_approved_http_retains_authority_until_acceptance(
         assert runner._process.stdin.closed and runner._process.stdout.closed
     with app.app_context():
         db.session.remove()
+        outer = OwnerHTTPOperation.query.filter_by(user_id=owner).one()
+        assert outer.local_state == 'EXIT_CONFIRMED' and outer.exit_confirmed_at is not None
         rows = CreditLedgerEntry.query.filter_by(user_id=owner, action_type='ai_insights_report').all()
         if mode == 'invalid-quote':
             assert rows == [] and AIExecution.query.filter_by(user_id=owner).count() == 0
@@ -181,7 +209,9 @@ def test_actual_registered_approved_http_retains_authority_until_acceptance(
                 execution = AIExecution.query.filter_by(user_id=owner).one()
                 public = json.dumps(payload)
                 for private in (execution.executor_incarnation, execution.executor_claim_hash,
-                        execution.request_fingerprint, configuration['api_key'], configuration['database_url']):
+                        execution.request_fingerprint, outer.id, outer.binding_claim_hash,
+                        outer.exit_capability_hash, outer.supervisor_incarnation, outer.worker_incarnation,
+                        outer.request_incarnation, configuration['api_key'], configuration['database_url']):
                     assert private not in public
             else:
                 if mode == 'resolution-ack-loss':

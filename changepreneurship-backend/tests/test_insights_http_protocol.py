@@ -12,6 +12,137 @@ from src.services.insights_http_runtime import (
 from src.services.insights_http_worker import _exchange
 
 
+@pytest.mark.parametrize('case', ['valid', 'nonce', 'operation', 'incarnation', 'source', 'token', 'extra', 'exit-capability'])
+def test_outer_authentication_frame_is_exact_request_and_operation_bound(case):
+    from src.services.insights_http_runtime import _authentication_frame
+    from src.services.owner_http_registry_runtime import _binding_wire, _wire_binding
+    from src.services.owner_http_operation_service import new_operation_authority
+    authority = new_operation_authority()
+    binding = authority.binding
+    wire = _binding_wire(binding)
+    assert authority.exit_capability not in json.dumps(wire)
+    assert _wire_binding(wire).operation_id == binding.operation_id
+    frame = {'kind': 'authenticate-bind', 'nonce': '1' * 32,
+        'incarnation': binding.request_incarnation, 'operation_id': binding.operation_id,
+        'selected_token': 'synthetic-cookie', 'credential_source': 'cookie'}
+    headers = [['Authorization', 'Bearer '], ['Cookie', 'session_token=synthetic-cookie']]
+    if case == 'nonce':
+        frame['nonce'] = 'invalid'
+    elif case == 'operation':
+        frame['operation_id'] = 'different'
+    elif case == 'incarnation':
+        frame['incarnation'] = '2' * 32
+    elif case == 'source':
+        frame['credential_source'] = 'header'
+    elif case == 'token':
+        frame['selected_token'] = 'different'
+    elif case == 'extra':
+        frame['user_id'] = 1
+    elif case == 'exit-capability':
+        wire['exit_capability'] = authority.exit_capability
+        with pytest.raises(ValueError):
+            _wire_binding(wire)
+    assert _authentication_frame(frame, binding, headers) is (case in ('valid', 'exit-capability'))
+
+
+@pytest.mark.parametrize('header,cookie', [('Bearer synthetic-header', 'synthetic-cookie'),
+    ('raw-synthetic', 'synthetic-cookie'), ('Bearer  ', 'synthetic-cookie'), ('', 'synthetic-cookie'), ('', '')])
+def test_parent_and_actual_flask_select_identical_credential_source(header, cookie):
+    from src.services.insights_http_runtime import _selected_credential
+    from src.utils.auth import get_session_credential
+    headers = [['Authorization', header], ['Cookie', 'session_token=' + cookie]]
+    app = Flask('owned-credential-parity')
+    with app.test_request_context(headers=dict(headers)):
+        assert _selected_credential(headers) == get_session_credential()
+
+
+@pytest.mark.parametrize('changed', ['nonce', 'operation_id', 'incarnation', 'extra', 'invalid-identity'])
+def test_actual_exchange_never_enters_view_after_a_mismatched_authentication_ack(changed):
+    from src.services.insights_http_runtime import _acceptance, _authentication_result, _mark_pending_transport
+    from src.services.insights_owned_auth import install_owned_authentication
+    from src.services.owner_http_registry_runtime import _binding_wire
+    from src.services.owner_http_operation_service import new_operation_authority
+    app, frames, entered = Flask('owned-auth-ack-' + changed), [], []
+    from src.utils.api_policy import configure_api_policy
+    configure_api_policy(app, allowed_origins=['https://app.example.test'])
+    _mark_pending_transport(app)
+    install_owned_authentication(app)
+    binding = new_operation_authority().binding
+
+    @app.post('/api/ai/insights-report')
+    def view():
+        entered.append(True)
+        raise AssertionError('A mismatched ACK entered the founder route')
+
+    def acknowledge():
+        frame = frames[-1]
+        if frame['kind'] != 'authenticate-bind':
+            return _acceptance(frame)
+        value = _authentication_result(frame, {'owner_id': 1, 'session_id': 1, 'status_code': 200})
+        if changed in ('nonce', 'operation_id', 'incarnation'):
+            value[changed] = 'different'
+        elif changed == 'extra':
+            value['extra'] = True
+        else:
+            value['value']['owner_id'] = None
+        return value
+
+    _exchange(app, {'request': _request(), 'deadline': monotonic() + 2,
+        'incarnation': binding.request_incarnation, 'outer_binding': _binding_wire(binding)}, frames.append, acknowledge)
+    assert entered == []
+    assert [frame['kind'] for frame in frames] == ['authenticate-bind', 'response-ready', 'context-closed']
+    assert frames[1]['status_code'] == 500
+
+
+def test_http_watchdog_and_close_never_target_a_substituted_process_handle():
+    """Adapter regression only; native controller substitution has its own PG proof."""
+    from types import SimpleNamespace
+    from src.services.insights_http_runtime import InsightsHTTPRunner
+    killed, finished = [], []
+    original = SimpleNamespace(kill=lambda: killed.append('original'))
+    replacement = SimpleNamespace(kill=lambda: killed.append('replacement'))
+    runner = object.__new__(InsightsHTTPRunner)
+    runner._registry = SimpleNamespace(_original=lambda: False, _process=original,
+        finish=lambda **_kwargs: finished.append(True))
+    runner._process, runner._outer_finishing = replacement, False
+    runner._kill()
+    assert killed == ['original']
+    assert runner.close(deadline=monotonic() + 1) is False
+    assert killed == ['original'] and finished == [True]
+
+
+def test_invalid_owned_credential_still_reaches_the_ip_quota_then_scalar_denial():
+    from src.services.insights_http_runtime import _acceptance, _authentication_result, _mark_pending_transport
+    from src.services.insights_owned_auth import install_owned_authentication, owned_early_response
+    from src.services.owner_http_registry_runtime import _binding_wire
+    from src.services.owner_http_operation_service import new_operation_authority
+    from src.utils.api_policy import configure_api_policy
+    from src.utils.limiter import authenticated_user_or_ip
+    app, frames, quotas = Flask('owned-invalid-ip-quota'), [], []
+    configure_api_policy(app, allowed_origins=['https://app.example.test'])
+    install_owned_authentication(app)
+    _mark_pending_transport(app)
+    binding = new_operation_authority().binding
+
+    @app.before_request
+    def quota():
+        quotas.append(authenticated_user_or_ip())
+
+    @app.post('/api/ai/insights-report')
+    def view():
+        return owned_early_response()
+
+    def acknowledge():
+        frame = frames[-1]
+        return (_authentication_result(frame, {'owner_id': None, 'session_id': None, 'status_code': 401})
+            if frame['kind'] == 'authenticate-bind' else _acceptance(frame))
+
+    _exchange(app, {'request': _request(), 'deadline': monotonic() + 2,
+        'incarnation': binding.request_incarnation, 'outer_binding': _binding_wire(binding)}, frames.append, acknowledge)
+    assert quotas == ['192.0.2.8']
+    assert frames[1]['status_code'] == 401 and frames[-1]['kind'] == 'context-closed'
+
+
 @pytest.mark.parametrize('changed', ['body', 'headers', 'nonce', 'incarnation',
     'digest', 'status', 'extra', 'kind'])
 def test_registered_wire_identity_covers_complete_response_and_request(changed):

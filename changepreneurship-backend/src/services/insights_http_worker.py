@@ -31,11 +31,29 @@ def _exchange(app, payload, emit, read_frame):
         environ['CONTENT_TYPE' if name.lower() == 'content-type'
             else 'HTTP_' + name.upper().replace('-', '_')] = value
     nonce = secrets.token_hex(16)
+    outer_binding = None
+    if 'outer_binding' in payload:
+        from src.services.owner_http_registry_runtime import _wire_binding
+        outer_binding = _wire_binding(payload['outer_binding'])
+
+    def authenticate(token, source):
+        from src.services.insights_http_runtime import _authentication_result
+        from src.services.owner_http_registry_runtime import _valid_authentication
+        frame = {'kind': 'authenticate-bind', 'nonce': secrets.token_hex(16),
+            'incarnation': outer_binding.request_incarnation, 'operation_id': outer_binding.operation_id,
+            'selected_token': token, 'credential_source': source}
+        emit(frame)
+        reply = read_frame()
+        if (not isinstance(reply, dict) or not _valid_authentication(reply.get('value'))
+                or reply != _authentication_result(frame, reply['value']) or monotonic() >= deadline):
+            raise ValueError('Owned authentication acknowledgement is unconfirmed')
+        return reply['value']
     # Unlike test_client/wsgi_app, the context remains pushed through the
     # private acceptance exchange. That alone is NOT evidence of a healthy
     # database transaction or registered execution. Non-preflight 2xx requires
     # the exact approved route claim and retained final-disclosure guard.
-    with app.request_context(environ), (_owned_invocation(deadline, payload['incarnation'])
+    with app.request_context(environ), (_owned_invocation(deadline, payload['incarnation'],
+            outer_binding=outer_binding, authenticate=authenticate if outer_binding is not None else None)
             if 'incarnation' in payload else nullcontext()):
         if monotonic() >= deadline:
             raise TimeoutError('Owned HTTP dispatch expired')
@@ -83,7 +101,7 @@ def _exchange(app, payload, emit, read_frame):
 
 
 def main():
-    if len(sys.argv) != 2 or sys.stdin.buffer.readline(32) != b'CP-INSIGHTS-HTTP-2\n':
+    if len(sys.argv) != 2 or sys.stdin.buffer.readline(32) != b'CP-INSIGHTS-HTTP-3\n':
         return 2
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from src.services.ai_network_worker import arm_parent_guard
@@ -100,7 +118,7 @@ def main():
         _mark_pending_transport(app)
     emit({'kind': 'warm-ready', 'version': 1})
     payload = read_frame()
-    if (set(payload) != {'op', 'request', 'deadline', 'incarnation'} or payload['op'] != 'http'
+    if (set(payload) != {'op', 'request', 'deadline', 'incarnation', 'outer_binding'} or payload['op'] != 'http'
             or not _valid_deadline(payload['deadline'])):
         return 2
     # App logs/stdout cannot become private protocol frames.

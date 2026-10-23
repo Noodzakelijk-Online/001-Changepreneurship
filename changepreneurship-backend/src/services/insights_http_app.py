@@ -72,6 +72,8 @@ def create_insights_http_app(configuration):
     from src.routes.ai_routes import ai_bp
     configure_api_policy(app, allowed_origins=origins)
     app.register_blueprint(ai_bp, url_prefix='/api/ai')
+    from src.services.insights_owned_auth import install_owned_authentication
+    install_owned_authentication(app)  # after origin policy, before quota SQL
     init_limiter(app)
     if limiter.enabled is not True:
         raise RuntimeError('HTTP rate limiter was not enabled')

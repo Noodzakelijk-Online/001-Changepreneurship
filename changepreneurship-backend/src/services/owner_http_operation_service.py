@@ -6,13 +6,14 @@ evidence via bounded registry I/O. Calling this bookkeeping module proves no
 native behavior; no timeout/TTL/PID/child JSON stands in for exit observation.
 """
 from contextlib import contextmanager
+from datetime import datetime
 from hashlib import sha256
 import hmac
 import re
 import secrets
 from uuid import UUID, uuid4
 
-from src.models.assessment import User, db, lock_user_erasure_fences
+from src.models.assessment import User, UserSession, db, lock_user_erasure_fences
 from src.models.ai_execution import utc_now
 from src.models.owner_http_operation import OwnerHTTPOperation
 from src.models.data_consent_log import CATEGORY_AI_PROCESSING, CATEGORY_SENSITIVE, get_user_consent_status
@@ -20,6 +21,10 @@ from src.models.data_consent_log import CATEGORY_AI_PROCESSING, CATEGORY_SENSITI
 
 class OuterOperationUnavailable(RuntimeError):
     """Missing, stale, stopped and wrong-role claims are indistinguishable."""
+
+
+class _AuthenticationExpired(RuntimeError):
+    """Rollback a prospective binding before returning an authentication denial."""
 
 
 class _PrivateValue:
@@ -107,6 +112,7 @@ def _owner_lock(user_id, *, allow_deleted=False):
         User.id == user_id).with_for_update().first()
     if owner is None or (not allow_deleted and owner.is_deleted):
         raise OuterOperationUnavailable('Outer operation unavailable')
+    return owner
 
 
 def _consented(user_id):
@@ -141,22 +147,78 @@ def prepare_operation(authority):
     return True
 
 
+def _bind_owner_locked(binding, user_id):
+    """Caller owns the canonical User fence and the fresh transaction."""
+    row = _claimed_row(binding)
+    if (row.user_id is not None or row.local_state != 'PREPARED'
+            or row.stop_requested_at is not None or row.exit_confirmed_at is not None):
+        raise OuterOperationUnavailable('Outer operation unavailable')
+    if not _consented(user_id):
+        row.local_state, row.stop_requested_at = 'UNKNOWN', utc_now()
+        return False
+    from src.services.ai_execution_service import unresolved_execution_query
+    if unresolved_outer_query(user_id).first() or unresolved_execution_query(user_id).first():
+        raise OuterOperationUnavailable('Outer operation unavailable')
+    row.user_id, row.bound_at, row.local_state = user_id, utc_now(), 'RUNNING'
+    return True
+
+
 def bind_owner(binding, user_id):
     """Trusted scalar authentication supplies owner; no caller JSON owner API."""
     with _transaction():
         _owner_lock(user_id)
-        row = _claimed_row(binding)
-        if (row.user_id is not None or row.local_state != 'PREPARED'
-                or row.stop_requested_at is not None or row.exit_confirmed_at is not None):
-            raise OuterOperationUnavailable('Outer operation unavailable')
-        if not _consented(user_id):
-            row.local_state, row.stop_requested_at = 'UNKNOWN', utc_now()
-            return False
-        from src.services.ai_execution_service import unresolved_execution_query
-        if unresolved_outer_query(user_id).first() or unresolved_execution_query(user_id).first():
-            raise OuterOperationUnavailable('Outer operation unavailable')
-        row.user_id, row.bound_at, row.local_state = user_id, utc_now(), 'RUNNING'
-    return True
+        return _bind_owner_locked(binding, user_id)
+
+
+def authenticate_and_bind_owner(binding, selected_token, *, bind_for_ai):
+    """Authenticate scalars and bind in ONE fresh, explicitly committed TX.
+
+    The selected credential comes from the existing HTTP credential selector,
+    not a claimed user ID. No User/UserSession entity or founder data is loaded.
+    Recheck identity/activity/expiry after canonical User then Session locking;
+    transaction-start time must never hide expiry during a lock wait. For a
+    method-only rejection, authentication does not require AI consent or bind.
+    This private helper is not an endpoint and does not select cookie/header.
+    """
+    _binding(binding)
+    if (not isinstance(selected_token, str) or not 1 <= len(selected_token) <= 8192
+            or type(bind_for_ai) is not bool):
+        raise OuterOperationUnavailable('Outer authentication unavailable')
+    denied = {'owner_id': None, 'session_id': None, 'status_code': 401}
+    try:
+        with _transaction():
+            candidate = db.session.query(UserSession.id, UserSession.user_id).filter_by(
+                session_token=selected_token, is_active=True).first()
+            if candidate is None:
+                return denied
+            owner = _owner_lock(candidate.user_id, allow_deleted=True)
+            session = db.session.query(UserSession.id, UserSession.user_id,
+                UserSession.expires_at, UserSession.is_active).filter_by(
+                    id=candidate.id, user_id=candidate.user_id,
+                    session_token=selected_token).with_for_update().first()
+            if (owner.is_deleted or session is None or session.is_active is not True
+                    or session.expires_at is None or datetime.utcnow() > session.expires_at):
+                return denied
+            status_code = 200
+            if bind_for_ai:
+                if not _bind_owner_locked(binding, candidate.user_id):
+                    status_code = 403
+            else:
+                row = _claimed_row(binding)
+                if (row.user_id is not None or row.local_state != 'PREPARED'
+                        or row.stop_requested_at is not None or row.exit_confirmed_at is not None):
+                    raise OuterOperationUnavailable('Outer operation unavailable')
+            # Binding/consent/pending SQL may itself have waited. Returning a
+            # denial inside _transaction here would COMMIT a RUNNING binding.
+            if datetime.utcnow() > session.expires_at:
+                raise _AuthenticationExpired
+            # A 403 is authenticated but NOT bound. Keeping scalar identity
+            # permits the unchanged per-user quota, not founder-data access.
+            result = {'owner_id': candidate.user_id, 'session_id': candidate.id, 'status_code': status_code}
+    except _AuthenticationExpired:
+        return denied
+    # Positive identity is not observable to the caller before COMMIT returns.
+    return result
 
 
 def require_admission_for_locked_owner(user_id, binding=None):

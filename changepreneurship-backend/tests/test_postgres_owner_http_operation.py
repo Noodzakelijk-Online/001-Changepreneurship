@@ -1,5 +1,6 @@
 """Actual PG lifetime policy/migration, not original-handle exit observation."""
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from hashlib import sha256
 import importlib.util
 import json
@@ -15,7 +16,7 @@ from sqlalchemy import event, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from src.models.ai_execution import AIExecution
-from src.models.assessment import User, db
+from src.models.assessment import User, UserSession, db
 from src.models.credits import AI_INSIGHTS_ATTEMPT_PREFIX, CATEGORY_AI_REASONING, CreditLedgerEntry
 from src.models.data_consent_log import CATEGORY_AI_PROCESSING, DataConsentLog, has_consent, record_consent
 from src.models.owner_http_operation import OwnerHTTPOperation, TRANSITION_GUARD
@@ -25,6 +26,159 @@ from src.services.data_privacy_service import DataPrivacyService
 from tests.test_postgres_ai_boundaries import _seed_user
 from tests.test_postgres_ai_execution_registry import registry
 from tests.test_postgres_insights_http_runtime import redis_server
+
+
+def _session(app, user_id, *, expired=False, active=True):
+    token = 'synthetic-selected-' + uuid4().hex
+    with app.app_context():
+        row = UserSession(user_id=user_id, session_token=token, is_active=active,
+            expires_at=datetime.utcnow() + timedelta(seconds=-1 if expired else 60))
+        db.session.add(row)
+        db.session.commit()
+        identity = row.id
+    return token, identity
+
+
+@pytest.mark.parametrize('case', ['valid', 'unknown', 'expired', 'inactive', 'revoked', 'get-no-consent'])
+def test_outer_scalar_authentication_commit_and_consent_contract(registry, case):
+    app, user_id, authority = _prepared(registry, bound=False)
+    token, session_id = _session(app, user_id, expired=case == 'expired', active=case != 'inactive')
+    if case == 'unknown':
+        token = 'unknown-synthetic-token'
+    with app.app_context():
+        if case in ('revoked', 'get-no-consent'):
+            record_consent(user_id, CATEGORY_AI_PROCESSING, False)
+            db.session.commit()  # persist the actual revocation before fresh authentication
+        loaded = []
+
+        def entity_loaded(_session, instance):
+            if isinstance(instance, (User, UserSession, DataConsentLog)):
+                loaded.append(type(instance).__name__)
+
+        session = db.session()
+        event.listen(session, 'loaded_as_persistent', entity_loaded)
+        try:
+            result = outer.authenticate_and_bind_owner(authority.binding, token,
+                bind_for_ai=case != 'get-no-consent')
+        finally:
+            event.remove(session, 'loaded_as_persistent', entity_loaded)
+        assert loaded == [], 'Authentication hydrated founder/session/consent entities before binding ACK'
+        assert not session.in_transaction()
+        expected = 200 if case in ('valid', 'get-no-consent') else 403 if case == 'revoked' else 401
+        assert result == {'owner_id': user_id if expected in (200, 403) else None,
+            'session_id': session_id if expected in (200, 403) else None, 'status_code': expected}
+        # Read from an independent connection, not the service's identity map.
+        with db.engine.connect() as connection:
+            row = connection.execute(text('SELECT user_id, local_state, stop_requested_at '
+                'FROM owner_http_operation WHERE id=:id'), {'id': authority.binding.operation_id}).one()
+        assert row.user_id == (user_id if case == 'valid' else None)
+        assert row.local_state == ('RUNNING' if case == 'valid' else 'UNKNOWN' if case == 'revoked' else 'PREPARED')
+        assert (row.stop_requested_at is not None) is (case == 'revoked')
+
+
+@pytest.mark.parametrize('mutation', ['inactive', 'remap', 'expire', 'delete'])
+def test_outer_authentication_rechecks_session_after_actual_owner_lock_wait(registry, mutation):
+    app, user_id, authority = _prepared(registry, bound=False)
+    token, session_id = _session(app, user_id)
+    replacement = _seed_user(app, []) if mutation == 'remap' else None
+    executor = ThreadPoolExecutor(max_workers=1)
+
+    def authenticate():
+        with app.app_context():
+            return outer.authenticate_and_bind_owner(authority.binding, token, bind_for_ai=True)
+
+    with app.app_context():
+        db.session.query(User.id).filter_by(id=user_id).with_for_update().one()
+        blocker = db.session.execute(text('SELECT pg_backend_pid()')).scalar_one()
+        future = None
+        try:
+            future = executor.submit(authenticate)
+            blocked = False
+            until = monotonic() + 2
+            while monotonic() < until and not future.done():
+                blocked = db.session.execute(text('SELECT EXISTS (SELECT 1 FROM pg_stat_activity '
+                    'WHERE :blocker = ANY(pg_blocking_pids(pid)))'), {'blocker': blocker}).scalar_one()
+                if blocked:
+                    break
+                sleep(0.01)
+            assert blocked, 'Authentication never reached the actual canonical owner lock'
+            row = db.session.get(UserSession, session_id)
+            if mutation == 'inactive':
+                row.is_active = False
+            elif mutation == 'remap':
+                row.user_id = replacement
+            elif mutation == 'expire':
+                row.expires_at = datetime.utcnow() - timedelta(seconds=1)
+            else:
+                db.session.delete(row)
+            db.session.commit()
+            assert future.result(timeout=3) == {'owner_id': None, 'session_id': None, 'status_code': 401}
+        finally:
+            db.session.rollback()
+            executor.shutdown(wait=True)
+        row = db.session.get(OwnerHTTPOperation, authority.binding.operation_id)
+        assert row.user_id is None and row.local_state == 'PREPARED'
+
+
+def test_outer_authentication_positive_identity_is_not_returned_on_commit_loss(registry, monkeypatch):
+    app, user_id, authority = _prepared(registry, bound=False)
+    token, _ = _session(app, user_id)
+    with app.app_context():
+        session = db.session()
+        original = session.commit
+
+        def lost_ack():
+            original()
+            raise ConnectionError('synthetic post-commit acknowledgement loss')
+
+        monkeypatch.setattr(session, 'commit', lost_ack)
+        with pytest.raises(ConnectionError):
+            outer.authenticate_and_bind_owner(authority.binding, token, bind_for_ai=True)
+        with db.engine.connect() as connection:
+            assert connection.execute(text('SELECT user_id FROM owner_http_operation WHERE id=:id'),
+                {'id': authority.binding.operation_id}).scalar_one() == user_id
+
+
+@pytest.mark.parametrize('bind_for_ai', [True, False])
+def test_outer_session_expiry_after_outer_row_lock_wait_rolls_back_binding(registry, bind_for_ai):
+    app, user_id, authority = _prepared(registry, bound=False)
+    token, session_id = _session(app, user_id)
+    executor = ThreadPoolExecutor(max_workers=1)
+
+    def authenticate():
+        with app.app_context():
+            return outer.authenticate_and_bind_owner(authority.binding, token, bind_for_ai=bind_for_ai)
+
+    with app.app_context():
+        expiry = datetime.utcnow() + timedelta(seconds=0.5)
+        row = db.session.get(UserSession, session_id)
+        row.expires_at = expiry
+        db.session.commit()
+        db.session.query(OwnerHTTPOperation.id).filter_by(
+            id=authority.binding.operation_id).with_for_update().one()
+        blocker = db.session.execute(text('SELECT pg_backend_pid()')).scalar_one()
+        future = None
+        try:
+            future = executor.submit(authenticate)
+            blocked = False
+            until = monotonic() + 2
+            while monotonic() < until and not future.done():
+                blocked = db.session.execute(text('SELECT EXISTS (SELECT 1 FROM pg_stat_activity '
+                    'WHERE :blocker = ANY(pg_blocking_pids(pid)))'), {'blocker': blocker}).scalar_one()
+                if blocked:
+                    break
+                sleep(0.01)
+            assert blocked, 'Authentication never reached the actual outer-row lock'
+            while datetime.utcnow() <= expiry:
+                sleep(0.01)
+            db.session.rollback()
+            assert future.result(timeout=3) == {'owner_id': None, 'session_id': None, 'status_code': 401}
+        finally:
+            db.session.rollback()
+            executor.shutdown(wait=True)
+        row = db.session.get(OwnerHTTPOperation, authority.binding.operation_id)
+        assert row.user_id is None and row.bound_at is None and row.local_state == 'PREPARED'
+
 
 
 def _prepared(registry, *, bound=True):

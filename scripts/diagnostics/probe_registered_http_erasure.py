@@ -117,11 +117,13 @@ def test_account_erasure_must_wait_for_original_http_owner_exit(
                                     'deletion_complete': receipt.get('is_complete'),
                                     'deletion_code': receipt.get('code')}
                                 print(json.dumps(observation), flush=True)
-                                if phase == 'sdk-exited':
-                                    assert receipt.get('code') == 'ai_execution_reconciliation_pending'
-                                    assert receipt.get('local_stop_pending') is False
-                                    assert receipt.get('reconciliation_pending') is True
-                                    assert receipt.get('remote_cancellation_confirmed') is False
+                                # The SDK may have exited, but the original
+                                # HTTP owner still retains this request. The
+                                # durable outer register now takes precedence
+                                # over the independent financial pending state.
+                                assert receipt.get('code') == 'ai_execution_stop_pending'
+                                assert receipt.get('local_stop_pending') is True
+                                assert receipt.get('remote_cancellation_confirmed') is False
                         finally:
                             connection.sendall(b'release\n')
                     result = future.result(timeout=16)

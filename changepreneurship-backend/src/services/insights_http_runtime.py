@@ -13,7 +13,6 @@ import ipaddress
 import os
 from pathlib import Path
 import re
-import secrets
 import subprocess
 import sys
 from time import monotonic
@@ -155,10 +154,88 @@ def _completion(frame):
     return dict(_acceptance(frame), kind='context-closed')
 
 
+def _selected_credential(headers):
+    from werkzeug.http import parse_cookie
+    values = {name.lower(): content for name, content in headers}
+    token = values.get('authorization', '')
+    if token.startswith('Bearer '):
+        token = token[7:].strip()
+    if token:
+        return token, 'header'
+    token = parse_cookie(values.get('cookie', '')).get('session_token', '')
+    return (token, 'cookie') if token else ('', None)
+
+
+def _authentication_frame(frame, binding, headers):
+    return (isinstance(frame, dict) and set(frame) == {'kind', 'nonce', 'incarnation',
+            'operation_id', 'selected_token', 'credential_source'}
+        and frame['kind'] == 'authenticate-bind'
+        and isinstance(frame['nonce'], str) and _NONCE.fullmatch(frame['nonce']) is not None
+        and frame['incarnation'] == binding.request_incarnation
+        and frame['operation_id'] == binding.operation_id
+        and (frame['selected_token'], frame['credential_source']) == _selected_credential(headers))
+
+
+def _authentication_result(frame, value):
+    return {key: frame[key] for key in ('nonce', 'incarnation', 'operation_id')} | {
+        'kind': 'authentication-result', 'value': value}
+
+
 class InsightsHTTPRunner(_PrewarmedInsightsProcess):
     """One prewarmed full-dispatch request and explicit in-context acceptance."""
-    _BOOTSTRAP = b'CP-INSIGHTS-HTTP-2\n'
-    _MAX_REPLY_FRAMES = 5  # guard, warm, response-ready, context-closed, EOF
+    _BOOTSTRAP = b'CP-INSIGHTS-HTTP-3\n'
+    _MAX_REPLY_FRAMES = 6  # guard, warm, authentication, response, context, EOF
+
+    def __init__(self, configuration, *, startup_deadline):
+        self._registry, self._outer_finishing = None, False
+        super().__init__(configuration, startup_deadline=startup_deadline)
+        from src.services.owner_http_registry_runtime import OwnerHTTPRegistry
+        try:
+            self._registry = OwnerHTTPRegistry(self, configuration['database_url'],
+                startup_deadline=startup_deadline)
+        except BaseException as error:
+            self._registry = getattr(error, 'cleanup_owner', None)
+            try:
+                self.close(deadline=startup_deadline)
+            except Exception:
+                self._kill()
+            unavailable = PreparationUnavailable('HTTP outer control warmup unconfirmed')
+            unavailable.cleanup_owner = self
+            raise unavailable from None
+
+    def close(self, *, deadline):
+        if self._registry is not None and not self._registry._original():
+            # Never close/wait/kill streams belonging to a substituted owner.
+            # The controller may reap ONLY its retained original handle and
+            # must keep the resulting observation unconfirmed.
+            if not self._outer_finishing:
+                self._outer_finishing = True
+                try:
+                    self._registry.finish(deadline=deadline)
+                finally:
+                    self._outer_finishing = False
+            return False
+        cleaned = super().close(deadline=deadline)
+        if not cleaned or self._outer_finishing or self._registry is None:
+            return cleaned
+        if not self._registry._prepare_attempted:
+            return self._registry.close(deadline=deadline) and cleaned
+        self._outer_finishing = True
+        try:
+            outcome = self._registry.finish(deadline=deadline)
+            return outcome.cleanup_confirmed and cleaned
+        finally:
+            self._outer_finishing = False
+
+    def _kill(self):
+        registry = getattr(self, '_registry', None)
+        if registry is not None and not registry._original():
+            try:
+                registry._process.kill()
+            except OSError:
+                pass
+            return
+        super()._kill()
 
     @staticmethod
     def _validate_configuration(configuration):
@@ -176,21 +253,32 @@ class InsightsHTTPRunner(_PrewarmedInsightsProcess):
         validate_request(request)
         if not _valid_deadline(deadline, self.CLEANUP_SECONDS + 0.1):
             raise ValueError('Invalid owned HTTP budget')
-        work_deadline = deadline - self.CLEANUP_SECONDS
-        incarnation = secrets.token_hex(16)
-        raw = self._encode({'op': 'http', 'request': request, 'deadline': work_deadline,
-            'incarnation': incarnation})
+        tail = min(2.25, max(self.CLEANUP_SECONDS, (deadline - monotonic()) * 0.15))
+        work_deadline = deadline - tail
+        native_deadline = deadline - min(1.75, tail * 0.6)
         if not self._ownership.acquire(blocking=False):
             raise PreparationUnavailable('Concurrent HTTP admission denied')
-        attempted, accepted, value = False, False, None
+        attempted, accepted, value, lifetime = False, False, None, None
         try:
             if self._used or self._closed or not self._ready:
                 raise PreparationUnavailable('HTTP worker is not available')
+            from src.services.owner_http_registry_runtime import _binding_wire
+            binding = self._registry.prepare(deadline=work_deadline)
+            incarnation = binding.request_incarnation
+            raw = self._encode({'op': 'http', 'request': request, 'deadline': work_deadline,
+                'incarnation': incarnation, 'outer_binding': _binding_wire(binding)})
             self._used, self._ready = True, False
             self._arm_deadline(work_deadline)
             attempted = True
             self._send(raw, work_deadline)
             reply = self._receive(work_deadline)
+            if isinstance(reply, dict) and reply.get('kind') == 'authenticate-bind':
+                if method == 'OPTIONS' or not _authentication_frame(reply, binding, request['headers']):
+                    raise PreparationUnavailable('Invalid owned authentication request')
+                identity = self._registry.authenticate_and_bind(reply['selected_token'],
+                    bind_for_ai=method == 'POST', deadline=work_deadline)
+                self._send(self._encode(_authentication_result(reply, identity)), work_deadline)
+                reply = self._receive(work_deadline)
             if not _valid_response(reply):
                 raise PreparationUnavailable('Invalid owned HTTP response')
             # Fresh generation success needs the exact route claim and a live
@@ -214,15 +302,25 @@ class InsightsHTTPRunner(_PrewarmedInsightsProcess):
         except Exception:
             accepted, value = False, None
         finally:
-            self._shutdown(deadline)
+            if self._registry._original():
+                self._shutdown(native_deadline)
             self._ownership.release()
+            self._outer_finishing = True
+            try:
+                lifetime = self._registry.finish(deadline=deadline)
+            except Exception:
+                accepted, value = False, None
+            finally:
+                self._outer_finishing = False
         if (not self.local_exit_confirmed or not self.cleanup_confirmed or self._invalid.is_set()
-                or self._expired.is_set() or monotonic() >= deadline):
+                or self._expired.is_set() or monotonic() >= deadline
+                or lifetime is None or lifetime.status != 'confirmed'):
             accepted, value = False, None
+        cleaned = self.cleanup_confirmed and lifetime is not None and lifetime.cleanup_confirmed
         result = HTTPOutcome('response' if accepted else 'unconfirmed',
             'COMPLETED' if accepted else 'DEADLINE_OR_CONTROL', attempted,
-            self.local_exit_confirmed, self.cleanup_confirmed, value)
+            self.local_exit_confirmed, cleaned, value)
         if monotonic() >= deadline:
             return HTTPOutcome('unconfirmed', 'DEADLINE_OR_CLEANUP', attempted,
-                self.local_exit_confirmed, self.cleanup_confirmed)
+                self.local_exit_confirmed, cleaned)
         return result

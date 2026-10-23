@@ -14,6 +14,20 @@ if (Path(worker).resolve() != backend / 'src/services/insights_http_worker.py'
     raise SystemExit(2)
 sys.path.insert(0, str(backend))
 from src.services import ai_native_runtime as native
+from sqlalchemy import event
+from sqlalchemy.orm import Session
+from src.models.assessment import User, UserSession
+
+
+@event.listens_for(Session, 'loaded_as_persistent')
+def assert_founder_hydration_after_binding(_session, instance):
+    if isinstance(instance, (User, UserSession)):
+        from src.services.insights_owned_operation import _invocation
+        invocation = _invocation()
+        assert invocation.outer_binding is not None
+        assert invocation.authentication is not None and invocation.authentication[2] == 200
+        owner = instance.id if isinstance(instance, User) else instance.user_id
+        assert owner == invocation.authentication[0]
 
 scripts = backend.parent / 'scripts/diagnostics'
 native._worker_command = lambda: [sys.executable, '-I', '-B', '-u',
@@ -128,7 +142,34 @@ if mode == 'redis-lease-loss':
     InsightsReportService.generate_registered_report = generate
 elif mode == 'settlement-ack-loss':
     from src.services import credit_service
+    from src.services.insights_report_service import InsightsReportService
+    import json
+    from time import monotonic
     original = credit_service.settle_quote
+    original_generate = InsightsReportService.generate_registered_report
+
+    def generate(self, context, assessment, *, prompt):
+        # Observe only typed control metadata, never input/key/provider output.
+        # Keep the controller import at the original admitted generation seam.
+        from src.services import ai_execution_controller as controller
+        call = controller.run_registered_groq
+
+        def observe(*args, **kwargs):
+            budget = kwargs['deadline'] - monotonic()
+            result = call(*args, **kwargs)
+            Path(control_path).with_suffix('.execution.json').write_text(json.dumps([
+                result.native.provider_outcome, result.native.reason,
+                result.native.input_attempted, result.registry_confirmed,
+                result.registry_cleanup_confirmed, round(budget, 3)]), encoding='ascii')
+            return result
+
+        controller.run_registered_groq = observe
+        try:
+            return original_generate(self, context, assessment, prompt=prompt)
+        finally:
+            controller.run_registered_groq = call
+
+    InsightsReportService.generate_registered_report = generate
 
     def settle(*args, **kwargs):
         result = original(*args, **kwargs)

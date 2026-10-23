@@ -32,15 +32,16 @@ def _wire_digest(status, headers, body, nonce, incarnation):
 
 
 class _Invocation:
-    __slots__ = ('deadline', 'incarnation', 'request', 'guard')
+    __slots__ = ('deadline', 'incarnation', 'request', 'guard', 'outer_binding', 'authenticate', 'authentication')
 
     def __init__(self, deadline, incarnation):
         self.deadline, self.incarnation = deadline, incarnation
         self.request, self.guard = request._get_current_object(), None
+        self.outer_binding = self.authenticate = self.authentication = None
 
 
 @contextmanager
-def _owned_invocation(deadline, incarnation):
+def _owned_invocation(deadline, incarnation, *, outer_binding=None, authenticate=None):
     from src.services.insights_preparation_runtime import _valid_deadline
     if not _valid_deadline(deadline) or not isinstance(incarnation, str) or not _HEX.fullmatch(incarnation):
         raise AIExecutionUncertain('Owned invocation is unavailable')
@@ -48,6 +49,12 @@ def _owned_invocation(deadline, incarnation):
     if previous is not None:
         raise AIExecutionUncertain('Owned invocation cannot be nested')
     invocation = _Invocation(deadline, incarnation)
+    if outer_binding is not None:
+        from src.services.owner_http_operation_service import _binding
+        _binding(outer_binding)
+        if outer_binding.request_incarnation != incarnation or not callable(authenticate):
+            raise AIExecutionUncertain('Owned authentication binding changed')
+        invocation.outer_binding, invocation.authenticate = outer_binding, authenticate
     setattr(g, _KEY, invocation)
     try:
         yield invocation
@@ -106,6 +113,9 @@ class _Disclosure:
         if self.committed or _invocation() is not self.invocation or self.retained is None:
             raise AIExecutionUncertain('Disclosure lifetime is unavailable')
         self.retained.require_original()
+        if self.invocation.outer_binding is not None:
+            from src.services.owner_http_operation_service import require_admission_for_locked_owner
+            require_admission_for_locked_owner(self.owner, self.invocation.outer_binding)
         if (not isinstance(self.executor, str) or str(UUID(self.executor)) != self.executor
                 or db.session.query(AIExecution.executor_incarnation).filter_by(
                     id=self.claim.execution_id, user_id=self.owner,
@@ -174,6 +184,11 @@ def run_owned_approved(owner, data):
     reserved, lock = False, None
     try:
         invocation = _invocation()
+        if invocation.outer_binding is not None:
+            from src.services.insights_owned_auth import owned_identity
+            identity = owned_identity(require_bound=True)
+            if identity is None or identity[0] != owner:
+                raise AIExecutionUncertain('Owned authenticated owner changed')
         if data.get('approved') is not True or not isinstance(data.get('approval_token'), str):
             return _unavailable()
         # Reject synthetic/foreign/expired signatures before private preparation.
@@ -214,7 +229,8 @@ def run_owned_approved(owner, data):
             category=CATEGORY_AI_REASONING, actual_cost_eur=usage['actual_cost_eur'],
             description=AI_INSIGHTS_CREDIT_DESCRIPTION, input_tokens=usage['input_tokens'],
             output_tokens=usage['output_tokens'], provider='groq', model=service.groq_model,
-            attempt_key=attempt, markup_multiplier=cost['markup_multiplier'])
+            attempt_key=attempt, markup_multiplier=cost['markup_multiplier'],
+            outer_binding=invocation.outer_binding)
         if not allowed:
             if info.get('error') in ('INSUFFICIENT_CREDITS', 'MONTHLY_CAP_REACHED'):
                 return jsonify(success=False, error_code='AI_CREDIT_LIMIT', retryable=False,
@@ -225,7 +241,7 @@ def run_owned_approved(owner, data):
             raise AIExecutionUncertain('Reservation is unconfirmed')
         db.session.rollback()  # explicit committed receipt-read handoff
         context = service.bind_registered_generation(owner, entry, prompt,
-            deadline=invocation.deadline - 4)
+            deadline=invocation.deadline - 4, outer_binding=invocation.outer_binding)
         result = service.generate_registered_report(context, assessment, prompt=prompt)
         if result.status != 'usable':
             if not routes._refund_reserved_charge(entry, owner, execution_claim=result.execution_claim):

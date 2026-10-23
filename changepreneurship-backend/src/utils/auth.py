@@ -32,15 +32,27 @@ def verify_session_token():
         if not session_token:
             return None, None, {'error': 'No session token provided'}, 401
 
-        session = UserSession.query.filter_by(
+        from src.services.insights_http_runtime import _is_pending_transport
+        owned = _is_pending_transport(current_app)
+        pinned = None
+        if owned:
+            from src.services.insights_owned_auth import owned_identity
+            pinned = owned_identity(require_bound=True)
+            if pinned is None:
+                return None, None, {'error': 'Invalid or expired session'}, 401
+        query = UserSession.query.populate_existing().filter_by(
             session_token=session_token,
             is_active=True
-        ).first()
+        )
+        if pinned is not None:
+            query = query.filter_by(id=pinned[1], user_id=pinned[0])
+        session = query.first()
 
         if not session or session.is_expired():
             return None, None, {'error': 'Invalid or expired session'}, 401
 
-        user = db.session.get(User, session.user_id)
+        user = (User.query.populate_existing().filter_by(id=pinned[0]).first()
+            if pinned is not None else db.session.get(User, session.user_id))
         if not user:
             return None, None, {'error': 'User not found'}, 404
         if user.password_hash == 'DELETED':
