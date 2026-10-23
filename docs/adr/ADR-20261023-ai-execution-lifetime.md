@@ -94,6 +94,53 @@ request budgets, typed refund integration, status endpoints/UI and operator
 reconciliation remain open. Real cancellation or immediate withdrawal during
 legacy dispatch is not established by this increment.
 
+## Full HTTP integration constraints — 2026-10-23
+
+The [owned preparation prerequisite](../verification/2026-10-23-owned-insights-preparation.md)
+does not execute a full request. Source review confirms that moving only the
+view's authentication inside that worker would miss earlier blocking work:
+the actual insights route decorator's `authenticated_user_or_ip` reads
+`UserSession`, and Flask-Limiter uses Redis before the view runs. The fixed
+insights dispatch must therefore be intercepted before outer Flask hooks and
+executed exactly once inside the owned lifetime, without bypassing or doubling
+the current hook/decorator chain.
+
+The next factory must share actual main-app anonymous/origin/security/error/
+CORS policies and the enabled limiter setup, rather than copy a weaker set.
+Cookie versus Bearer authentication, Origin/Referer and normalized trusted peer
+address must survive private transport unchanged. In particular, translating
+every cookie into Bearer would silently bypass the cookie-origin policy.
+One-shot workers require the same persistent Redis quota store; per-process
+memory counters would reset their limit on every request. Warm pool setup must
+be post-fork, bounded, outside admission and explicit about replacement/close.
+Preview and approval workers must share the same approved quote secret,
+provider/model/prices and supported configuration generation.
+
+The actual route then needs one private local execution claim through registered
+generation, settlement, refund, lease heartbeat, registered cache write/verify,
+resolution, compensation and relinquishment. Recovered historical status cannot
+manufacture that claim. A timeout or failed handoff must not fall back to direct
+Groq execution, and valid native output must retain the existing safe handling
+when only the Redis generation lease is lost.
+
+Disclosure requires an explicit acceptance point: ordinary `test_client` or WSGI
+completion followed by emitting a private success frame has already torn down
+the request and released its final database/privacy fence. The owned request
+context must retain that fence while bounded non-streaming response data is
+prepared and offered; a deadline-checked parent acknowledgement establishes
+acceptance before context cleanup. Unconfirmed exit/cleanup/deadline still
+discards success. This is not an atomic promise about a client's later download.
+Flask's [request lifecycle](https://github.com/pallets/flask/blob/main/docs/lifecycle.rst)
+and [testing documentation](https://github.com/pallets/flask/blob/main/docs/testing.rst)
+distinguish full dispatch from merely pushing a request context.
+
+Required real acceptance includes cookie/origin and Bearer parity, exact signed
+preview-to-approval across workers, shared per-user quotas, actual limiter SQL/
+Redis stalls, reserve-commit/missing-ACK survival, SDK/native outcome variants,
+claim-fenced financial/publication behavior, final privacy ready/ACK ordering
+and all settlement/publication/disclosure stalls. These are implementation
+constraints and remaining work, **not completed integration evidence**.
+
 ## Required acceptance before activation
 
 - Real PostgreSQL rollback, disconnect and parent-death cases with a live

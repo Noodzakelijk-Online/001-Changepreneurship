@@ -242,6 +242,31 @@ erasure-completion journey and complete release/operator gates remain open.
 Full 44-component/13-foundation scope, main/inspection refs, retained data and
 the explicitly paused daily version heartbeat are unchanged.
 
+## Actual insights-route cache identity — 2026-10-23
+
+The [wired route checkpoint](verification/2026-10-23-insights-route-publication-identity.md)
+reproduces two schema-valid confidence-number substitutions that Python treated
+as equal but whose canonical settled-report digests differ. The actual blueprint,
+stored auth, real signed quote, genuine offline SDK/parser and PostgreSQL path
+returned200 and resolved the original marker after a lost cache-write ACK.
+The route now compares readback with the original settled digest, preserving
+ordinary exact/key-order recovery and existing compensation/audit semantics.
+Invalid float scores remain rejected; earlier faulty probe premises are retained
+and explicitly distinguished from the two genuine route counterexamples.
+
+Final frozen-source verification passes **205 focused checks**: five new actual
+route/PG cases,120 existing provider-failure routes,62 registered publication/PG,
+10 genuine SDK/offline transport and eight PG uncertainty cases. All serial,
+final fixture exit0/OOMfalse, PG gracefully stopped. Full source/log hashes and
+the intentionally narrower fixture scope are in the checkpoint.
+This is an existing-path repair, not registered/native
+route activation, full middleware or real Redis acceptance. The lifetime ADR
+now details shared HTTP policy/limiter dispatch before outer hooks and the final
+privacy-fenced response acceptance handshake required for genuine activation.
+Full pending API/NL+EN UI, historical complete release/operator gates and the
+44-component/13-foundation scope remain open; main/inspection, retained data
+and paused version heartbeat are unchanged.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted

@@ -1834,9 +1834,15 @@ def get_insights_report():
                                     user.id,
                                     prepared_prompt,
                                 )
+                                verified_cache_digest = (
+                                    _insights_report_digest(cached_after_publication)
+                                    if verification_available and cached_after_publication is not None
+                                    else None
+                                )
                             except Exception as exc:
                                 verification_available = False
                                 cached_after_publication = None
+                                verified_cache_digest = None
                                 logger.error(
                                     "[InsightsReport] cache publication "
                                     "verification raised error_type=%s",
@@ -1844,7 +1850,10 @@ def get_insights_report():
                                 )
                             publication_confirmed = bool(
                                 verification_available
-                                and cached_after_publication == report
+                                # Python equality accepts 0 == 0.0 == -0.0.
+                                # Only the immutable digest recorded at
+                                # settlement can confirm this publication.
+                                and verified_cache_digest == settled_result_digest
                             )
                             if publication_confirmed:
                                 logger.info(
