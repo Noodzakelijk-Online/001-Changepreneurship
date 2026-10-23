@@ -1,5 +1,15 @@
 # Acceptance Tests
 
+The [MAO rounding repair](verification/2026-10-23-mao-threshold-rounding.md)
+prevents below-40% observations being reported as meeting the unchanged target,
+and formats the lower bound downward. Five actual report-boundary regressions
+go from 3 failures/2 passes to five passes; the subsequent selection including
+existing SQLite consent/evidence/suppression and route authorization passes
+9/9, exit 0/no OOM/cap events, with 117 existing datetime warnings. Query-fake
+arithmetic tests and real SQLite/auth tests have separate evidence boundaries.
+Direct-memory SQLite boot and venture attribution are separate open defects.
+This is not full MAO, canonical image, PostgreSQL or production acceptance.
+
 The [Node shipping-source checkpoint](verification/2026-10-23-node-shipping-patch.md)
 aligns two Dockerfiles and CI/MVP/compliance consumers on 26.12.1 with verified
 official index/configuration digests. Final source-policy RED: 4 failures/

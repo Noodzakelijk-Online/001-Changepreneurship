@@ -31,7 +31,23 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: Node shipping sources aligned — 2026-10-23
+## Development checkpoint: MAO target rounding repaired — 2026-10-23
+
+The [MAO arithmetic checkpoint](verification/2026-10-23-mao-threshold-rounding.md)
+reproduces false target success for rates just below the existing 40% target.
+Exact rational comparison and downward four-place display formatting repair
+the report without changing target, activation, consent, evidence or privacy
+policy. Actual five-case RED is 3 failures/2 passes, then all five pass.
+Existing SQLite consent/evidence/suppression and authenticated allowlist
+regressions also pass: 9 cases, exit 0/no OOM/cap events, with 117 existing
+datetime deprecation warnings. Tests use real native 2.1.6 but are not a new
+canonical image build. Direct in-memory SQLite startup and venture-ID/latest-
+venture attribution defects remain separate follow-ups; issue #118 stays open.
+The prior full PR description is preserved byte-for-byte after LF normalization
+and trimming in a versioned archive; current handoff can be concise without
+losing historical failures. All full-scope production/promotion gates remain.
+
+## Previous development checkpoint: Node shipping sources aligned — 2026-10-23
 
 The [Node security-patch checkpoint](verification/2026-10-23-node-shipping-patch.md)
 updates frontend Alpine, Playwright's separate glibc toolchain and all three

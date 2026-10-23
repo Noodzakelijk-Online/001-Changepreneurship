@@ -7,6 +7,8 @@ deliberately narrower: a live SMTP send is recorded by the server and its
 """
 from __future__ import annotations
 
+from fractions import Fraction
+
 from sqlalchemy import func
 
 from src.models.assessment import db
@@ -190,7 +192,11 @@ class MeaningfulActionOutcomeMetricsService:
             if owner_by_action[action_id] in activated_user_ids
         }
         numerator = len(mao_user_ids)
-        lower_bound = round(numerator / activated_count, 4)
+        observed_rate = Fraction(numerator, activated_count)
+        # A displayed lower bound must not round up. Assess the existing target
+        # from exact counts, not that formatted value or a binary float ratio.
+        lower_bound = (numerator * 10_000 // activated_count) / 10_000
+        target_met = observed_rate >= Fraction(str(MAO_TARGET_RATE))
         upper_bound = 1.0  # all non-qualifying outcomes remain unknown, not failures
         return {
             **base,
@@ -203,7 +209,7 @@ class MeaningfulActionOutcomeMetricsService:
             "platform_observed_mao_rate_upper_bound": upper_bound,
             "target_assessment": (
                 "LOWER_BOUND_MEETS_TARGET"
-                if lower_bound >= MAO_TARGET_RATE
+                if target_met
                 else "INDETERMINATE_UNVERIFIED_OR_UNOBSERVED_OUTCOMES"
             ),
             "evidence_provenance": [
