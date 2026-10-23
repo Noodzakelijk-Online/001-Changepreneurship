@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import pytest
 
 import src.models.user_action as user_action_module
-import src.services.insights_report_service as insights_module
 from src.models.assessment import User, db
 from src.models.data_consent_log import (
     CATEGORY_ACCOUNT_CONN,
@@ -168,12 +167,42 @@ def test_direct_insights_boundary_returns_fallback_without_groq_contact(monkeypa
 
     monkeypatch.setenv("GROQ_API_KEY", "configured-for-unit-test")
     monkeypatch.setenv(ENVIRONMENT_VARIABLE, AI_PROVIDER)
-    monkeypatch.setattr(insights_module, "Groq", ForbiddenGroq)
+    monkeypatch.setattr('groq.Groq', ForbiddenGroq)
 
     report = InsightsReportService()._call_groq("private assessment prompt")
 
     assert report["_fallback"] is True
     assert calls == []
+
+
+def test_direct_insights_rechecks_operator_stop_after_sdk_import(monkeypatch):
+    import builtins
+    from src.services.insights_report_service import InsightsPrompt
+    calls = []
+
+    class ForbiddenGroq:
+        def __init__(self, **_kwargs):
+            calls.append('provider')
+            raise AssertionError('Operator stop changed while the SDK was importing')
+
+    monkeypatch.setenv('LLM_PROVIDER', 'groq')
+    monkeypatch.setenv('LLM_MODEL', 'llama-3.3-70b-versatile')
+    monkeypatch.setenv('GROQ_API_KEY', 'configured-for-unit-test')
+    monkeypatch.setenv(ENVIRONMENT_VARIABLE, '')
+    monkeypatch.setattr('groq.Groq', ForbiddenGroq)
+    original_import = builtins.__import__
+
+    def import_then_stop(name, *args, **kwargs):
+        module = original_import(name, *args, **kwargs)
+        if name == 'groq':
+            calls.append('sdk-import')
+            monkeypatch.setenv(ENVIRONMENT_VARIABLE, AI_PROVIDER)
+        return module
+
+    monkeypatch.setattr(builtins, '__import__', import_then_stop)
+    report = InsightsReportService()._call_groq(InsightsPrompt('synthetic system', 'synthetic context'))
+    assert report == {'_fallback': True}
+    assert calls == ['sdk-import']
 
 
 def test_stripe_stop_blocks_new_checkout_but_not_signed_webhook_reconciliation(

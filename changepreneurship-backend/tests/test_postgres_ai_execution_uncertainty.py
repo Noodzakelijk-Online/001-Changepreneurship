@@ -16,7 +16,7 @@ from src.models.ai_execution import AIExecution
 from src.models.assessment import User, db
 from src.models.credits import AI_INSIGHTS_ATTEMPT_PREFIX, CreditAccount, CreditLedgerEntry
 from src.routes import ai_routes
-from src.services import ai_execution_service as executions, insights_report_service as insights
+from src.services import ai_execution_service as executions
 from src.services.ai_execution_controller import AIExecutionUncertain
 from src.services.insights_report_service import InsightsPrompt, InsightsReportService
 from tests.test_insights_provider_failure import _FakeRedis
@@ -49,7 +49,7 @@ def _service(monkeypatch, callback):
         clients.append(client)
         return client
 
-    monkeypatch.setattr(insights, 'Groq', create)
+    monkeypatch.setattr('groq.Groq', create)
     monkeypatch.setattr(InsightsReportService, 'build_prompt',
         lambda *_args: InsightsPrompt('synthetic system', 'synthetic founder context'))
     return redis, clients
@@ -151,6 +151,9 @@ def test_postgres_uncertainty_never_becomes_refund_or_repeated_dispatch(
         db.engine.dispose()  # fresh session/connection, not retained ORM proof
         entry = CreditLedgerEntry.query.filter_by(user_id=user_id).one()
         assert entry.status == 'CHARGED' and entry.refunded_at is None
+        from src.services.insights_approval import approval_fingerprint
+        approved = ai_routes._insights_approval_serializer().loads(body['approval_token'])
+        assert entry.approval_fingerprint == approval_fingerprint(approved['approval_id'])
         assert entry.description.startswith(AI_INSIGHTS_ATTEMPT_PREFIX)
         debit = Fraction(entry.billed_credits)
         assert debit > 0
@@ -160,10 +163,14 @@ def test_postgres_uncertainty_never_becomes_refund_or_repeated_dispatch(
         assert AIExecution.query.filter_by(user_id=user_id).count() == int(registered)
 
     # This is a second HTTP attempt, not automatic provider retry. The durable
-    # raw/registry fence must deny dispatch, even with the original signed quote.
+    # one-use approval fence denies it before legacy raw/registry recovery.
     repeated_status, repeated = _request_report_once(app, body)
-    assert repeated_status == 503
-    assert repeated['error_code'] in {'BILLING_RECONCILIATION_REQUIRED', 'AI_DEDUPLICATION_UNAVAILABLE'}
+    assert repeated_status == 409
+    assert repeated['success'] is False
+    assert repeated['error_code'] == 'AI_APPROVAL_ALREADY_USED'
+    assert repeated['retryable'] is False
+    assert 'report' not in repeated and 'usage_receipt' not in repeated
+    assert 'credits_charged' not in repeated
     assert len(calls) == 1 and financial_calls == []
     with app.app_context():
         assert CreditLedgerEntry.query.filter_by(user_id=user_id).count() == 1

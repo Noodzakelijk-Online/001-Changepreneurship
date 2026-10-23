@@ -31,7 +31,23 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: HTTP startup measurement — 2026-10-23
+## Development checkpoint: HTTP SDK startup isolation — 2026-10-23
+
+The [SDK isolation checkpoint](verification/2026-10-23-http-sdk-startup-isolation.md)
+moves an unnecessary eager HTTP-side SDK import to the legacy provider boundary,
+with an early and post-import operator-stop check. All models, actual SDK/zero retries, independent controls
+and original deadlines remain. A fresh-app import blocker goes RED/GREEN while
+verifying every model module is retained. The uninstrumented full constructor
+now passes at8.820s on final bytes under the original10s/512MiB/one-CPU bounds, cleanup confirmed.
+The final scoped selection passes292 tests, plus10 actual offline-SDK transport
+checks, plus20 native PostgreSQL authentication/uncertainty/approval checks,
+without skips/errors/OOM. After a RAM-floor refusal/recovery, actual registered
+HTTP records2 fault-mode passes/1 success-case warmup failure,0 errors/skips/OOM.
+Second-process replay is not reached; the HTTP gate remains RED. The earlier scalar-control warmup failure's
+cause remains unestablished despite current6/6 passing auth cases. This is not complete
+candidate, browser, operator or production acceptance. No promotion/deployment.
+
+## Previous development checkpoint: HTTP startup measurement — 2026-10-23
 
 The [startup investigation](verification/2026-10-23-http-startup-overlap-wip.md)
 reproduces the actual10-second constructor failure without database/Redis

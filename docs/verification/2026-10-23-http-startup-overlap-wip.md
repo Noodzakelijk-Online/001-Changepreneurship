@@ -1,5 +1,9 @@
 # HTTP startup investigation — development checkpoint, 2026-10-23
 
+Follow-up: the [SDK startup-isolation checkpoint](2026-10-23-http-sdk-startup-isolation.md)
+records newer source and its actual full-HTTP startup result. The failures and
+measurements below remain historical evidence, not that newer source's status.
+
 Parent: `3912fd4e22e964d3dbbb6b1fd0c7679028a6858c`, draft PR136 to inspection.
 The work below is not a production-ready or promoted checkpoint.
 The actual10-second startup gate is still RED. The full recovered17-message,

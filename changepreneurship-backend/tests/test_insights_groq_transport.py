@@ -13,7 +13,6 @@ from groq import Groq as ActualGroq
 
 from src.models.credits import CreditLedgerEntry
 from src.routes import ai_routes
-from src.services import insights_report_service as insights_module
 from src.services.insights_report_service import InsightsPrompt, InsightsReportService
 from tests.test_insights_provider_failure import (
     _FakeRedis,
@@ -79,7 +78,7 @@ def offline_groq(monkeypatch):
         clients.append(client)
         return client
 
-    monkeypatch.setattr(insights_module, 'Groq', sdk_with_offline_transport)
+    monkeypatch.setattr('groq.Groq', sdk_with_offline_transport)
     try:
         yield outcome, requests, redis
     finally:

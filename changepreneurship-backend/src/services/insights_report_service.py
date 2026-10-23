@@ -17,8 +17,6 @@ import time
 from datetime import datetime
 from typing import NamedTuple, Optional
 
-from groq import Groq
-
 from src.utils.operator_safety_stop import AI_PROVIDER, require_capability_enabled
 from src.utils.production_config import (
   METERED_LLM_PROVIDER,
@@ -1306,6 +1304,12 @@ class InsightsReportService:
 
     try:
       # Re-read deployment state at the final shared provider boundary.
+      require_capability_enabled(AI_PROVIDER)
+      # HTTP app/prompt preparation does not need an SDK client. Registered
+      # generation imports it separately in the guarded network-only child.
+      from groq import Groq
+      # Import work can race an operator stop; keep the dispatch-side check
+      # after that work as well. This is not atomic remote cancellation.
       require_capability_enabled(AI_PROVIDER)
       t0 = time.time()
       # One approved quote reserves one generation, not hidden SDK retries.

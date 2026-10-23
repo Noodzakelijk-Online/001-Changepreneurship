@@ -1,5 +1,16 @@
 # Acceptance Tests
 
+The [HTTP SDK startup-isolation checkpoint](verification/2026-10-23-http-sdk-startup-isolation.md)
+records292 scoped passes,10 actual offline-SDK transport passes and an uninstrumented full-HTTP constructor pass at
+8.820s on final bytes within the original10s/512MiB/one-CPU limits, cleanup confirmed/no OOM.
+Every model module remains loaded; SDK import is deferred only in the legacy
+provider path, with early and post-import operator stops. Twenty native PG
+authentication/uncertainty/approval cases also pass; the prior scalar warmup
+failure's cause remains unestablished. Actual registered HTTP runs after RAM
+recovers above its original floor:2 fault-mode passes/1 success-case warmup
+failure. The new-process approval replay is not reached. The HTTP gate stays
+RED; all complete release gates remain open, not waived.
+
 The [approval-consumption checkpoint](verification/2026-10-23-insights-approval-consumption.md)
 records245 final SQLite/offline-SDK passes and6 actual PostgreSQL passes, with
 matching production bytes. One signed approval must create at most one durable

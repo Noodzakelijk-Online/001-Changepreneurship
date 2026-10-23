@@ -931,7 +931,7 @@ def test_successful_provider_cannot_set_internal_report_metadata(monkeypatch):
                 create=lambda **_call_kwargs: completion,
             ))
 
-    monkeypatch.setattr(insights_report_module, 'Groq', FakeGroq)
+    monkeypatch.setattr('groq.Groq', FakeGroq)
     service = InsightsReportService()
     service.groq_key = 'configured'
     service.groq_model = 'trusted-model'
@@ -988,7 +988,7 @@ def test_real_insights_route_blocks_guardrail_output_and_refunds(
             ))
 
     monkeypatch.setenv('GROQ_API_KEY', 'configured-for-unit-test')
-    monkeypatch.setattr(insights_report_module, 'Groq', FakeGroq)
+    monkeypatch.setattr('groq.Groq', FakeGroq)
     monkeypatch.setattr(
         insights_report_module,
         'require_capability_enabled',
@@ -1069,7 +1069,7 @@ def test_unverifiable_provider_usage_rejects_result_and_refunds(
             ))
 
     monkeypatch.setenv('GROQ_API_KEY', 'configured-for-unit-test')
-    monkeypatch.setattr(insights_report_module, 'Groq', FakeGroq)
+    monkeypatch.setattr('groq.Groq', FakeGroq)
     monkeypatch.setattr(
         insights_report_module,
         'require_capability_enabled',
@@ -1193,7 +1193,7 @@ def test_quote_and_provider_use_the_same_complete_immutable_prompt(
         }
 
     monkeypatch.setenv('GROQ_API_KEY', 'configured-for-unit-test')
-    monkeypatch.setattr(insights_report_module, 'Groq', FakeGroq)
+    monkeypatch.setattr('groq.Groq', FakeGroq)
     monkeypatch.setattr(
         insights_report_module,
         'require_capability_enabled',
@@ -1570,7 +1570,7 @@ def test_missing_exception_and_invalid_provider_results_have_no_provenance(
                 ),
             )
 
-    monkeypatch.setattr(insights_report_module, 'Groq', FakeGroq)
+    monkeypatch.setattr('groq.Groq', FakeGroq)
     monkeypatch.setattr(
         insights_report_module,
         'require_capability_enabled',

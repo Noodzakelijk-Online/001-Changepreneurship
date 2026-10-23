@@ -317,6 +317,18 @@ def test_fresh_actual_supervisor_never_imports_database_or_founder_models():
     assert observed['registered_response_validation_without_database_models'] is True
 
 
+def test_fresh_actual_http_app_keeps_all_models_without_loading_provider_sdk():
+    probe = Path(__file__).parent / 'fixtures/insights_http_app_import_probe.py'
+    result = subprocess.run([sys.executable, '-I', '-B', '-u', str(probe)],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10,
+        env={key: os.environ[key] for key in ('SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP') if key in os.environ})
+    assert result.returncode == 0, result.stderr
+    import json
+    observed = json.loads(result.stdout)
+    assert observed['http_app_without_provider_sdk'] is True
+    assert observed['complete_model_modules_loaded'] is True
+
+
 def test_database_service_reexports_exact_identity_and_digest_objects():
     from src.services import owner_http_operation_identity as identity
     from src.services import owner_http_operation_service as service
