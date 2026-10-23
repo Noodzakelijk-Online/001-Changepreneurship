@@ -1,5 +1,20 @@
 # Acceptance Tests
 
+The [failure-observability checkpoint](verification/2026-10-23-sqlalchemy-failure-observability.md)
+completes the entire unchanged migration module (3 passed, no failures/errors/
+skips, 444.965s) on native 2.1.6 with an explicitly altered disposable fixture:
+preparer exec handoff and 32/64 MB WAL targets. One PG/512 MiB/no swap/30-minute
+ceiling remain. Exit 0/no OOM, zero cap events, peak 531734528 bytes and graceful
+PG stop are confirmed. Default-WAL baseline and exec-only attempts remain
+OOM failures; the small remaining memory margin and diagnostic fsync/full-page
+write disabling prevent durability/restore or full-CI equivalence claims.
+Four HTTP-b replay cases pass, without establishing repair of the earlier
+warmup failure. Final diagnostic contracts pass 15/8/7/14; allocation controls
+are RED before containment, and a real deliberate pytest failure stays failed
+with exit 1/no OOM. Final observer bytes postdate the application trials.
+Production pins stay 2.1.5. Full product, release and promotion gates remain
+open; the dated evidence below is preserved, not retroactively replaced.
+
 The [isolated SQLAlchemy HTTP checkpoint](verification/2026-10-23-sqlalchemy-http-candidate.md)
 records eight selected actual native-2.1.6 HTTP passes and one real warmup
 failure; the nine-case gate is RED. The initial five-case run exits 0/no OOM;

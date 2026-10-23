@@ -72,6 +72,16 @@ subprocess.run([python, '-I', '-B', '/attestation.py', '--expected-version', sel
     '--expected-package-root', str(site), '--expected-native-root', str(source)], check=True, timeout=10)
 environment = dict(os.environ)
 environment.update(PYTHONPATH='/comparison', PYTEST_PLUGINS='compare_timing', PYTEST_DISABLE_PLUGIN_AUTOLOAD='1')
+if environment.get('CP_LAYOUT_EXEC_LANE') is not None:
+    # Explicit migration-only fixture lane. Native attestation above has
+    # completed; do not retain its preparer as another resident Python parent.
+    from importlib.util import module_from_spec, spec_from_file_location
+    specification = spec_from_file_location('migration_handoff',
+        Path(__file__).with_name('sqlalchemy_migration_handoff.py'))
+    handoff = module_from_spec(specification)
+    specification.loader.exec_module(handoff)
+    handoff.execute(python, environment, selected)
+    raise RuntimeError('Migration handoff unexpectedly returned')
 try:
     raise SystemExit(subprocess.run([python, '-I', '-B', '/probe/run_one_pg_test.py'], env=environment).returncode)
 finally:

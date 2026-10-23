@@ -31,7 +31,31 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: isolated SQLAlchemy HTTP candidate — 2026-10-23
+## Development checkpoint: full migration profile and safe diagnostics — 2026-10-23
+
+The [failure-observability checkpoint](verification/2026-10-23-sqlalchemy-failure-observability.md)
+retains earlier RED results and completes the full unchanged three-case
+migration module on native 2.1.6 in 444.965s, exit 0/no OOM, zero cap events and
+graceful PostgreSQL shutdown. This uses an explicit disposable profile:
+finished-preparer exec handoff and 32/64 MB WAL reserve/checkpoint targets,
+still one PG/512 MiB/no swap/30-minute ceiling. The default-WAL baseline and
+exec-only comparison remain OOM failures; the successful peak leaves only
+about 4.9 MiB margin. Existing diagnostic fsync/full-page-write disabling means
+this is not durability/restore or complete equivalent CI acceptance.
+
+The four original HTTP-b modes pass on a separate replay; the earlier warmup
+failure is not explained or declared repaired. Safe hidden-context observation
+and optional allocation-error containment have actual RED controls. Final
+offline contracts pass 15 observer / 8 migration-profile / 7 handoff / 14 native;
+a real deliberate pytest failure remains failed with exit 1/no OOM. Live
+application trials used the pre-allocation-repair observer; final bytes are
+separately identified. Production source and 2.1.5 pins remain unchanged.
+Explicit portable invocation verifies PowerShell 7.6.8/Git 2.56.0.windows.3/
+GitHub CLI 2.103.0 without global changes. Full recovered scope and remaining
+release gates remain active; no main/inspection promotion, deployment,
+permission change or maintenance-automation activation follows.
+
+## Previous development checkpoint: isolated SQLAlchemy HTTP candidate — 2026-10-23
 
 The [HTTP/observer checkpoint](verification/2026-10-23-sqlalchemy-http-candidate.md)
 records eight unchanged actual HTTP scenarios passing and one failing on
