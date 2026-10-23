@@ -118,6 +118,23 @@ these five lookups. The recurring check stays paused.
 
 ## Receipts and remaining gates
 
+Publication preflight did encounter an execution error: the previously checked
+temporary scanner executable was no longer present. The shell continued because
+a command-not-found error left the old LASTEXITCODE unchanged; code commit
+`1a8903c0d34da03ce727ca442f0a441946cfcb84` was pushed before its secret scan.
+That failed launch is not reported as a passing pre-commit scan. Subsequent
+commands use terminating PowerShell errors. The existing cached 8.30.1 ZIP
+matched the fresh official asset digest
+`d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e`;
+it was extracted without download into a new task-only temporary directory.
+The executable matched the previously verified SHA-256
+`17157e2ee8b76fc8b1d8bee607a250e34b8a8023c8bc81822d4b5ee4d78fcb7c`.
+A real post-commit `gitleaks git` scan of exactly
+`b94ebaa923a6bf931e9119b036fa8f24edfee477..1a8903c0d34da03ce727ca442f0a441946cfcb84`
+then scanned one commit / approximately 23962 bytes, exit 0, no leaks found.
+No scanner failure was bypassed or relabelled; no application source changed
+as part of restoring the tool. This chronology remains explicit.
+
 Raw logs/JUnit stay outside Git under
 `C:/Users/NO/AppData/Local/Temp/cp-action-binding-20261023-qa01`.
 Each pair lists log SHA-256; JUnit SHA-256, not customer data or runtime output.
