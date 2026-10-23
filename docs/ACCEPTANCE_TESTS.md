@@ -1,5 +1,24 @@
 # Acceptance Tests
 
+The [isolated SQLAlchemy HTTP checkpoint](verification/2026-10-23-sqlalchemy-http-candidate.md)
+records eight selected actual native-2.1.6 HTTP passes and one real warmup
+failure; the nine-case gate is RED. The initial five-case run exits 0/no OOM;
+after an initial RAM refusal, the next four cases complete with three passes,
+one failure and exit 1/no OOM. Both fixtures stop PG gracefully. The optional
+observer's erasure-node
+assertion and parameter-delimiter privacy defect have actual RED controls and
+seven final contract passes; HTTP-a used the earlier observer bytes, not the
+final privacy repair; HTTP-b and the three passing whole-owner erasure probes
+use the final observer. Erasure exit/cleanup and honest pending status are
+verified, not eventual purge or remote erasure. Fourteen native-attestation
+contracts pass separately.
+The separately approved full migration attempt (30 minutes/one PG/512 MiB)
+ends with one cgroup OOM kill, exit 1/OOM true and no completed JUnit. The two
+observed CI-source passes are not a completed migration gate; PG stopped
+gracefully and no cap was raised or partial revision selection substituted.
+Full migration/restore, frozen-manifest, Windows/browser/provider/operator and
+the recovered product scope remain open; production pins remain 2.1.5.
+
 The [equivalent-bytecode trial](verification/2026-10-23-sqlalchemy-bytecode-layout.md)
 preserves earlier failed candidate attempts while correcting source-cache
 fidelity for a new comparison. Full 54 passes on both versions with unchanged

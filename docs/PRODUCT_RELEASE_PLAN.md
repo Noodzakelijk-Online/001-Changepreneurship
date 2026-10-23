@@ -31,7 +31,33 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: equivalent SQLAlchemy trial bytecode — 2026-10-23
+## Development checkpoint: isolated SQLAlchemy HTTP candidate — 2026-10-23
+
+The [HTTP/observer checkpoint](verification/2026-10-23-sqlalchemy-http-candidate.md)
+records eight unchanged actual HTTP scenarios passing and one failing on
+correct-native 2.1.6, including a second-process approval-replay denial.
+The initial five-case run has exit 0/no OOM and graceful PG shutdown. It had already
+completed before a stop command responding to severe host memory pressure.
+The next launch initially refused its unchanged RAM floor, then ran after RAM
+recovered: three passes and one real warmup-constructor failure, exit 1/no OOM
+and graceful shutdown. The nine-case HTTP gate remains RED, not a proven
+dependency regression or robust-timing result. A reusable optional observer
+repairs an actual erasure-node assertion failure and a reproduced parameter
+delimiter privacy defect; seven contracts pass. The 14 native-attestation
+contracts also pass. Three separate whole-owner erasure probes pass with exit 0,
+confirmed original-owner exit/cleanup and honest pending-deletion status; this
+does not prove eventual purge or remote erasure. HTTP-a used the earlier
+observer repair, HTTP-b and erasure the final privacy fix. No application
+source or pin changed. Robert approved the separately bounded full migration
+gate (30 minutes, one PG service, 512 MiB, synthetic only); restore remains
+separate. That complete-module attempt ended in one cgroup OOM kill at 512 MiB,
+exit 1/OOM true, without a completed migration JUnit. Two observed CI-source
+passes are not migration acceptance. PG stopped gracefully; no larger-cap retry
+or source/budget relaxation followed. Full recovered product/release scope,
+paused automation and all
+promotion/deployment boundaries remain. SQLAlchemy remains pinned to 2.1.5.
+
+## Previous development checkpoint: equivalent SQLAlchemy trial bytecode — 2026-10-23
 
 The [bytecode/layout investigation](verification/2026-10-23-sqlalchemy-bytecode-layout.md)
 finds import cost from the uncached temporary package layout; copying sources
