@@ -132,8 +132,9 @@ The executable matched the previously verified SHA-256
 A real post-commit `gitleaks git` scan of exactly
 `b94ebaa923a6bf931e9119b036fa8f24edfee477..1a8903c0d34da03ce727ca442f0a441946cfcb84`
 then scanned one commit / approximately 23962 bytes, exit 0, no leaks found.
-No scanner failure was bypassed or relabelled; no application source changed
-as part of restoring the tool. This chronology remains explicit.
+The earlier failed launch remains failed; the later successful scan does not
+retroactively make it a pre-commit pass. No application source changed as part
+of restoring the tool. This chronology remains explicit.
 
 Raw logs/JUnit stay outside Git under
 `C:/Users/NO/AppData/Local/Temp/cp-action-binding-20261023-qa01`.
