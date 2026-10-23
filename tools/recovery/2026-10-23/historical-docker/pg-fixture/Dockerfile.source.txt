@@ -1,0 +1,12 @@
+FROM postgres@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873 AS pg_runtime
+
+# The launcher verifies this cached tag's immutable image ID before the build.
+FROM cp-backend-final-lf:98104d2
+USER 0
+COPY --from=pg_runtime /usr/local/ /opt/cp-pg18/
+COPY --from=pg_runtime /usr/lib/ /opt/cp-pg-libs/usr/lib/
+COPY --from=pg_runtime /lib/ /opt/cp-pg-libs/lib/
+COPY --from=pg_runtime /usr/share/icu/ /opt/cp-pg-share/icu/
+# No global LD_LIBRARY_PATH: only PostgreSQL subprocesses receive its libraries.
+ENTRYPOINT ["python"]
+CMD ["--version"]

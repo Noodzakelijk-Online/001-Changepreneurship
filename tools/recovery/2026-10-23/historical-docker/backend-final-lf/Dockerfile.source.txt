@@ -1,0 +1,5 @@
+# Parent immutable ID checked by the launcher; this layer binds true LF exports.
+FROM cp-backend-stable:20261020-qa01
+USER root
+COPY requirements.txt requirements-test.txt constraints-py315.txt /deps/
+RUN --network=none python -m pip install --no-index -r /deps/requirements.txt -r /deps/requirements-test.txt -c /deps/constraints-py315.txt && python -m pip check

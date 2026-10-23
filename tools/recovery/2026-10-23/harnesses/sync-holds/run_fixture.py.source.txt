@@ -1,0 +1,68 @@
+"""Complementary action-file selections; same 90-second native fixture limits."""
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+
+if sys.platform != 'linux' or os.getuid() == 0:
+    raise RuntimeError('Disposable nonroot Linux fixture required')
+if sys.argv[1:] == ['--supervise']:
+    if os.getpid() != 1:
+        raise RuntimeError('PID1 required')
+    signal.signal(signal.SIGALRM, lambda *_: os._exit(90))
+    signal.alarm(90)
+    process = subprocess.Popen([sys.executable, '-I', '-B',
+        '/layout/sqlalchemy_candidate_layout.py'], start_new_session=True)
+    try:
+        code = process.wait(timeout=85)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait(timeout=3)
+        code = 90
+    events = dict(line.split() for line in Path('/sys/fs/cgroup/memory.events').read_text().splitlines())
+    print(json.dumps({'cgroup_events': events,
+        'cgroup_peak': Path('/sys/fs/cgroup/memory.peak').read_text().strip()}), flush=True)
+    if any(int(events.get(key, '0')) for key in ('max', 'oom', 'oom_kill')):
+        raise RuntimeError('Memory cap cannot pass')
+    raise SystemExit(code)
+
+os.environ.update(FLASK_ENV='testing', FLASK_SKIP_DOTENV='1',
+    DATABASE_URL='sqlite:////tmp/action_binding_bootstrap.sqlite', AUTO_CREATE_SQLITE_SCHEMA='false',
+    ENABLE_TEST_HELPERS='true', RATELIMIT_ENABLED='false', LLM_PROVIDER='mock',
+    SECRET_KEY='synthetic-action-binding-test-key',
+    SANDBOX_WEBHOOK_SECRET='deterministic-test-only-sandbox-signing-secret',
+    GROQ_API_KEY='', OPENAI_API_KEY='', ANTHROPIC_API_KEY='',
+    OTEL_SDK_DISABLED='true', PYTHONDONTWRITEBYTECODE='1')
+sys.path.insert(0, '/repository/changepreneurship-backend')
+sys.path.insert(0, '/comparison')
+group = os.environ['CP_TEST_GROUP']
+tests = ['test_action_venture_binding.py']
+selection = []
+sync_selection = 'state_sync or new_canonical_writers_record_existing_pending_review_deadline'
+if group in {'red', 'sync'}:
+    selection = ['-k', sync_selection]
+elif group == 'binding':
+    selection = ['-k', 'not (' + sync_selection + ')']
+elif group == 'support':
+    tests = ['test_user_fit_action_gates.py', 'test_meaningful_action_outcome_metrics.py',
+        'test_meaningful_action_outcome_rounding.py']
+elif group == 'regression':
+    tests = ['test_action_authorization.py', 'test_notifications.py', 'test_action_state_machine.py',
+        'test_review_queue.py', 'test_email_payload_acknowledgement.py']
+elif group == 'upstream':
+    tests = ['test_mvp_infrastructure_authorization.py', 'test_mvp_collection_pagination.py',
+        'test_mvp_mock_guards.py', 'test_mvp_logic_authorization.py',
+        'test_mvp_policy_hardening.py', 'test_mvp_logic_assumptions.py']
+elif group == 'worker':
+    tests = ['test_action_queue_worker.py', 'test_email_production_safety.py']
+elif group == 'delivery':
+    tests = ['test_delivery_recovery.py']
+else:
+    raise RuntimeError('Unknown selection')
+import pytest
+raise SystemExit(pytest.main(['-o', 'addopts=', '-p', 'no:cacheprovider', '-vv',
+    '--tb=short', '--rootdir=/repository', '--junitxml=/reports/action-binding.xml',
+    *selection,
+    *['/repository/changepreneurship-backend/tests/' + test for test in tests]]))

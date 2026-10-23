@@ -1,0 +1,208 @@
+"""One disposable, network-disabled PG service and one serial selected testcase."""
+import hashlib
+from importlib.metadata import version
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+
+NODE = 'tests/test_postgres_ai_boundaries.py::test_postgres_ai_account_deletion_before_final_boundary_skips_provider'
+NODES = json.loads(os.environ.get('CP_DEADLINE_NODES', json.dumps([NODE])))
+ALLOWED = {NODE,
+    'tests/test_postgres_owner_http_sealer.py',
+    'tests/test_postgres_ai_execution_registry_store.py',
+    'tests/test_postgres_insights_approval.py',
+    'tests/test_postgres_privacy_execution_status.py',
+    'tests/test_api_retention_manifest.py',
+    'tests/test_native_registry_startup.py',
+    'tests/test_postgres_registry_startup_overlap.py',
+    'tests/test_privacy.py',
+    'tests/test_postgres_consent_append_only.py',
+    'tests/test_consent_append_only_orm.py',
+    'tests/test_ai_context_consent.py',
+    'tests/test_postgres_owner_http_operation.py',
+    'tests/test_postgres_outer_registry_runtime.py',
+    'tests/test_postgres_outer_registry_auth.py',
+    '../scripts/diagnostics/probe_registered_http_erasure.py',
+    'tests/test_postgres_ai_execution_registry.py',
+    'tests/test_postgres_ai_execution_controller.py',
+    'tests/test_postgres_ai_execution_uncertainty.py',
+    'tests/test_postgres_ai_execution_financial_claims.py',
+    'tests/test_insights_groq_transport.py',
+    'tests/test_insights_provider_failure.py',
+    'tests/test_postgres_registered_insights_service.py',
+    'tests/test_postgres_registered_insights_publication.py',
+    'tests/test_postgres_registered_insights_http.py',
+    *{'tests/test_postgres_registered_insights_http.py::test_actual_registered_approved_http_retains_authority_until_acceptance[' + mode + ']'
+        for mode in ('success', 'redis-lease-loss', 'invalid-quote', 'missing-ack', 'backend-loss',
+            'raw-rebegin', 'close-mutation', 'settlement-ack-loss', 'resolution-ack-loss')},
+    'tests/test_postgres_registered_insights_http.py::test_actual_registered_approved_http_retains_authority_until_acceptance[success]',
+    'tests/test_postgres_registered_insights_publication.py::test_registered_cache_never_refences_a_replaced_database_transaction',
+    'tests/test_postgres_insights_preparation_runtime.py',
+    'tests/test_postgres_insights_preparation_runtime.py::test_owned_preparation_stalls_cannot_trap_supervisor[connect-stall-delayed-warmup]',
+    'tests/test_postgres_insights_route_publication.py',
+    'tests/test_shared_api_policy.py',
+    'tests/test_security_headers.py',
+    'tests/test_ai_rate_limit.py',
+    'tests/test_insights_http_methods.py',
+    'tests/test_phase009_route_error_contract.py',
+    'tests/test_audit_log_privacy.py',
+    'tests/test_auth.py',
+    'tests/test_postgres_insights_http_runtime.py',
+    'tests/test_insights_http_protocol.py',
+    'tests/test_postgres_insights_owned_http.py',
+    'tests/test_postgres_insights_owned_http.py::test_owned_http_authentication_and_limiter_sql_wait_are_inside_owner_budget',
+    'tests/test_postgres_insights_http_runtime.py::test_real_http_cookie_origin_and_bearer_policy_precede_shared_redis',
+    'tests/test_postgres_registered_insights_publication.py::test_registered_cache_rejects_unowned_or_unsettled_authority[missing-publish]',
+    'tests/test_postgres_registered_insights_publication.py::test_registered_cache_rejects_unowned_or_unsettled_authority[rekey-verify]',
+    'tests/test_postgres_registered_insights_publication.py::test_registered_cache_ambiguous_write_uses_exact_fenced_readback[equivalent-json]',
+    'tests/test_postgres_registered_insights_publication.py::test_registered_cache_verification_compares_canonical_digest_not_python_equality[bool-int]',
+    'tests/test_postgres_registered_insights_publication.py::test_registered_cache_verification_compares_canonical_digest_not_python_equality[int-float]',
+    'tests/test_postgres_registered_insights_service.py::test_private_context_is_not_implicitly_flask_json_serializable',
+    'tests/test_postgres_registered_insights_service.py::test_private_result_is_not_implicitly_flask_json_serializable',
+    'tests/test_postgres_ai_execution_controller.py::test_registry_thread_start_failure_does_not_abort_process_cleanup',
+    'tests/test_postgres_ai_execution_controller.py::test_postgres_preinput_uncertainty_ack_is_distinct_from_provider_evidence',
+    'tests/test_postgres_ai_execution_registry.py::test_postgres_ai_unknown_retains_charge_and_blocks_completed_erasure',
+    'diagnostic:pg-lifetime:db-disconnect',
+    'diagnostic:pg-lifetime:orderly-cleanup',
+    'diagnostic:native-runtime',
+    'diagnostic:preparation-protocol',
+    'tests/test_postgres_ai_boundaries.py::test_postgres_ai_final_boundary_serializes_revocation_and_deletion',
+    'tests/test_postgres_ai_boundaries.py::test_postgres_ai_final_boundary_serializes_revocation_and_deletion[revoke]',
+    'tests/test_postgres_ai_boundaries.py::test_postgres_ai_final_boundary_serializes_revocation_and_deletion[delete]',
+    *{
+        'tests/test_postgres_ai_boundaries.py::test_postgres_ai_raw_reservation_survives_dispatch_rollback_and_new_connection[' + case + ']'
+        for case in ('same-fresh', 'same-stale', 'changed-prompt', 'changed-model')
+    },
+}
+if not isinstance(NODES, list) or not 1 <= len(NODES) <= 6 or any(node not in ALLOWED for node in NODES):
+    raise RuntimeError('Only the explicitly bounded AI-boundary nodes are allowed')
+ROOT = Path('/work')
+PG = Path('/opt/cp-pg18/bin')
+PGDATA = Path('/tmp/cp_deadline_data')
+PGLOG = Path('/reports/postgres.log')
+REPORTS = Path('/reports')
+
+
+def main():
+    if os.getuid() == 0:
+        raise RuntimeError('Run the isolated PostgreSQL fixture as a nonroot user')
+    archive = Path('/snapshot.tar')
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    if digest != os.environ['SOURCE_ARCHIVE_SHA256']:
+        raise RuntimeError('Exact code archive hash mismatch')
+    with tarfile.open(archive) as snapshot:
+        # AI-only selections need these exact source trees. Unrelated frontend,
+        # PDFs and documentation consumed about40MiB of the fixed tmpfs/cgroup
+        # budget; do not raise the512MiB bound merely to retain unused artifacts.
+        snapshot.extractall(ROOT, members=(member for member in snapshot
+            if member.name.split('/')[0] in ('changepreneurship-backend', 'scripts')
+            or member.name == 'docs/API_RETENTION_MANIFEST.json'), filter='data')
+    backend = ROOT / 'changepreneurship-backend'
+    for name in ('requirements.txt', 'requirements-test.txt', 'constraints-py315.txt'):
+        if (backend / name).read_bytes() != (Path('/deps') / name).read_bytes():
+            raise RuntimeError('Cached dependencies are not bound to the exact source inputs: ' + name)
+    environment = dict(os.environ)
+    environment.update({
+        'FLASK_ENV': 'testing', 'FLASK_SKIP_DOTENV': '1', 'PYTHONDONTWRITEBYTECODE': '1',
+        'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1', 'AUTO_CREATE_SQLITE_SCHEMA': 'false',
+        'ENABLE_TEST_HELPERS': 'true', 'RATELIMIT_ENABLED': 'false',
+        'SECRET_KEY': 'synthetic-deadline-test-only-secret',
+        'SANDBOX_WEBHOOK_SECRET': 'synthetic-deadline-test-only-webhook',
+        'LLM_PROVIDER': 'mock', 'GROQ_API_KEY': '', 'OPENAI_API_KEY': '',
+        'ANTHROPIC_API_KEY': '', 'DATABASE_URL':
+            'postgresql+psycopg://deadline_ci@127.0.0.1:55432/cp_deadline_ci',
+        'POSTGRES_RUNTIME_DATABASE_URL':
+            'postgresql+psycopg://deadline_ci@127.0.0.1:55432/cp_deadline_ci',
+        'POSTGRES_RUNTIME_DATABASE_CONFIRMED_DISPOSABLE': 'true',
+        'CP_AI_PG_LIFETIME_PROBE': 'disposable-loopback-only',
+        'CP_INSIGHTS_HTTP_REDIS_PROBE': 'disposable-loopback-only',
+    })
+    pg_environment = dict(environment)
+    pg_environment['LD_LIBRARY_PATH'] = '/opt/cp-pg18/lib:/opt/cp-pg-libs/usr/lib:/opt/cp-pg-libs/lib'
+    pg_environment['ICU_DATA'] = '/opt/cp-pg-share/icu/78.1'
+    started = False
+    try:
+        print(json.dumps({'python': sys.version.split()[0], 'groq': version('groq'),
+            'pytest': version('pytest'), 'psycopg': version('psycopg'),
+            'archive_sha256': digest, 'nodes': NODES}), flush=True)
+        subprocess.run([str(PG / 'postgres'), '--version'], env=pg_environment, check=True, timeout=10)
+        subprocess.run([str(PG / 'initdb'), '-D', str(PGDATA), '-U', 'deadline_ci',
+                        '--auth=trust', '--no-locale', '--encoding=UTF8'],
+                       env=pg_environment, check=True, timeout=30)
+        subprocess.run([str(PG / 'pg_ctl'), '-D', str(PGDATA), '-l', str(PGLOG),
+                        '-w', '-t', '30', '-o', '-p 55432 -c listen_addresses=127.0.0.1 '
+                        '-c unix_socket_directories=/tmp -c shared_buffers=16MB -c max_connections=16 -c fsync=off '
+                        '-c full_page_writes=off', 'start'],
+                       env=pg_environment, check=True, timeout=40)
+        started = True
+        subprocess.run([str(PG / 'createdb'), '-h', '127.0.0.1', '-p', '55432',
+                        '-U', 'deadline_ci', 'cp_deadline_ci'],
+                       env=pg_environment, check=True, timeout=15)
+        subprocess.run([sys.executable, '-B', 'migrate_upgrade.py'], cwd=backend,
+                       env=environment, check=True, timeout=120)
+        exit_code = 0
+        for index, node in enumerate(NODES):
+            print('SERIAL_NODE=' + node, flush=True)
+            if node == 'diagnostic:preparation-protocol':
+                result = subprocess.run([sys.executable, '-I', '-B',
+                    '/work/scripts/diagnostics/probe_insights_preparation_protocol.py'],
+                    cwd=backend, env=environment, timeout=120)
+                print(json.dumps({'node': node, 'subprocess_exit': result.returncode}), flush=True)
+                exit_code = max(exit_code, 0 if result.returncode == 0 else 1)
+                continue
+            if node == 'diagnostic:native-runtime':
+                result = subprocess.run([sys.executable, '-B',
+                    '/work/scripts/diagnostics/probe_ai_native_runtime.py'],
+                    cwd=backend, env=environment, timeout=120)
+                print(json.dumps({'node': node, 'subprocess_exit': result.returncode}), flush=True)
+                exit_code = max(exit_code, 0 if result.returncode == 0 else 1)
+                continue
+            if node.startswith('diagnostic:pg-lifetime:'):
+                case = node.rsplit(':', 1)[1]
+                result = subprocess.run([sys.executable, '-B',
+                    '/work/scripts/diagnostics/probe_ai_worker_pg_boundary.py', '--case', case],
+                    cwd=backend, env=environment, timeout=60, capture_output=True, text=True)
+                print(result.stdout, end='', flush=True)
+                print(result.stderr, end='', file=sys.stderr, flush=True)
+                expected = 1 if case == 'db-disconnect' else 0
+                events = [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
+                final = next((event for event in events if event.get('case') == case), {})
+                observed = (result.returncode == expected
+                    and final.get('revocation_committed') is True
+                    and final.get('child_still_alive') is (case == 'db-disconnect')
+                    and final.get('observed_sdk_posts') == 1
+                    and {'process_and_mutator_cleanup_confirmed': True} in events
+                    and (case != 'db-disconnect' or any(
+                        event.get('diagnostic_error_type') == 'SDKChildOutlivedRevocation'
+                        and event.get('role') == 'probe' for event in events))
+                    and (case != 'orderly-cleanup'
+                         or {'http_cleanup_confirmed': True} in events))
+                print(json.dumps({'case': case, 'expected_exit': expected,
+                    'observed_exit': result.returncode, 'expected_observations_matched': observed}), flush=True)
+                exit_code = max(exit_code, 0 if observed else 1)
+                continue
+            result = subprocess.run([sys.executable, '-B', '-m', 'pytest',
+                '-p', 'no:cacheprovider', node, '-vv', '--tb=short',
+                f'--junitxml=/reports/targeted-pg-{index}.xml'], cwd=backend, env=environment, timeout=120)
+            print(json.dumps({'node': node, 'subprocess_exit': result.returncode}), flush=True)
+            # POSIX signal deaths are negative. max(0,-9) must never silently
+            # make a killed pytest process (and its missing JUnit) look green.
+            exit_code = max(exit_code, 0 if result.returncode == 0 else 1)
+        events = dict(line.split() for line in Path('/sys/fs/cgroup/memory.events').read_text().splitlines())
+        print(json.dumps({'cgroup_memory_events': events,
+            'cgroup_memory_peak': Path('/sys/fs/cgroup/memory.peak').read_text().strip()}), flush=True)
+        if int(events.get('oom_kill', '0')):
+            exit_code = 1
+        return exit_code
+    finally:
+        if started:
+            subprocess.run([str(PG / 'pg_ctl'), '-D', str(PGDATA), '-m', 'fast',
+                            '-w', '-t', '30', 'stop'], env=pg_environment, check=True, timeout=40)
+            print('DISPOSABLE_POSTGRES_GRACEFULLY_STOPPED', flush=True)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
