@@ -1,14 +1,10 @@
 """Payload-free local AI execution state; not a billing or remote-cancel receipt."""
-from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import text
 
 from src.models.assessment import db
-
-
-def utc_now():
-    return datetime.now(UTC).replace(tzinfo=None)
+from src.services.ai_execution_policy import PUBLIC_STATUS_FIELDS, execution_public_status, utc_now
 
 
 class AIExecution(db.Model):
@@ -52,13 +48,4 @@ class AIExecution(db.Model):
 
     def public_status(self):
         """A narrow owner-visible status, never executor claims or request IDs."""
-        return {
-            'admission_state': self.admission_state,
-            'local_state': self.local_state,
-            'provider_outcome': self.provider_outcome,
-            'stop_requested': self.stop_requested_at is not None,
-            'execution_unresolved': self.local_exit_confirmed_at is None,
-            'local_stop_pending': self.stop_requested_at is not None and self.local_exit_confirmed_at is None,
-            'provider_reconciliation_pending': self.provider_outcome == 'UNKNOWN',
-            'remote_cancellation_confirmed': False,
-        }
+        return execution_public_status({name: getattr(self, name) for name in PUBLIC_STATUS_FIELDS})

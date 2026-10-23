@@ -20,7 +20,8 @@ from src.models.ai_execution import utc_now
 from src.models.owner_http_operation import OwnerHTTPOperation
 from src.models.data_consent_log import CATEGORY_AI_PROCESSING, CATEGORY_SENSITIVE, get_user_consent_status
 from src.services.owner_http_operation_policy import (
-    PARENT_SNAPSHOT_FIELDS, parent_final_transition, require_parent_snapshot, require_parent_update_allowed,
+    PARENT_SNAPSHOT_FIELDS, parent_final_transition, require_binding_snapshot,
+    require_parent_snapshot, require_parent_update_allowed, require_running_binding_for_owner,
 )
 
 
@@ -60,10 +61,8 @@ def _consented(user_id):
 def _claimed_row(binding):
     binding = _binding(binding)
     row = OwnerHTTPOperation.query.populate_existing().filter_by(id=binding.operation_id).with_for_update().first()
-    if (row is None or (row.request_incarnation, row.supervisor_incarnation, row.worker_incarnation)
-            != (binding.request_incarnation, binding.supervisor_incarnation, binding.worker_incarnation)
-            or not hmac.compare_digest(row.binding_claim_hash, sha256(binding.token.encode('ascii')).hexdigest())):
-        raise OuterOperationUnavailable('Outer operation unavailable')
+    require_binding_snapshot(binding, None if row is None else
+        {name: getattr(row, name) for name in PARENT_SNAPSHOT_FIELDS})
     return row
 
 
@@ -169,10 +168,10 @@ def require_admission_for_locked_owner(user_id, binding=None):
     current = None
     if binding is not None:
         row = _claimed_row(binding)
-        if (row.user_id != user_id or row.local_state != 'RUNNING'
-                or row.exit_confirmed_at is not None or row.stop_requested_at is not None
-                or not _consented(user_id)):
-            raise OuterOperationUnavailable('Outer operation unavailable')
+        consented = (row.user_id == user_id and row.local_state == 'RUNNING'
+            and row.exit_confirmed_at is None and row.stop_requested_at is None and _consented(user_id))
+        require_running_binding_for_owner(user_id,
+            {name: getattr(row, name) for name in PARENT_SNAPSHOT_FIELDS}, consented=consented)
         current = row.id
     pending = unresolved_outer_query(user_id)
     if current is not None:

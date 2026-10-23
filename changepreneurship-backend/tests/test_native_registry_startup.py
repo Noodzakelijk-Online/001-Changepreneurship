@@ -15,6 +15,15 @@ from src.services import owner_http_registry_runtime as outer
 from src.services.insights_preparation_runtime import _PrewarmedInsightsProcess, PreparationUnavailable
 
 
+def test_fresh_actual_sdk_registry_warms_without_founder_runtime_or_database_connection():
+    probe = Path(__file__).parent / 'fixtures/sdk_registry_import_probe.py'
+    result = subprocess.run([sys.executable, '-I', '-B', '-u', str(probe)],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10,
+        env={key: os.environ[key] for key in ('SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP') if key in os.environ})
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {'sdk_guarded_model_free_warmup_without_connection': True}
+
+
 def test_fresh_actual_sealer_warms_without_founder_runtime_or_database_connection():
     probe = Path(__file__).parent / 'fixtures/outer_sealer_import_probe.py'
     result = subprocess.run([sys.executable, '-I', '-B', '-u', str(probe)],

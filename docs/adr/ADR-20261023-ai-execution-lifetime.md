@@ -271,6 +271,23 @@ startup/request/node budgets remain; cause and full runtime acceptance are open.
 No public activation, retained migration or promotion follows. Earlier scoped
 green runtime checkpoints above are historical, not current full-gate proof.
 
+## Core-only SDK registry implementation — 2026-10-23
+
+The [Core-only SDK registry checkpoint](../verification/2026-10-23-core-sdk-registry.md)
+replaces the SDK registry's duplicate Flask/ORM initialization with a fixed
+Core adapter and shared pure policy. Warm-ready still follows real imports
+and engine configuration, opens no connection and never defers ORM work.
+Schema, full HTTP models, native observers, claim/owner/consent/financial
+fences, protocol ordering and all budgets/resources remain. Commands retain
+canonical locks and completed commit-before-ACK; failure poisons the store
+without replay. The SDK binding has no parent exit authority.150 unit/startup,
+312 actual PG policy and54 native process/auth/uncertainty checks pass on
+matching production bytes; see the checkpoint for final HTTP/erasure/startup
+results and retained earlier RED observations. This supersedes model-loading
+details of the older prewarm checkpoint, not its one-shot admission and
+no-cold-fallback requirements. Full release acceptance remains open; no
+deployment or main promotion follows.
+
 ## Required acceptance before activation
 
 The current internal integration wires independent primary/sealer control into

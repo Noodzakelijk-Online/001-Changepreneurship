@@ -44,26 +44,15 @@ def main():
         raise ValueError('Invalid registry configuration')
     incarnation = str(UUID(config['incarnation']))
     logging.disable(logging.CRITICAL)
-    from flask import Flask
-    from sqlalchemy.engine import make_url
-    from src.models.assessment import db
-    import src.models.owner_http_operation
+    from src.services.ai_execution_registry_store import ExecutionRegistryStore
+    executions = ExecutionRegistryStore(config['database_url'], incarnation)
+    try:
+        return _run(executions, config, incarnation)
+    finally:
+        executions.close()
 
-    database = make_url(config['database_url'])
-    if (database.drivername != 'postgresql+psycopg' or not database.database
-            or set(database.query) - {'sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'channel_binding', 'hostaddr'}):
-        raise ValueError('Unsupported registry database configuration')
-    from src.services import ai_execution_service as executions
 
-    app = Flask('ai-registry-' + incarnation)
-    app.config.update(SQLALCHEMY_DATABASE_URI=config['database_url'],
-        SQLALCHEMY_TRACK_MODIFICATIONS=False, SQLALCHEMY_ECHO=False,
-        SQLALCHEMY_ENGINE_OPTIONS={'pool_size': 1, 'max_overflow': 0,
-            'pool_timeout': 1, 'pool_pre_ping': False, 'connect_args': {
-                'connect_timeout': 2, 'application_name': 'cp_ai_registry_' + incarnation,
-                'options': '-c statement_timeout=1000 -c lock_timeout=500 -c idle_in_transaction_session_timeout=1000',
-            }})
-    db.init_app(app)
+def _run(executions, config, incarnation):
     # Imports/engine configuration only: no owner, reservation, claim or query.
     emit({'kind': 'warm-ready', 'version': 1})
     preparation = read_frame()
@@ -78,7 +67,7 @@ def main():
         outer_binding = _wire_binding(preparation['outer_binding'])
     config.update(preparation)
     user_id = config['user_id']
-    with app.app_context():
+    with executions:
         claim = executions.prepare_execution(user_id, config['reservation_id'], config['attempt_key'], incarnation,
             **({'outer_binding': outer_binding} if outer_binding is not None else {}))
         emit({'kind': 'prepared', 'seq': 0, 'execution_id': claim.execution_id, 'token': claim.token})

@@ -31,7 +31,26 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: Core-only independent outer sealer — 2026-10-23
+## Development checkpoint: Core-only SDK execution registry — 2026-10-23
+
+The [SDK registry checkpoint](verification/2026-10-23-core-sdk-registry.md)
+removes duplicate Flask/ORM initialization from the SDK registry, preserving
+shared durable policy, original command sequencing, canonical owner locks,
+claim/consent/financial fences and commit-before-ACK. No HTTP models, native
+observers, schema, deadlines or resource floors are removed or raised.150
+unit/startup cases and312 actual PG policy cases pass on matching production
+bytes. Initial import/status RED regressions and a missed session-expiry lock
+precondition remain recorded; the latter passes unchanged on repetition,
+which does not prove timing reliability.54 native process/auth/uncertainty
+checks and all9 selected registered HTTP scenarios pass, including approved
+success/new-process replay, Redis lease loss and both ACK-loss modes. See the
+checkpoint for3/3 erasure passes and uninstrumented startup ready8.061s under10s,
+cleanup confirmed. The528 scoped passes do not prove robust timing or full
+release acceptance; remaining acceptance limits stay explicit.
+No main promotion or public activation;
+the full recovered assignment and release gates below remain active.
+
+## Previous development checkpoint: Core-only independent outer sealer — 2026-10-23
 
 The [Core-only sealer checkpoint](verification/2026-10-23-core-outer-sealer.md)
 removes duplicate Flask/ORM initialization only from independent finalization.

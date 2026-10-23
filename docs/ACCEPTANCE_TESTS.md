@@ -1,5 +1,22 @@
 # Acceptance Tests
 
+The [Core-only SDK registry checkpoint](verification/2026-10-23-core-sdk-registry.md)
+records150 unit/startup and312 actual PG policy passes on matching production
+bytes. Shared policy and fixed Core SQL replace duplicate Flask/ORM startup
+only in the SDK registry. Complete HTTP models, schema, native observation,
+owner/claim/consent/financial fences and original limits remain. Real commit
+loss, backend termination, lock waits, competing preparation, revocation,
+outer-only stop and wrong-binding paths are exercised. An earlier missed
+session-expiry lock precondition remains recorded despite its unchanged
+repetition passing. These checks do not establish robust timing or Windows Job
+ownership.54 native process/auth/uncertainty cases and all9 selected registered
+HTTP scenarios also pass, including success/new-process replay and both final
+ACK-loss markers. Browser and complete release acceptance remain open. See the
+newest checkpoint for3/3 erasure passes and uninstrumented startup ready8.061s
+under10s with confirmed cleanup.528 scoped passes are not the full release
+matrix. No public activation or main
+promotion follows.
+
 The [Core-only outer-sealer checkpoint](verification/2026-10-23-core-outer-sealer.md)
 records106 unit/startup passes on matching final production bytes,98 actual
 PG policy passes and34 native process/auth/uncertainty passes. The production

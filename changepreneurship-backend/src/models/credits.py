@@ -18,6 +18,7 @@ from fractions import Fraction
 from sqlalchemy import DDL, event
 
 from src.models.assessment import db
+from src.services.ai_execution_policy import AI_INSIGHTS_ATTEMPT_PREFIX, CATEGORY_AI_REASONING
 from src.utils.exact_amount import ExactAmount, decimal_amount, exact_amount, public_amount
 
 MARKUP_MULTIPLIER = 2.5
@@ -40,7 +41,6 @@ INSTITUTIONAL_VERIFICATION_STATUSES = frozenset({
 })
 
 # CEO §8.1 action-type categories (19443-19530).
-CATEGORY_AI_REASONING = 'AI_REASONING'
 CATEGORY_DOCUMENT_GENERATION = 'DOCUMENT_GENERATION'
 CATEGORY_RESEARCH = 'RESEARCH'
 CATEGORY_CONNECTED_DATA = 'CONNECTED_DATA'
@@ -57,7 +57,6 @@ STATUS_REFUNDED = 'REFUNDED'
 STATUS_FAILED = 'FAILED'
 STATUS_CREDITED = 'CREDITED'
 
-AI_INSIGHTS_ATTEMPT_PREFIX = 'ai-insights-attempt:v1:'
 AI_INSIGHTS_CREDIT_DESCRIPTION = 'AI Insights Report token usage'
 
 CHECKOUT_STATUS_CREATING = 'CREATING'

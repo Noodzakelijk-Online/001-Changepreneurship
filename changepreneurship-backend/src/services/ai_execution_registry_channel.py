@@ -10,7 +10,7 @@ from threading import Event, Lock, Thread
 from time import monotonic
 from uuid import UUID, uuid4
 
-from src.services.ai_execution_service import ExecutionClaim
+from src.services.ai_execution_policy import ExecutionClaim
 from src.services.ai_native_runtime import _WindowsJob, _join_owned_threads
 
 MAX_FRAME_BYTES = 16_384

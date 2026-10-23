@@ -2,7 +2,7 @@
 from hashlib import sha256
 import hmac
 
-from src.services.owner_http_operation_identity import OuterOperationUnavailable, _authority
+from src.services.owner_http_operation_identity import OuterOperationUnavailable, _authority, _binding
 
 USER_ERASURE_ADVISORY_LOCK_NAMESPACE = 0x43485052  # canonical CHPR owner fence
 PARENT_SNAPSHOT_FIELDS = ('id', 'user_id', 'request_incarnation',
@@ -10,14 +10,26 @@ PARENT_SNAPSHOT_FIELDS = ('id', 'user_id', 'request_incarnation',
     'exit_capability_hash', 'local_state', 'stop_requested_at', 'exit_confirmed_at')
 
 
+def require_binding_snapshot(binding, row):
+    binding = _binding(binding)
+    if (row is None or row['id'] != binding.operation_id
+            or (row['request_incarnation'], row['supervisor_incarnation'], row['worker_incarnation'])
+                != (binding.request_incarnation, binding.supervisor_incarnation, binding.worker_incarnation)
+            or not hmac.compare_digest(row['binding_claim_hash'], sha256(binding.token.encode('ascii')).hexdigest())):
+        raise OuterOperationUnavailable('Outer operation unavailable')
+
+
+def require_running_binding_for_owner(user_id, row, *, consented):
+    if (row['user_id'] != user_id or row['local_state'] != 'RUNNING'
+            or row['exit_confirmed_at'] is not None or row['stop_requested_at'] is not None or not consented):
+        raise OuterOperationUnavailable('Outer operation unavailable')
+
+
 def require_parent_snapshot(authority, observed_owner, row):
     """After canonical locks: forbid late binding, wrong identity or capability."""
     binding = _authority(authority)
-    if (row is None or row['id'] != binding.operation_id
-            or row['user_id'] != observed_owner
-            or (row['request_incarnation'], row['supervisor_incarnation'], row['worker_incarnation'])
-                != (binding.request_incarnation, binding.supervisor_incarnation, binding.worker_incarnation)
-            or not hmac.compare_digest(row['binding_claim_hash'], sha256(binding.token.encode('ascii')).hexdigest())
+    require_binding_snapshot(binding, row)
+    if (row['user_id'] != observed_owner
             or not hmac.compare_digest(row['exit_capability_hash'], sha256(authority.exit_capability.encode('ascii')).hexdigest())):
         raise OuterOperationUnavailable('Outer operation unavailable')
 

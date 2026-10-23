@@ -5,12 +5,8 @@ Only trusted runtime code may record observed local exit. No lease expiry,
 heartbeat, exception or database rollback is interpreted as cancellation.
 """
 from contextlib import contextmanager
-from dataclasses import dataclass, field
 from hashlib import sha256
-import hmac
-import re
 import secrets
-from uuid import UUID
 
 from sqlalchemy import or_
 
@@ -20,31 +16,30 @@ from src.models.credits import AI_INSIGHTS_ATTEMPT_PREFIX, CATEGORY_AI_REASONING
 from src.models.data_consent_log import (
     CATEGORY_AI_PROCESSING, CATEGORY_SENSITIVE, get_user_consent_status,
 )
+from src.services.ai_execution_policy import (
+    ActiveExecutionExists, ExecutionClaim, ExecutionUnavailable, EXECUTION_FIELDS,
+    RESERVATION_FIELDS, admission_candidate, admission_transition,
+    consent_allows_admission, exit_transition, outer_stop_requested,
+    raw_reservation, require_claim_snapshot, reservation_matches_execution,
+    stop_marked, unknown_transition, validate_claim, validate_exit_evidence, validate_preparation,
+)
 
 
-class ExecutionUnavailable(RuntimeError):
-    """Missing/stale/wrong-owner claims are deliberately indistinguishable."""
+def _execution_snapshot(execution):
+    return {name: getattr(execution, name) for name in EXECUTION_FIELDS}
 
 
-class ActiveExecutionExists(RuntimeError):
-    pass
+def _reservation_snapshot(reservation):
+    return None if reservation is None else {name: getattr(reservation, name) for name in RESERVATION_FIELDS}
+
+
+def _apply_changes(execution, changes):
+    for name, value in changes.items():
+        setattr(execution, name, value)
 
 
 def _raw_reservation(reservation, attempt_key=None):
-    description = None if reservation is None else reservation.description
-    return (reservation is not None and reservation.status == 'CHARGED'
-        and reservation.refunded_at is None
-        and reservation.action_type == 'ai_insights_report'
-        and reservation.category == CATEGORY_AI_REASONING
-        and isinstance(description, str)
-        and re.fullmatch(re.escape(AI_INSIGHTS_ATTEMPT_PREFIX) + r'[0-9a-f]{64}', description) is not None
-        and (attempt_key is None or description == attempt_key))
-
-
-@dataclass(frozen=True)
-class ExecutionClaim:
-    execution_id: str
-    token: str = field(repr=False)
+    return raw_reservation(_reservation_snapshot(reservation), attempt_key)
 
 
 @contextmanager
@@ -65,17 +60,13 @@ def _owner_transaction(user_id):
 
 def _consent_allows_admission(user_id):
     status = get_user_consent_status(user_id)
-    return status.get(CATEGORY_AI_PROCESSING, False) and status.get(CATEGORY_SENSITIVE, False)
+    return consent_allows_admission(status)
 
 
 def _claimed_execution(user_id, claim):
-    if (not isinstance(claim, ExecutionClaim) or not isinstance(claim.token, str)
-            or not 32 <= len(claim.token) <= 128):
-        raise ExecutionUnavailable('Execution unavailable')
+    validate_claim(claim)
     execution = AIExecution.query.filter_by(id=claim.execution_id, user_id=user_id).populate_existing().with_for_update().first()
-    digest = sha256(claim.token.encode()).hexdigest()
-    if execution is None or not hmac.compare_digest(execution.executor_claim_hash, digest):
-        raise ExecutionUnavailable('Execution unavailable')
+    require_claim_snapshot(claim, None if execution is None else _execution_snapshot(execution))
     return execution
 
 
@@ -86,13 +77,7 @@ def prepare_execution(user_id, reservation_id, attempt_key, executor_incarnation
     boundary after an already committed raw credit reservation, before sending
     any sensitive inputs to a worker. It is not wired into dispatch yet.
     """
-    if (not isinstance(attempt_key, str)
-            or re.fullmatch(re.escape(AI_INSIGHTS_ATTEMPT_PREFIX) + r'[0-9a-f]{64}', attempt_key) is None):
-        raise ValueError('A raw AI reservation identity is required')
-    try:
-        incarnation = str(UUID(executor_incarnation))
-    except (ValueError, TypeError, AttributeError):
-        raise ValueError('An opaque executor incarnation UUID is required') from None
+    incarnation = validate_preparation(attempt_key, executor_incarnation)
     with _owner_transaction(user_id):
         if not _consent_allows_admission(user_id):
             raise ExecutionUnavailable('Execution unavailable')
@@ -118,13 +103,13 @@ def admit_execution(user_id, claim, *, outer_binding=None):
     """Commit permission for this exact execution, not an SDK completion claim."""
     with _owner_transaction(user_id):
         execution = _claimed_execution(user_id, claim)
-        if execution.admission_state != 'PREPARED' or execution.local_state != 'NOT_STARTED':
+        snapshot = _execution_snapshot(execution)
+        if not admission_candidate(snapshot):
             return False
         reservation = CreditLedgerEntry.query.filter_by(
             id=execution.reservation_id, user_id=user_id,
         ).populate_existing().with_for_update().first()
-        valid_reservation = (_raw_reservation(reservation)
-            and sha256(reservation.description.encode()).hexdigest() == execution.request_fingerprint)
+        valid_reservation = reservation_matches_execution(_reservation_snapshot(reservation), snapshot)
         from src.services.owner_http_operation_service import (
             OuterOperationUnavailable, require_admission_for_locked_owner,
         )
@@ -132,16 +117,12 @@ def admit_execution(user_id, claim, *, outer_binding=None):
             outer_matches = execution.outer_operation_id == require_admission_for_locked_owner(user_id, outer_binding)
         except OuterOperationUnavailable:
             outer_matches = False
-        if (execution.stop_requested_at is not None or not valid_reservation
-                or not outer_matches or not _consent_allows_admission(user_id)):
-            execution.admission_state = 'DENIED'
-            execution.stop_requested_at = execution.stop_requested_at or utc_now()
-            return False
-        execution.admission_state = 'ADMITTED'
-        execution.local_state = 'RUNNING'
-        execution.provider_outcome = 'UNKNOWN'
-        execution.admitted_at = utc_now()
-    return True
+        consented = (execution.stop_requested_at is None and valid_reservation
+            and outer_matches and _consent_allows_admission(user_id))
+        admitted, changes = admission_transition(snapshot, valid_reservation=valid_reservation,
+            outer_matches=outer_matches, consented=consented, now=utc_now())
+        _apply_changes(execution, changes)
+    return admitted
 
 
 def request_stop_for_locked_owner(user_id):
@@ -183,8 +164,7 @@ def record_execution_unknown(user_id, claim):
     """Durably retain uncertainty; never clear a raw credit fence or retry it."""
     with _owner_transaction(user_id):
         execution = _claimed_execution(user_id, claim)
-        if execution.local_exit_confirmed_at is None:
-            execution.local_state = 'UNKNOWN'
+        _apply_changes(execution, unknown_transition(_execution_snapshot(execution)))
         result = execution.public_status()
     return result
 
@@ -197,23 +177,20 @@ def execution_stop_requested(user_id, claim):
     """
     with _owner_transaction(user_id):
         execution = _claimed_execution(user_id, claim)
-        if (execution.local_exit_confirmed_at is not None
-                or execution.admission_state == 'DENIED'
-                or execution.stop_requested_at is not None
-                or not _consent_allows_admission(user_id)):
+        snapshot = _execution_snapshot(execution)
+        if stop_marked(snapshot) or not _consent_allows_admission(user_id):
             return True
         if execution.outer_operation_id is not None:
             from src.models.owner_http_operation import OwnerHTTPOperation
             outer = OwnerHTTPOperation.query.populate_existing().filter_by(
                 id=execution.outer_operation_id, user_id=user_id).first()
-            if (outer is None or outer.local_state != 'RUNNING'
-                    or outer.stop_requested_at is not None or outer.exit_confirmed_at is not None):
+            if outer_stop_requested(None if outer is None else {name: getattr(outer, name)
+                    for name in ('local_state', 'stop_requested_at', 'exit_confirmed_at')}):
                 return True
         reservation = CreditLedgerEntry.query.filter_by(
             id=execution.reservation_id, user_id=user_id,
         ).populate_existing().with_for_update().first()
-        return (not _raw_reservation(reservation)
-            or sha256(reservation.description.encode()).hexdigest() != execution.request_fingerprint)
+        return not reservation_matches_execution(_reservation_snapshot(reservation), snapshot)
 
 
 def record_observed_local_exit(user_id, claim, provider_outcome, *, input_attempted=None):
@@ -223,22 +200,10 @@ def record_observed_local_exit(user_id, claim, provider_outcome, *, input_attemp
     The future runtime integration must produce real exit evidence before this
     hook. Passing an outcome here alone proves no native behavior.
     """
-    if provider_outcome not in ('NOT_DISPATCHED', 'UNKNOWN', 'SUCCEEDED', 'REJECTED'):
-        raise ValueError('Invalid provider disposition')
-    if input_attempted is not None and type(input_attempted) is not bool:
-        raise ValueError('Invalid input transmission evidence')
-    if ((provider_outcome == 'NOT_DISPATCHED' and input_attempted is True)
-            or (provider_outcome in ('SUCCEEDED', 'REJECTED') and input_attempted is False)):
-        raise ValueError('Disposition conflicts with input evidence')
+    validate_exit_evidence(provider_outcome, input_attempted)
     with _owner_transaction(user_id):
         execution = _claimed_execution(user_id, claim)
-        if execution.local_exit_confirmed_at is None:
-            admitted = execution.admission_state == 'ADMITTED'
-            if ((provider_outcome == 'NOT_DISPATCHED' and admitted and input_attempted is not False)
-                    or (provider_outcome in ('SUCCEEDED', 'REJECTED') and not admitted)):
-                raise ValueError('Disposition conflicts with admission')
-            execution.local_state = 'EXIT_CONFIRMED'
-            execution.local_exit_confirmed_at = utc_now()
-            execution.provider_outcome = provider_outcome
+        _apply_changes(execution, exit_transition(_execution_snapshot(execution), provider_outcome,
+            input_attempted=input_attempted, now=utc_now()))
         result = execution.public_status()
     return result
