@@ -12,7 +12,7 @@ from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
 from src.utils.api_auth_contract import anonymous_access_reason
-from src.utils.auth import get_session_token
+from src.utils.auth import get_session_credential, get_session_token
 from src.utils.production_config import is_production_environment
 
 _EXTENSION_KEY = 'changepreneurship_api_policy'
@@ -157,7 +157,7 @@ def csrf_origin_check():
     if not origin and (referer := request.headers.get('Referer')):
         parsed = urlsplit(referer)
         origin = f'{parsed.scheme}://{parsed.netloc}'
-    using_cookie_auth = bool(request.cookies.get('session_token')) and not request.headers.get('Authorization')
+    using_cookie_auth = get_session_credential()[1] == 'cookie'
     if using_cookie_auth and not origin:
         current_app.logger.warning('[CSRF] Blocked cookie-authenticated request without Origin or Referer')
         return jsonify({'error': 'Forbidden'}), 403

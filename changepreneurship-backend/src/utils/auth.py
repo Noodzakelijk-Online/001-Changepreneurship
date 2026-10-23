@@ -4,10 +4,24 @@ from src.models.assessment import UserSession, User, db
 
 def get_session_token():
     """Return the bearer token or HttpOnly session cookie for this request."""
+    return get_session_credential()[0]
+
+
+def get_session_credential():
+    """Select a token and its actual source; this does not authenticate it.
+
+    Preserve existing header precedence, including legacy raw-header tokens.
+    An empty Bearer payload falls back to the cookie, so origin policy must
+    consider that request cookie-authenticated rather than trusting presence
+    of the Authorization header alone.
+    """
     session_token = request.headers.get('Authorization', '')
     if session_token.startswith('Bearer '):
         session_token = session_token[7:].strip()
-    return session_token or request.cookies.get('session_token', '')
+    if session_token:
+        return session_token, 'header'
+    cookie = request.cookies.get('session_token', '')
+    return (cookie, 'cookie') if cookie else ('', None)
 
 
 def verify_session_token():

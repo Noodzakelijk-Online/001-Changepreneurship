@@ -141,6 +141,13 @@ claim-fenced financial/publication behavior, final privacy ready/ACK ordering
 and all settlement/publication/disclosure stalls. These are implementation
 constraints and remaining work, **not completed integration evidence**.
 
+The subsequent [real-storage HTTP prerequisite](../verification/2026-10-23-insights-http-redis-auth-source.md)
+proves a shared Redis quota across fresh processes and fail-closed real Redis
+shutdown. It also repairs an existing cookie-fallback/empty-Bearer origin-policy
+mismatch by sharing the actual selected credential source. These focused checks
+do not establish owned transport, absolute phase budgets or final privacy ACK;
+those constraints above remain required before activation.
+
 ## Required acceptance before activation
 
 - Real PostgreSQL rollback, disconnect and parent-death cases with a live

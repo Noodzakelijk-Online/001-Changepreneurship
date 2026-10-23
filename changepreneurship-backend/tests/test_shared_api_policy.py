@@ -62,6 +62,10 @@ def test_missing_token_is_denied_before_view(method):
     ({'Origin': 'https://app.example.test.attacker.invalid'}, 403),
     ({'Referer': 'https://app.example.test.attacker.invalid/page'}, 403),
     ({'Origin': 'null'}, 403),
+    ({'Authorization': 'Bearer '}, 403),
+    ({'Authorization': 'Bearer \t '}, 403),
+    ({'Authorization': 'Bearer ', 'Origin': 'https://app.example.test'}, 200),
+    ({'Authorization': 'Bearer synthetic-token'}, 200),
 ])
 def test_production_cookie_origin_policy(headers, code, monkeypatch):
     monkeypatch.setenv('FLASK_ENV', 'production')
@@ -72,6 +76,22 @@ def test_production_cookie_origin_policy(headers, code, monkeypatch):
     assert response.headers['Strict-Transport-Security'] == 'max-age=31536000; includeSubDomains'
     if code == 200:
         assert response.json['cookie_present'] is True
+
+
+@pytest.mark.parametrize('header,cookie,token,source', [
+    ('', '', '', None), ('', 'cookie-token', 'cookie-token', 'cookie'),
+    ('Bearer ', 'cookie-token', 'cookie-token', 'cookie'),
+    ('Bearer \t ', 'cookie-token', 'cookie-token', 'cookie'),
+    ('Bearer ', '', '', None), ('Bearer header-token', '', 'header-token', 'header'),
+    ('Bearer header-token', 'cookie-token', 'header-token', 'header'),
+    ('legacy-raw-token', 'cookie-token', 'legacy-raw-token', 'header'),
+])
+def test_authentication_and_origin_policy_share_credential_selection(header, cookie, token, source):
+    from src.utils.auth import get_session_credential, get_session_token
+    app = Flask('credential-selection')
+    with app.test_request_context(headers={'Authorization': header, 'Cookie': 'session_token=' + cookie}):
+        assert get_session_credential() == (token, source)
+        assert get_session_token() == token
 
 
 def test_bearer_without_origin_and_allowed_preflight(monkeypatch):

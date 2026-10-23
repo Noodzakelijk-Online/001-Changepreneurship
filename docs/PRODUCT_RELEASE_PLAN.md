@@ -293,6 +293,32 @@ complete release/operator acceptance remain open. Full44-component/13-foundation
 scope, main/inspection refs, retained data and paused version heartbeat remain
 unchanged.
 
+## Real Redis HTTP quota and credential-source repair — 2026-10-23
+
+The [real-storage HTTP checkpoint](verification/2026-10-23-insights-http-redis-auth-source.md)
+adds actual PostgreSQL session/revocation and Redis8.10.2 tests across fresh HTTP
+factory processes. Ten mixed Cookie/Bearer requests across different sessions
+and peers share one user's quota; the eleventh is429 and another user remains
+independent. Real Redis shutdown fails closed. Expired/missing sessions and
+mixed-header credential precedence are tested without any provider preparation,
+charge or registered execution.
+
+A real RED exposed an existing empty-Bearer/cookie CSRF inconsistency. Shared
+credential selection now supplies the actual source to both authentication and
+origin policy, preserving header precedence while denying cookie fallback
+without Origin/Referer. Main and the internal factory share the repair. Final
+frozen verification passes **74 focused checks**:4 real storage,40 shared
+policy/factory,7 main security,3 rate,4 audit and16 auth cases. Six changed Python
+blobs match the archive; AST/whitespace/secrets pass. Fixture exit0/OOMfalse,
+serial network-disabled512MiB, graceful PG shutdown; retained RED and warnings
+are documented. The existing Redis image digest is verified and unchanged.
+
+This closes the specifically scoped shared-quota/failure proof gap, not owned
+HTTP/native activation. Whole-request budgets, privacy-fenced response ACK,
+registered route claims, pending API/NL+EN UI, erasure completion and complete
+release/operator gates remain open. Main/inspection, retained data and the paused
+version heartbeat remain unchanged; no deployment or paid provider call.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted
