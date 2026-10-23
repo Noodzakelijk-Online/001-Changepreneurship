@@ -1,5 +1,18 @@
 # Acceptance Tests
 
+The [Windows/candidate checkpoint](verification/2026-10-23-windows-registry-sqlalchemy-candidate.md)
+records 36 final Windows passes, retaining an initial 18/20 SDK run with two
+no-POST deadline failures and a RAM-floor refusal. New exact registry Job tests
+pass4/4; bypassing assignment intentionally fails both membership and native
+hardkill checks. The synthetic worker ignores EOF and the elapsed bound rules
+out natural expiry. These are actual channel/lifetime controls, not Windows
+database/HTTP acceptance or robust cold-start proof. Separately, hash-verified
+SQLAlchemy 2.1.6 passes 312 selected actual PG policy cases in a temporary
+candidate interpreter, with no source pin/global install change.20 native
+cases complete; the next module actually times out at120s before its final
+assertions and remaining modules. No completed report or full native pass is
+inferred. See the checkpoint for comparison needs and unexecuted release gates.
+
 The [Core-only SDK registry checkpoint](verification/2026-10-23-core-sdk-registry.md)
 records150 unit/startup and312 actual PG policy passes on matching production
 bytes. Shared policy and fixed Core SQL replace duplicate Flask/ORM startup

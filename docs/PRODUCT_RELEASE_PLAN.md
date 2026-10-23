@@ -31,7 +31,25 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: Core-only SDK execution registry — 2026-10-23
+## Development checkpoint: Windows registry ownership and SQLAlchemy candidate — 2026-10-23
+
+The [Windows/candidate checkpoint](verification/2026-10-23-windows-registry-sqlalchemy-candidate.md)
+adds real exact-Job membership, native assignment refusal, sticky close
+uncertainty and supervisor-hardkill tests for the genuine registry channel
+with a synthetic noncooperative worker. Four positive controls pass; two
+intentional unassigned-Job counterexamples fail at their intended assertions.
+Existing Windows native20/preparation12 selections pass finally, but the
+initial native run has two no-POST deadline failures, retained as evidence.
+No robust Windows timing or full DB/HTTP acceptance is inferred. The approved
+isolated SQLAlchemy 2.1.6 experiment passes 312 actual PG policy cases and a
+Windows ABI/Core smoke.20 native cases complete, then a20-case outer-registry
+module exceeds its unchanged120s limit; its full native gate remains RED.
+See the checkpoint for missing assertions and equivalent-venv comparison needs.
+Production code and pins remain unchanged at 2.1.5; this is not a completed
+dependency upgrade or full release. All original limits and recovered duties
+remain. No main/inspection promotion or public activation.
+
+## Previous development checkpoint: Core-only SDK execution registry — 2026-10-23
 
 The [SDK registry checkpoint](verification/2026-10-23-core-sdk-registry.md)
 removes duplicate Flask/ORM initialization from the SDK registry, preserving
