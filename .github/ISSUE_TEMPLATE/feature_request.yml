@@ -16,7 +16,7 @@ body:
     id: proposal
     attributes:
       label: Proposed approach
-      description: Describe a possible improvement, if you have one.
+      description: Describe a possible improvement and how you would know it works.
     validations:
       required: true
   - type: textarea

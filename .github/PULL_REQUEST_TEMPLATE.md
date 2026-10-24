@@ -10,6 +10,7 @@ Link the issue, or explain why the change has no issue.
 
 - [ ] Checks run (include exact commands and results):
 - [ ] Not run (explain why):
+- [ ] Deployment or external-provider acceptance is claimed only when directly verified.
 
 ## Privacy, security, and risk
 
@@ -20,6 +21,7 @@ Link the issue, or explain why the change has no issue.
 
 - [ ] Database migrations and data changes are described, or not applicable.
 - [ ] Configuration, external service, deployment, billing, and rollback effects are described, or not applicable.
+- [ ] Backup, recovery, and operator steps are described for data or deployment changes, or not applicable.
 
 ## Checklist
 
