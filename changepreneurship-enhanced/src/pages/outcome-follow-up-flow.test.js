@@ -4,6 +4,7 @@ import test from 'node:test'
 
 const source = readFileSync(new URL('./OutcomeFollowUpPage.jsx', import.meta.url), 'utf8')
 const consentPage = readFileSync(new URL('./ConsentSettingsPage.jsx', import.meta.url), 'utf8')
+const consentState = readFileSync(new URL('./consentSettingsState.js', import.meta.url), 'utf8')
 const backend = readFileSync(new URL('../../../changepreneurship-backend/src/routes/venture_outcomes.py', import.meta.url), 'utf8')
 
 test('outcome follow-up UI uses consented owner-scoped APIs and safe retry identity', () => {
@@ -43,7 +44,9 @@ test('formal insolvency is a separately consented, optional self-report limited 
   assert.match(source, /insolvency_reporting_consent/)
   assert.match(source, /checkpoint\.checkpoint === '10Y'/)
   assert.match(source, /outcomes\.insolvency\.notice/)
-  assert.match(consentPage, /OUTCOME_INSOLVENCY_REPORTING/)
+  assert.match(consentPage, /CONSENT_CATEGORIES\.map/)
+  assert.match(consentState, /OUTCOME_INSOLVENCY_REPORTING/)
+  assert.match(consentState, /consent_text_version: 'insolvency-v1'/)
   assert.match(backend, /CATEGORY_OUTCOME_INSOLVENCY/)
   assert.match(backend, /Separate insolvency outcome consent is required\./)
   assert.match(backend, /checkpoint\.checkpoint != "10Y"/)

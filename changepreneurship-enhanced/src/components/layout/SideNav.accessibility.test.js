@@ -11,6 +11,16 @@ test('navigation icon controls have accessible labels', () => {
   assert.match(source, /from ['"]\.\.\/\.\.\/contexts\/I18nContext\.jsx['"]/)
 })
 
+test('rendered navigation consumes the four-task registry rather than a divergent legacy catalogue', () => {
+  assert.match(source, /import \{[^}]*primaryNavigation[^}]*toolNavigation[^}]*\} from '\.\.\/\.\.\/lib\/experienceNavigation\.js'/)
+  assert.match(source, /primaryNavigation\.map\(renderItem\)/)
+  assert.match(source, /toolNavigation\.map\(renderItem\)/)
+  assert.match(source, /supportNavigation\.map\(renderItem\)/)
+  assert.match(source, /accountNavigation\.map\(item => <Link/)
+  assert.match(source, /navigationIsActive\(item, pathname\)/)
+  assert.doesNotMatch(source, /NAV_GROUPS|const primaryNavigation|item\.labelKey/)
+})
+
 test('mobile navigation is a modal dialog with complete keyboard behavior', () => {
   assert.match(source, /role="dialog"/)
   assert.match(source, /aria-modal="true"/)

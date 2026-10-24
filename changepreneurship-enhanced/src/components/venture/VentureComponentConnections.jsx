@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { secureUuid } from '../../lib/secureUuid.js'
 import apiService from '../../services/api'
 import { useI18n } from '../../contexts/I18nContext'
 import { CONNECTION_TYPES, connectionDraftDirty, connectionDraftFrom, connectionFailure, connectionPayloadValid, refreshConnectionDraft } from '../../lib/componentConnections'
@@ -144,7 +145,7 @@ export default function VentureComponentConnections({ component, open, disabled,
   }
   const add = () => {
     if (!draft || draft.relations.length >= 50 || !snapshot.writable) return
-    const id = crypto.randomUUID()
+    const id = secureUuid()
     setDraft(current => ({ ...current, relations: [...current.relations, { id, type: 'depends_on', target_component_id: '', rationale: '', review_on: '', reviewed_basis: '' }] }))
     setSelectedId(id); setNotice('')
   }

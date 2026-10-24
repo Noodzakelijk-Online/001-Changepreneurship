@@ -13,3 +13,11 @@ test('landing navigation keeps both authentication actions usable on narrow scre
   assert.match(source, /onClick=\{\(\) => setLocale\(language\)\}/)
   assert.match(source, /import \{ landingCopy \} from '\.\/landingCopy\.js'/)
 })
+
+test('public website and registration expose the anonymous privacy notice, not the protected account page', () => {
+  assert.match(source, /<Link to="\/privacy-notice"[^>]*>\{copy\.privacy\}<\/Link>/)
+  assert.doesNotMatch(source, /<Link to="\/privacy"/)
+  const registration = readFileSync(new URL('./auth/RegisterForm.jsx', import.meta.url), 'utf8')
+  assert.match(registration, /<Link to="\/privacy-notice"[^>]*>\{copy\.privacy\}<\/Link>/)
+  assert.ok(registration.indexOf('to="/privacy-notice"') < registration.indexOf('type="submit"'))
+})

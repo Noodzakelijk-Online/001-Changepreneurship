@@ -8,6 +8,7 @@ const positive = value => typeof value === 'number' && Number.isFinite(value) &&
 export function isBillingSnapshot(value) {
   if (!record(value) || !record(value.account) || !record(value.pricing) || !record(value.replenishment)) return false;
   if (!amount(value.account.balance) || !amount(value.account.monthly_spend)) return false;
+  if (value.account.monthly_cap != null && !amount(value.account.monthly_cap)) return false;
   if (!positive(value.pricing.actual_cost_markup) || !positive(value.pricing.credit_value_eur)) return false;
   const replenishment = value.replenishment;
   if (typeof replenishment.available !== 'boolean') return false;
@@ -22,6 +23,7 @@ export function isBillingSnapshot(value) {
     && typeof entry.status === 'string' && entry.status.length > 0
     && typeof entry.created_at === 'string' && Number.isFinite(Date.parse(entry.created_at))
     && amount(entry.billed_credits)
+    && (entry.reversal_status == null || typeof entry.reversal_status === 'string')
     && (entry.reversed_credits == null || amount(entry.reversed_credits))
     && (entry.net_credited_credits == null || amount(entry.net_credited_credits))
     && (entry.description == null || typeof entry.description === 'string')

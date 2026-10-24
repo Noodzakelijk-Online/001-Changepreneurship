@@ -27,7 +27,7 @@ def test_container_inventory_covers_every_built_base_and_service_image():
     )
 
     assert inventory["scan_status"] == "required"
-    assert inventory["required_image_count"] == 16
+    assert inventory["required_image_count"] == 17
     assert inventory["release_platform"] == {
         "os": "linux",
         "architecture": "amd64",
@@ -49,11 +49,12 @@ def test_container_inventory_covers_every_built_base_and_service_image():
     assert source_images == {
         "alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
         "caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f",
-        "clamav/clamav:1.4-debian13-slim@sha256:50296b62b23764b474be18310521f64a720524d69334ea5236aab5fac44ff993",
+        "clamav/clamav:1.5.4-debian13-slim@sha256:d7ede3cefeaf3b8a72ebcdee849d13f504bbca3f3b3cfade5bc7b6ee06a4f62c",
         "mailhog/mailhog:v1.0.1@sha256:8d76a3d4ffa32a3661311944007a415332c4bb855657f4f6c57996405c009bea",
         "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf",
-        "nginx:1.31-alpine-slim@sha256:1c6f9a6ebf234291f397dad90ce3c65099656f629532b584b16c8650f4684a69",
-        "node:26.12.0-alpine@sha256:6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5",
+        "nginx:1.30.6-alpine3.24-slim@sha256:3028fc1419f99b95c1c69f844bbaf49dc1b881750c51b497fc721ac4f02a14e6",
+        "node:26.12.1-alpine@sha256:40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64c74f80497af48797",
+        "node:26.12.1-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe",
         "postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873",
         "python:3.15-alpine@sha256:2699b90f4d562a22e2dd076c82f964032f64814204bff36d271a54ba4cc2c7e2",
         "redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84",
@@ -92,6 +93,9 @@ def test_container_inventory_covers_every_built_base_and_service_image():
         "changepreneurship-frontend-e2e:candidate-a"
     )
     assert all(image["scan_status"] == "required" for image in inventory["images"])
+    node_images = [image for image in inventory["images"] if image["reference"].startswith('node:')]
+    assert len(node_images) == 2
+    assert len({image['role'] for image in node_images}) == 2
     for image in inventory["images"]:
         if image["kind"] != "built":
             continue
@@ -121,6 +125,24 @@ def test_container_inventory_covers_every_built_base_and_service_image():
         "postgres-e2e",
         "redis-e2e",
     }
+
+
+def test_canonical_application_bases_do_not_resolve_to_playwright_tooling():
+    assert '-alpine@sha256:' in generator._canonical_language_base(ROOT, 'changepreneurship-enhanced', 'node')
+    assert '-alpine@sha256:' in generator._canonical_language_base(ROOT, 'changepreneurship-backend', 'python')
+    assert '-bookworm-slim@sha256:' in generator._canonical_language_base(ROOT, 'playwright', 'node')
+
+
+@pytest.mark.parametrize('extra_base', ['', 'FROM node:26.12.0-bookworm-slim@sha256:' + '2' * 64])
+def test_canonical_language_base_rejects_missing_or_ambiguous_application_source(tmp_path, extra_base):
+    frontend = tmp_path / 'frontend'
+    frontend.mkdir()
+    source = 'FROM nginx:1.31-alpine-slim@sha256:' + '1' * 64 + '\n'
+    if extra_base:
+        source += 'FROM node:26.12.0-alpine@sha256:' + '3' * 64 + '\n' + extra_base + '\n'
+    (frontend / 'Dockerfile').write_text(source, encoding='utf-8')
+    with pytest.raises(generator.ComplianceError, match='exactly one node base'):
+        generator._canonical_language_base(tmp_path, 'frontend', 'node')
 
 
 def test_compose_inventory_rejects_unpinned_service_images(tmp_path):
@@ -220,10 +242,10 @@ def test_container_inventory_only_cli_writes_a_required_plan(tmp_path):
         timeout=30,
     )
 
-    assert "16 required image(s)" in result.stdout
+    assert "17 required image(s)" in result.stdout
     plan = json.loads((tmp_path / "container-images.json").read_text(encoding="utf-8"))
     assert plan["scan_status"] == "required"
-    assert plan["required_image_count"] == 16
+    assert plan["required_image_count"] == 17
     assert plan["release_platform"]["platform"] == "linux/amd64"
     assert (tmp_path / "SHA256SUMS").read_text(encoding="utf-8").endswith(
         "  container-images.json\n"
@@ -380,8 +402,8 @@ def test_compliance_workflow_materializes_and_records_alpine_release_inputs():
     assert "{{.Os}} {{.Architecture}}" in workflow
     assert '"$image_os/$image_architecture" != "$RELEASE_PLATFORM"' in workflow
     assert (
-        "node:26.12.0-alpine@sha256:"
-        "6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5"
+        "node:26.12.1-alpine@sha256:"
+        "40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64c74f80497af48797"
     ) in workflow
     assert "pnpm licenses list --prod --json" in workflow
     assert "--node-license-inventory" in workflow
@@ -440,6 +462,6 @@ def test_release_docs_require_generated_image_plan_and_per_image_sboms():
     assert "--require-alpine-runtime" in license_review
     assert "python-wheelhouse" in license_review
     assert "node-runtime-provenance" in license_review
-    assert "complete 16-image" in license_review
+    assert "complete 17-image" in license_review
     assert "image metadata containing the ID" in license_review
     assert "OS, architecture, actual platform, and target platform" in license_review

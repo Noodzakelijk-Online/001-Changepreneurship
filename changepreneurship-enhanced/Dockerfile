@@ -1,5 +1,5 @@
 # Multi-stage build for React/Vite frontend
-FROM node:26.12.0-alpine@sha256:6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5 AS build
+FROM node:26.12.1-alpine@sha256:40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64c74f80497af48797 AS build
 
 WORKDIR /app
 
@@ -29,9 +29,9 @@ ENV VITE_PRIVACY_EMAIL=${VITE_PRIVACY_EMAIL}
 # Build the application
 RUN pnpm build
 
-# Production stage with nginx. Keep the security refresh reproducible: exact
-# versions fail closed if the repository can no longer provide this package set.
-FROM nginx:1.31-alpine-slim@sha256:1c6f9a6ebf234291f397dad90ce3c65099656f629532b584b16c8650f4684a69
+# Production stage: use nginx's stable channel, not its newer mainline channel.
+# Exact versions fail closed if the repository loses this reviewed package set.
+FROM nginx:1.30.6-alpine3.24-slim@sha256:3028fc1419f99b95c1c69f844bbaf49dc1b881750c51b497fc721ac4f02a14e6 AS runtime
 
 RUN apk add --no-cache --upgrade \
         alpine-release=3.24.2-r0 \

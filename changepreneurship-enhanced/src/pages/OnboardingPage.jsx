@@ -222,7 +222,8 @@ export default function OnboardingPage() {
       : 'Your answers have not been saved. Sign out and leave this draft?')) return;
     setSigningOut(true);
     try {
-      await logout();
+      const result = await logout();
+      if (result?.stale) return;
       navigate('/login', { replace: true });
     } finally {
       setSigningOut(false);

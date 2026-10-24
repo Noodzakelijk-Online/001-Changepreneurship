@@ -1,4 +1,7 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+/* Scan source, never previous dist assets or build diagnostics. */
+@source "./";
+@source "../index.html";
 @import "tw-animate-css";
 @import "./styles/experience.css";
 

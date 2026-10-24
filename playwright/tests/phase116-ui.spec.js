@@ -306,12 +306,13 @@ test('@phase116 Dutch locale persists across critical authenticated surfaces', a
 
   await page.goto('/workspaces')
   await expect(page.getByRole('heading', { level: 1, name: 'Werkruimte & team' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Beoordeling' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Mijn route', exact: true })).toBeVisible()
 
   await page.goto('/notifications')
   await expect(page.getByRole('heading', { level: 1, name: 'Meldingen' })).toBeVisible()
 
   await page.goto('/ai-insights')
+  await page.getByRole('button', { name: 'Analyse aanvragen (kan credits gebruiken)', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: /Jouw AI-inzichten/ })).toBeVisible()
 
   await page.goto('/action-center')
@@ -519,7 +520,7 @@ test('@phase116 workspace invitation survives the login handoff without URL leak
   expect(page.url()).not.toContain(invitationToken)
   expect(await page.evaluate(() => sessionStorage.getItem('changepreneurship_workspace_invitation_token'))).toBe(invitationToken)
   await page.getByLabel('Username or Email').fill(USER.email)
-  await page.getByLabel('Password').fill('StrongPassword1!')
+  await page.getByLabel('Password', { exact: true }).fill('StrongPassword1!')
   await page.getByRole('button', { name: 'Sign In' }).click()
 
   await expect(page).toHaveURL(/\/workspaces$/)
@@ -767,9 +768,11 @@ test('@phase116 reminder cursor retries and restarts safely after scheduling and
 })
 
 test('@phase116 AI confidence displays score, rationale, and caveats', async ({ page }) => {
+  let reportRequests = 0
   await installAuthenticatedApi(page, {
     handle: async ({ route, path }) => {
       if (path !== '/api/ai/insights-report') return false
+      reportRequests += 1
       await json(route, {
         data: {
           report: confidenceReport,
@@ -787,12 +790,17 @@ test('@phase116 AI confidence displays score, rationale, and caveats', async ({ 
   })
 
   await page.goto('/ai-insights')
+  const requestAnalysis = page.getByRole('button', { name: 'Request analysis (may use credits)', exact: true })
+  await expect(requestAnalysis).toBeVisible()
+  expect(reportRequests).toBe(0)
+  await requestAnalysis.click()
 
   const confidence = page.getByRole('region', { name: 'Confidence' })
   await expect(confidence).toContainText('Moderate confidence')
   await expect(confidence).toContainText('72%')
   await expect(confidence).toContainText('Three completed phases provide a directional signal.')
   await expect(confidence).toContainText('Customer evidence is still limited.')
+  expect(reportRequests).toBe(1)
 })
 
 test('@phase116 AI rate-limit cooldown blocks early retry and explains recovery', async ({ page }, testInfo) => {
@@ -827,6 +835,7 @@ test('@phase116 AI rate-limit cooldown blocks early retry and explains recovery'
   })
 
   await page.goto('/ai-insights')
+  await page.getByRole('button', { name: 'Request analysis (may use credits)', exact: true }).click()
 
   await expect(page.getByRole('heading', { name: 'Insights are temporarily paused' })).toBeVisible()
   await expect(page.getByText('No external or manual action is required.')).toBeVisible()
@@ -885,6 +894,7 @@ test('@phase116 AI consent failure stays accessible and retryable', async ({ pag
   })
 
   await page.goto('/ai-insights')
+  await page.getByRole('button', { name: 'Request analysis (may use credits)', exact: true }).click()
   const grantButton = page.locator('button[aria-busy]')
   await expect(grantButton).toHaveAccessibleName('Enable AI Processing')
   await grantButton.click()
@@ -939,7 +949,7 @@ test('@phase116 assessment save failure stays visible until retry succeeds', asy
   })
 
   await page.goto('/assessment/idea-discovery')
-  await page.getByRole('button', { name: /Problem Discovery/ }).click()
+  await page.getByRole('button', { name: /Problems worth solving/ }).click()
   await expect(page.getByRole('heading', {
     level: 2,
     name: 'Describe 3 significant problems you have personally experienced',
@@ -1004,7 +1014,7 @@ test('@phase116 assessment save cooldown preserves the latest answer until retry
   })
 
   await page.goto('/assessment/idea-discovery')
-  await page.getByRole('button', { name: /Problem Discovery/ }).click()
+  await page.getByRole('button', { name: /Problems worth solving/ }).click()
   const answerInput = page.getByPlaceholder(/Think about frustrations in your daily life/)
   await answerInput.fill('Founders lose customer evidence when interview notes are fragmented.')
 

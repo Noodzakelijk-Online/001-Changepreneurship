@@ -45,7 +45,7 @@ services:
   # Production upload scanner. Its image health check waits for clamd to load
   # signatures before services that depend on clean scans are started.
   clamav:
-    image: clamav/clamav:1.4-debian13-slim@sha256:50296b62b23764b474be18310521f64a720524d69334ea5236aab5fac44ff993
+    image: clamav/clamav:1.5.4-debian13-slim@sha256:d7ede3cefeaf3b8a72ebcdee849d13f504bbca3f3b3cfade5bc7b6ee06a4f62c
     container_name: changepreneurship-clamav
     restart: unless-stopped
     volumes:
@@ -459,6 +459,7 @@ services:
       PLAYWRIGHT_TEST_RESULTS_DIR: /app/test-results
       # This service only targets the disposable, internal E2E stack.
       CP_FIRST_VALUE_QA_DISPOSABLE: "true"
+      CP_BUILDER_MODULE_QA_DISPOSABLE: "true"
       CI: "true"
     volumes:
       - ./playwright/tests:/app/tests:ro

@@ -19,10 +19,10 @@ Rules:
 """
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Optional
 
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 
 from src.models.assessment import User, db, lock_user_rows_for_update
 from src.models.mvp_logic import UserFitAssessment
@@ -34,6 +34,7 @@ from src.models.user_action import (
 from src.services.audit_log_service import AuditLogService
 from src.services.commitment_gate_service import CommitmentGateService
 from src.services.notification_service import NotificationService
+from src.services.action_venture_binding import ActionVentureBinding, ActionVentureBindingError
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,35 @@ class UserActionService:
     Core business logic for UserAction state machine.
     All methods write to DB and append audit trail.
     """
+
+    @staticmethod
+    def pending_review_deadline(now: Optional[datetime] = None) -> datetime:
+        """Existing 72-hour review window for fresh canonical proposals only."""
+        origin = now if now is not None else datetime.now(UTC)
+        if origin.tzinfo is not None:
+            origin = origin.astimezone(UTC).replace(tzinfo=None)
+        return origin + timedelta(hours=ACTION_DEFAULT_EXPIRY_HOURS)
+
+    @staticmethod
+    def pending_proposal_needs_refresh(action: UserAction, *, now: Optional[datetime] = None) -> bool:
+        """Read-only approval gate; a proposal deadline is not an execution TTL.
+
+        Historical rows without a recorded deadline keep their existing behavior.
+        Database-naive timestamps represent UTC; aware inputs retain their offset.
+        """
+        if action.approval_status not in {'PROPOSED', 'REVIEWED'}:
+            return False
+        if action.is_stale:
+            return True
+        expires_at = action.expires_at
+        if expires_at is None:
+            return False
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        observed_at = now if now is not None else datetime.now(UTC)
+        if observed_at.tzinfo is None:
+            observed_at = observed_at.replace(tzinfo=UTC)
+        return expires_at <= observed_at
 
     @staticmethod
     def acknowledge_email_payload(
@@ -130,10 +160,22 @@ class UserActionService:
     def _current_user_fit(user_id: int, action_data: dict):
         """Resolve venture-specific fit, falling back to the latest user-level fit."""
         data = action_data if isinstance(action_data, dict) else {}
-        venture_id = data.get('mvp_venture_id', data.get('venture_id'))
         query = UserFitAssessment.query.filter_by(user_id=user_id)
-        if isinstance(venture_id, int) and not isinstance(venture_id, bool) and venture_id > 0:
-            query = query.filter_by(venture_id=venture_id)
+        try:
+            binding = ActionVentureBinding.from_data(user_id, data)
+        except ActionVentureBindingError:
+            # A malformed reference cannot opt out of a stored restriction.
+            # Fresh mutation/dispatch validates binding separately; receipt
+            # reconciliation must remain reachable from worker claim paths.
+            binding = ActionVentureBinding()
+        if binding.mvp_venture_id is not None:
+            query = query.filter_by(venture_id=binding.mvp_venture_id)
+        elif binding.venture_id is not None:
+            from src.models.venture import Venture
+            query = query.join(Venture, Venture.id == UserFitAssessment.venture_id).filter(
+                Venture.user_id == user_id,
+                Venture.venture_record_id == binding.venture_id,
+            )
         else:
             query = query.filter_by(venture_id=None)
         assessment = query.order_by(
@@ -214,20 +256,52 @@ class UserActionService:
         )
 
     @staticmethod
-    def find_retry_action(user_id: int, action_type: str, action_data: dict) -> Optional[UserAction]:
-        """Return the action an exact retried request must reuse."""
-        content_hash = UserAction.compute_content_hash(action_type, action_data)
-        query = (
+    def _retry_query(user_id: int, action_type: str, action_data: dict):
+        """Shared owner/binding/hash identity for retries and sibling review."""
+        bound_data = ActionVentureBinding.proposal_data(user_id, action_data)
+        payloads = [action_data, bound_data]
+        if bound_data.get('mvp_venture_id') is not None:
+            # Preserve old legacy-only dedup/ambiguous-receipt safety across
+            # the new proposal snapshot. A new hash must not authorize resend.
+            payloads.append({key: value for key, value in bound_data.items() if key != 'venture_id'})
+        content_hashes = {UserAction.compute_content_hash(action_type, data) for data in payloads}
+        return (
             UserAction.query
             .filter(
                 UserAction.user_id == user_id,
                 UserAction.action_type == action_type,
-                UserAction.content_hash == content_hash,
+                UserAction.content_hash.in_(content_hashes),
             )
             .order_by(UserAction.proposed_at.desc(), UserAction.id.desc())
         )
+
+    @classmethod
+    def pending_workspace_review_hold(cls, user_id: int, action_type: str, action_data: dict):
+        return cls._retry_query(user_id, action_type, action_data).filter(
+            UserAction.approval_status.in_(('PROPOSED', 'REVIEWED')),
+            UserAction.workspace_id.is_not(None),
+        ).first()
+
+    @classmethod
+    def find_retry_action(cls, user_id: int, action_type: str, action_data: dict) -> Optional[UserAction]:
+        """Reuse execution holds, then workspace review, then current proposals."""
+        query = cls._retry_query(user_id, action_type, action_data)
         action = query.filter(
             UserAction.approval_status.in_(OPEN_RETRY_ACTION_STATUSES),
+            or_(
+                UserAction.approval_status.not_in(('PROPOSED', 'REVIEWED')),
+                # Renewal must not turn peer-reviewed work into self-approval.
+                UserAction.workspace_id.is_not(None),
+                and_(
+                    UserAction.is_stale.is_(False),
+                    or_(UserAction.expires_at.is_(None),
+                        UserAction.expires_at > datetime.now(UTC).replace(tzinfo=None)),
+                ),
+            ),
+        ).order_by(None).order_by(
+            UserAction.approval_status.not_in(('PROPOSED', 'REVIEWED')).desc(),
+            UserAction.workspace_id.is_not(None).desc(),
+            UserAction.proposed_at.desc(), UserAction.id.desc(),
         ).first()
         if action:
             return action
@@ -243,6 +317,10 @@ class UserActionService:
         ).first()
         if action:
             return action
+        return cls._find_ambiguous_failure(query)
+
+    @staticmethod
+    def _find_ambiguous_failure(query) -> Optional[UserAction]:
         # An unresolved ambiguous send is a permanent safety stop until its
         # owner records a resolution. Do not cap this scan: overlooking an
         # older ambiguous attempt could permit the same external send again.
@@ -252,6 +330,40 @@ class UserActionService:
                 result.get('requires_manual_resolution') is True
                 or result.get('delivery_status') == 'AMBIGUOUS'
             ):
+                return action
+        return None
+
+    @classmethod
+    def find_unresolved_delivery_retry(cls, user_id: int, action_type: str, action_data: dict) -> Optional[UserAction]:
+        """Exact retry identity only; caller holds the stable owner lock."""
+        query = cls._retry_query(user_id, action_type, action_data).populate_existing().with_for_update()
+        action = cls._find_ambiguous_failure(query)
+        if action is not None:
+            ActionVentureBinding.from_data(user_id, action.action_data).check_approval(action)
+        return action
+
+    @staticmethod
+    def find_sync_execution_hold(user_id: int, phase_id: Optional[str], action_type: str,
+                                 venture_id: Optional[int]) -> Optional[UserAction]:
+        """Protect requested/started work in this sync slot, not unrequested approval.
+
+        Caller holds the stable owner lock. This method performs no transition
+        or commit; it must not invent cancellation or abandon a manual handoff.
+        """
+        query = UserAction.query.filter(
+            UserAction.user_id == user_id,
+            UserAction.phase_id == phase_id,
+            UserAction.action_type == action_type,
+            or_(
+                UserAction.approval_status.in_(('EXECUTING', 'MANUAL_SEND_REQUIRED', 'QUEUED')),
+                and_(UserAction.approval_status == 'APPROVED', UserAction.queued_at.is_not(None)),
+            ),
+        ).order_by(UserAction.proposed_at.desc(), UserAction.id.desc()).populate_existing().with_for_update()
+        for action in query.yield_per(100):
+            # Validate recorded approval before using mutable payload scope to
+            # skip another venture or report a hold for the requested venture.
+            binding = ActionVentureBinding.from_data(user_id, action.action_data).check_approval(action)
+            if binding.venture_id == venture_id:
                 return action
         return None
 
@@ -282,6 +394,7 @@ class UserActionService:
             db.session.rollback()
             raise ValueError(f'User {user_id} not found')
         try:
+            action_data = ActionVentureBinding.proposal_data(user_id, action_data)
             self._require_user_fit_allows(
                 user_id,
                 UserAction(
@@ -319,7 +432,7 @@ class UserActionService:
             source_version=source_version,
             approval_status='PROPOSED',
             cost_credits=cost_credits,
-            expires_at=datetime.utcnow() + timedelta(hours=ACTION_DEFAULT_EXPIRY_HOURS),
+            expires_at=self.pending_review_deadline(),
             audit_trail=[],
         )
         db.session.add(action)
@@ -327,7 +440,10 @@ class UserActionService:
 
         # Auto-approve if eligible (P0-1: no REVIEWED intermediate state)
         if action_type in AUTO_APPROVE:
-            action.transition('APPROVED', actor='system', data={'reason': 'auto_approve'})
+            action.transition('APPROVED', actor='system', data={
+                'reason': 'auto_approve',
+                'venture_binding': ActionVentureBinding.from_data(user_id, action_data).evidence(),
+            })
 
         _audit.log_action_state_change(action, 'NEW', 'PROPOSED', 'system')
         db.session.commit()
@@ -357,6 +473,7 @@ class UserActionService:
         Legacy compat: also accepts REVIEWED state (existing DB rows).
         """
         action = self._get_action_for_user(action_id, user_id, for_update=True)
+        binding = ActionVentureBinding.from_data(user_id, action.action_data).check_projection_scope(action, user_id)
         self._require_user_fit_allows(user_id, action)
         CommitmentGateService().require_confirmation(user_id, action)
 
@@ -364,6 +481,8 @@ class UserActionService:
         # another way for its owner to self-approve it.
         if action.workspace_id is not None:
             raise ValueError('Action requires a workspace reviewer decision')
+        if self.pending_workspace_review_hold(user_id, action.action_type, action.action_data):
+            raise ValueError('Matching pending workspace work requires a reviewer decision')
 
         original_status = action.approval_status
         if action.approval_status == 'REVIEWED':
@@ -379,8 +498,10 @@ class UserActionService:
         )
 
         approved_at = datetime.utcnow()
+        if self.pending_proposal_needs_refresh(action, now=approved_at):
+            raise ValueError('Action proposal requires refreshed review before approval')
         trail = list(action.audit_trail or [])
-        audit_data = {'reason': reason}
+        audit_data = {'reason': reason, 'venture_binding': binding.evidence()}
         if approved_content_hash:
             audit_data['acknowledged_content_hash'] = approved_content_hash
         trail.append({
@@ -458,11 +579,17 @@ class UserActionService:
             return False
 
         approved_content_hash = None
+        binding = None
         if decision == 'approve':
+            binding = ActionVentureBinding.from_data(action.user_id, action.action_data).check_projection_scope(
+                action, action.user_id,
+            )
             approved_content_hash = UserActionService.acknowledge_email_payload(
                 action,
                 acknowledged_content_hash,
             )
+            if UserActionService.pending_proposal_needs_refresh(action):
+                return False
 
         audit_data = {
             'review_decision': decision,
@@ -470,6 +597,8 @@ class UserActionService:
             'workspace_id': workspace_id,
             'reviewer_role': reviewer_role,
         }
+        if binding is not None:
+            audit_data['venture_binding'] = binding.evidence()
         if approved_content_hash:
             audit_data['acknowledged_content_hash'] = approved_content_hash
             action.content_hash = approved_content_hash
@@ -998,6 +1127,7 @@ class UserActionService:
             raise ValueError(
                 f'Action must be APPROVED to execute (currently {action.approval_status})'
             )
+        ActionVentureBinding.for_action(action, user_id, require_approval=True)
 
         # P2-1: Evaluate connection policy (non-blocking — never raises)
         policy = {}
@@ -1302,9 +1432,9 @@ class UserActionService:
         ):
             return reconciled
 
-        from src.models.venture_record import VentureRecord
-        venture = VentureRecord.query.filter_by(user_id=user_id).order_by(VentureRecord.id.desc()).first()
-        venture_id = venture.id if venture else None
+        venture_id = ActionVentureBinding.for_action(
+            action, user_id, require_approval=True,
+        ).venture_id
 
         # Re-evaluate immediately before provider dispatch. The worker also checks
         # this policy before claiming execution, but a connection can be revoked
@@ -1538,6 +1668,9 @@ class UserActionService:
                 f'Action must be MANUAL_SEND_REQUIRED to confirm manual execution '
                 f'(currently {action.approval_status})'
             )
+        venture_id = ActionVentureBinding.for_action(
+            action, user_id, require_approval=not idempotent_retry, require_legacy_evidence=True,
+        ).venture_id
 
         artifact = existing_result if idempotent_retry else {
             'artifact_type': 'MANUAL_CONFIRMATION',
@@ -1561,18 +1694,10 @@ class UserActionService:
                 raise ValueError(f'Cannot transition to EXECUTED from {action.approval_status}')
 
         try:
-            from src.models.venture_record import VentureRecord
             from src.services.vos_record_service import VentureOperatingRecordService
-
-            venture = (
-                VentureRecord.query
-                .filter_by(user_id=user_id)
-                .order_by(VentureRecord.id.desc())
-                .first()
-            )
             VentureOperatingRecordService().record_manual_execution_confirmed(
                 user_id,
-                venture.id if venture else None,
+                venture_id,
                 action,
                 result_summary,
                 commit=False,

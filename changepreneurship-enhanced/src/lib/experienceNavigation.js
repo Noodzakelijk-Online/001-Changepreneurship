@@ -10,6 +10,7 @@ export const primaryNavigation = [
 
 export const toolNavigation = [
   { path: '/venture-profile', nl: 'Ventureprofiel', en: 'Venture profile', icon: 'profile' },
+  { path: '/financial-records', nl: 'Financiële administratie', en: 'Financial records', icon: 'wallet' },
   { path: '/strategy-engine', nl: 'Richting & keuzes', en: 'Direction & decisions', icon: 'compass' },
   { path: '/venture-environment', nl: 'Ventureomgeving', en: 'Venture environment', icon: 'building' },
   { path: '/ai-insights', nl: 'Inzichten', en: 'Insights', icon: 'sparkles' },

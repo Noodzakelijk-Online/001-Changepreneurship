@@ -1,5 +1,336 @@
 # Acceptance Tests
 
+The latest [frontend readiness refresh](PRODUCT_RELEASE_PLAN.md#readiness-refresh-actual-frontend-environment-and-tool-drift--2026-10-23)
+confirms the exact-head hosted CI ran zero steps, the local dependency graph is
+still incomplete, and stable pnpm 12.15.0 is newer than the 12.14.0 project pin.
+These are outstanding gates, not passing checks or a corrupted-lockfile finding.
+No install, build, browser, cleanup or package-manager update occurred in that
+read-only refresh.
+
+The subsequently approved bounded frontend phase remains unstarted because the
+fresh disk preflight is below its 4 GiB floor; the 2 GiB free-RAM floor was met
+at that measurement. Approval does not waive either resource gate or imply a
+passing install/build. The [business-plan correction](verification/2026-10-23-business-plan-readiness.md)
+aligns dated evidence, bilingual public entry, source provenance and the manual
+promotion gate. Native document readback proves only those scoped edits and
+structure preservation, not runtime, financial-workbook or rendered acceptance.
+
+The [action-review presentation checkpoint](verification/2026-10-23-action-review-presentation.md)
+retains an 8-failure Node handler/source RED and a 3-failure native serializer
+RED. Nullable UTC deadlines, advisory expiry/team checks, full-review routing,
+queued-state and typed-hold presentation are implemented. Final selected
+verification passes 486 native cases and 59 Node helper/controller/source
+cases, zero failures/errors/skips/OOM. All prior 481 native identities remain
+covered; warnings persist. This is not JSX/build or rendered/browser acceptance.
+
+The [state-sync execution-hold checkpoint](verification/2026-10-23-sync-execution-holds.md)
+retains actual started/queued/manual/ambiguous retry failures and a full-file
+timeout as non-pass. Explicit manual completion/cancellation and unrequested
+approval invalidation have separate controls. Approval-time provenance conflicts
+fail closed. Final serial groups pass 61/144/42/41/48/55/90: 481 distinct selected
+JUnit identities, zero failures/errors/skips/OOM/cgroup events. Datetime warnings
+remain. Synthetic recommendation inputs and seeded worker statuses are not
+full state recomputation, PostgreSQL concurrency or full product acceptance.
+
+The [canonical renewal checkpoint](verification/2026-10-23-action-proposal-renewal.md)
+retains actual 7/9/12-case REDs, a separate reproduced legacy workspace bypass,
+five mixed-history review failures, six cross-venture sync failures, and the
+timed-out combined main run (exit 90/no OOM, no completed JUnit).
+Canonical pending writers share the existing 72-hour deadline; personal obsolete
+proposals can renew without rewriting old payload/history, while workspace and
+execution/ambiguous-send retry holds remain. Other ventures' action records and older
+workspace review holds are preserved. Sync replacement/retirement rolls back
+together on a genuine insert failure. Final serial groups pass 168/42/41/48/55/90:
+444 distinct case-sensitive JUnit identities, zero failures/errors/skips/OOM/cap
+events. Datetime warnings remain; file coverage is split under unchanged limits.
+No rendered UI, PG race,
+complete latest-tool inventory, canonical-build or production acceptance claim.
+
+The [pending proposal deadline checkpoint](verification/2026-10-23-action-review-deadlines.md)
+records actual 12-case approval/projection and two-case validation-timing REDs.
+Owner/workspace approvals check existing expiry and independent stale-input
+flags after payload validation; source history is unchanged on rejection.
+Missing obsolete proposal projections are BLOCKED. Already-approved execution
+and undated legacy compatibility remain. Final 174/41/48/55/90 selections pass:
+408 distinct case-sensitive JUnit identities, zero failures/errors/skips/OOM/
+cap events; existing datetime warnings remain. Queue/refreshed-proposal UX,
+PostgreSQL concurrency, final tool/dependency inventory and all full release gates
+remain open. No scheduler or historical rewrite is introduced.
+
+The [projection-retry checkpoint](verification/2026-10-23-action-projection-retries.md)
+reproduces duplicate tasks, late-state reset and a real flush failure poisoning
+the already-saved action response. First/expanded REDs have 8/23 actual
+failures. Retry reuse/repair now preserves existing task fields and does not
+invent missing timestamps; caller pending work is not committed or discarded.
+An introduced legacy manual-task regression is retained and corrected, with a
+stronger completion assertion. Final 144/48/37/55/90 selections pass, totaling
+374 distinct case-sensitive JUnit identities, zero failures/errors/skips/OOM/
+cap events. Existing datetime warnings remain. These are native-2.1.6 SQLite/mocked
+boundary results, not PostgreSQL race, full-suite, canonical-image or production
+acceptance. Historical duplicates and all complete release gates remain open.
+
+The [retained projection checkpoint](verification/2026-10-23-historical-projection-scope.md)
+repairs forward mutations across conflicting historical venture scope through
+current action boundaries. Actual 18-case RED is retained; the preflight checks
+13 record families, including duplicate/pending rows, before approval,
+execution or outcome changes. Operating-plan lookups now include venture scope
+and preserve same-venture source history. Final 112/37/55/90 selections pass
+(294 distinct selected cases), zero failures/errors/skips/OOM/cap events.
+Existing datetime warnings remain. No historical row is reassigned.
+This is not full reconciliation/review UX, PostgreSQL/concurrency/scale,
+canonical-image or production acceptance. All complete release gates remain.
+
+The [plain-memory startup checkpoint](verification/2026-10-23-sqlite-memory-startup.md)
+reproduces the real app-import failure and repairs incompatible queue settings
+and destructive connection recycling for plain SQLite memory URLs. Final
+options/configuration 26, fresh-app 5 and related action/MAO/operator 63
+selections pass (94 distinct cases here), zero failures/errors/skips/OOM/cap
+events. The regression group retains 1685 datetime deprecation warnings.
+File/PostgreSQL options and production's PostgreSQL requirement
+are unchanged. Earlier direct-memory defect statements below are historical.
+This is not advanced SQLite URI, concurrent-transaction, Windows, real-PG or
+canonical-build acceptance; all outstanding full-product release gates remain.
+
+The [action-binding checkpoint](verification/2026-10-23-action-venture-binding.md)
+repairs forward proposal/sync/approval/manual/dispatch/outcome attribution,
+freezes new approval evidence and separates canonical/legacy fit lookup. Actual
+13-case RED is retained. Final serial selections pass 72/37/90/55 cases
+(254 distinct selected cases), zero failures/errors/skips/OOM/cap events.
+Warnings and intermediate fixture/compatibility failures are documented, not
+discarded. This is native-2.1.6 SQLite/cached-image evidence, not a canonical
+build or full suite. Historical attribution audit/reconciliation, review UX,
+PostgreSQL/real-provider/full-journey and all release gates remain open.
+
+The [MAO venture-identity repair](verification/2026-10-23-mao-venture-identity.md)
+distinguishes legacy Venture IDs from canonical VentureRecord receipt IDs,
+retaining both ownership guards and inactive history. The final actual RED is
+11 failures/18 passes; after the fix and three extra hardening cases the final
+selection passes 32/32, 10.173s, exit 0/no OOM/cap events, 959 datetime warnings.
+Consent, suppression, arithmetic and authenticated allowlist checks are included,
+not additional totals. Earlier invalid two-active-record and JSON-equality
+fixture attempts are retained separately. Current-link resolution is not an
+immutable approval-time binding; action creation/execution/outcome attribution,
+direct-memory boot, PostgreSQL/canonical-image/full acceptance remain open.
+
+The [MAO rounding repair](verification/2026-10-23-mao-threshold-rounding.md)
+prevents below-40% observations being reported as meeting the unchanged target,
+and formats the lower bound downward. Five actual report-boundary regressions
+go from 3 failures/2 passes to five passes; the subsequent selection including
+existing SQLite consent/evidence/suppression and route authorization passes
+9/9, exit 0/no OOM/cap events, with 117 existing datetime warnings. Query-fake
+arithmetic tests and real SQLite/auth tests have separate evidence boundaries.
+Direct-memory SQLite boot and venture attribution are separate open defects.
+This is not full MAO, canonical image, PostgreSQL or production acceptance.
+
+The [Node shipping-source checkpoint](verification/2026-10-23-node-shipping-patch.md)
+aligns two Dockerfiles and CI/MVP/compliance consumers on 26.12.1 with verified
+official index/configuration digests. Final source-policy RED: 4 failures/
+17 passes; GREEN: 21 passed, zero failures/errors/skips, exit 0/no OOM/cap
+events. This is source validation using a Python fixture, not new Node-image,
+compiled-asset or browser execution. New image identities require fresh
+build/audit/SBOM/notices; the earlier Node-drift statements below are historical.
+Complete release/product acceptance and promotion remain open.
+
+The [SQLAlchemy source-pin update](verification/2026-10-23-sqlalchemy-pin-update.md)
+now sets requirements/both constraints/runtime regression to 2.1.6. The full
+24-case dependency-metadata module has an actual old-lock RED control, then
+24 passes on real native 2.1.6 (exit 0/no OOM, zero errors/skips/cap events).
+It uses no application conftest, service or new installation. Earlier runtime/
+migration results remain isolated old-source trials; a canonical new-manifest
+build, pip check/audit, SBOM/notices and full regression/restore are still open.
+All 2.1.5 statements below describe their dated checkpoints, not current pins.
+No promotion or production acceptance follows from this metadata result.
+
+The [failure-observability checkpoint](verification/2026-10-23-sqlalchemy-failure-observability.md)
+completes the entire unchanged migration module (3 passed, no failures/errors/
+skips, 444.965s) on native 2.1.6 with an explicitly altered disposable fixture:
+preparer exec handoff and 32/64 MB WAL targets. One PG/512 MiB/no swap/30-minute
+ceiling remain. Exit 0/no OOM, zero cap events, peak 531734528 bytes and graceful
+PG stop are confirmed. Default-WAL baseline and exec-only attempts remain
+OOM failures; the small remaining memory margin and diagnostic fsync/full-page
+write disabling prevent durability/restore or full-CI equivalence claims.
+Four HTTP-b replay cases pass, without establishing repair of the earlier
+warmup failure. Final diagnostic contracts pass 15/8/7/14; allocation controls
+are RED before containment, and a real deliberate pytest failure stays failed
+with exit 1/no OOM. Final observer bytes postdate the application trials.
+Production pins stay 2.1.5. Full product, release and promotion gates remain
+open; the dated evidence below is preserved, not retroactively replaced.
+
+The [isolated SQLAlchemy HTTP checkpoint](verification/2026-10-23-sqlalchemy-http-candidate.md)
+records eight selected actual native-2.1.6 HTTP passes and one real warmup
+failure; the nine-case gate is RED. The initial five-case run exits 0/no OOM;
+after an initial RAM refusal, the next four cases complete with three passes,
+one failure and exit 1/no OOM. Both fixtures stop PG gracefully. The optional
+observer's erasure-node
+assertion and parameter-delimiter privacy defect have actual RED controls and
+seven final contract passes; HTTP-a used the earlier observer bytes, not the
+final privacy repair; HTTP-b and the three passing whole-owner erasure probes
+use the final observer. Erasure exit/cleanup and honest pending status are
+verified, not eventual purge or remote erasure. Fourteen native-attestation
+contracts pass separately.
+The separately approved full migration attempt (30 minutes/one PG/512 MiB)
+ends with one cgroup OOM kill, exit 1/OOM true and no completed JUnit. The two
+observed CI-source passes are not a completed migration gate; PG stopped
+gracefully and no cap was raised or partial revision selection substituted.
+Full migration/restore, frozen-manifest, Windows/browser/provider/operator and
+the recovered product scope remain open; production pins remain 2.1.5.
+
+The [equivalent-bytecode trial](verification/2026-10-23-sqlalchemy-bytecode-layout.md)
+preserves earlier failed candidate attempts while correcting source-cache
+fidelity for a new comparison. Full 54 passes on both versions with unchanged
+limits, five completed reports each, exit 0/no OOM and clean PG shutdown.
+All eight native module origins/compiled status are now attested, with 14
+offline contract passes after an actual RED origin-substitution counterexample.
+The final all-eight Windows probe passes and real wrong-ABI replay is rejected.
+No isolated selection establishes robust timing, frozen-manifest release or
+the complete product/release gate; production pins remain 2.1.5.
+
+The [SQLAlchemy native-fidelity correction](verification/2026-10-23-sqlalchemy-native-fidelity.md)
+qualifies the historical Linux candidate results below: the earlier wheel was
+manylinux/glibc while the fixture is Alpine/musl; native loading was not checked.
+Those 332 completed cases are not native Alpine candidate acceptance. Matching
+musllinux 2.1.6 and the 2.1.5 reference both load native extensions in import
+probes; a new fail-closed identity diagnostic has nine offline contract passes.
+Actual wrong-wheel replay is rejected, while correct Linux/Windows controls
+pass. The corrected native candidate passes all312 selected actual PG policy
+cases. Both runtime attempts remain RED: controller12/13(reference),9/13(candidate),
+then actual120s outer-module timeouts; subsequent auth/uncertainty are unreached.
+These are not full runtime, migration or release results. Exact terminal
+outcomes and unexecuted gates remain explicit in the new checkpoint. Pins and
+promotion/deployment state remain unchanged.
+
+The [Windows/candidate checkpoint](verification/2026-10-23-windows-registry-sqlalchemy-candidate.md)
+records 36 final Windows passes, retaining an initial 18/20 SDK run with two
+no-POST deadline failures and a RAM-floor refusal. New exact registry Job tests
+pass4/4; bypassing assignment intentionally fails both membership and native
+hardkill checks. The synthetic worker ignores EOF and the elapsed bound rules
+out natural expiry. These are actual channel/lifetime controls, not Windows
+database/HTTP acceptance or robust cold-start proof. Separately, hash-verified
+SQLAlchemy 2.1.6 passes 312 selected actual PG policy cases in a temporary
+candidate interpreter, with no source pin/global install change.20 native
+cases complete; the next module actually times out at120s before its final
+assertions and remaining modules. No completed report or full native pass is
+inferred. See the checkpoint for comparison needs and unexecuted release gates.
+
+The [Core-only SDK registry checkpoint](verification/2026-10-23-core-sdk-registry.md)
+records150 unit/startup and312 actual PG policy passes on matching production
+bytes. Shared policy and fixed Core SQL replace duplicate Flask/ORM startup
+only in the SDK registry. Complete HTTP models, schema, native observation,
+owner/claim/consent/financial fences and original limits remain. Real commit
+loss, backend termination, lock waits, competing preparation, revocation,
+outer-only stop and wrong-binding paths are exercised. An earlier missed
+session-expiry lock precondition remains recorded despite its unchanged
+repetition passing. These checks do not establish robust timing or Windows Job
+ownership.54 native process/auth/uncertainty cases and all9 selected registered
+HTTP scenarios also pass, including success/new-process replay and both final
+ACK-loss markers. Browser and complete release acceptance remain open. See the
+newest checkpoint for3/3 erasure passes and uninstrumented startup ready8.061s
+under10s with confirmed cleanup.528 scoped passes are not the full release
+matrix. No public activation or main
+promotion follows.
+
+The [Core-only outer-sealer checkpoint](verification/2026-10-23-core-outer-sealer.md)
+records106 unit/startup passes on matching final production bytes,98 actual
+PG policy passes and34 native process/auth/uncertainty passes. The production
+sealer no longer initializes duplicate Flask/ORM; primary authentication,
+the full HTTP model set, SQL dialect/URL policy, DDL and native exit observation
+remain unchanged. Canonical locking, late-binding races, commit loss, connection
+loss and deleted-owner write compatibility are explicitly exercised. A real
+uninstrumented full constructor reaches ready in8.664s under10s/512MiB/one CPU,
+cleanup confirmed/no OOM. This is not a robust timing or registered-request
+pass. After RAM recovers above its original floor, actual HTTP is5 pass/4
+constructor warmup failures; erasure is2 pass/1 constructor warmup failure.
+The success/new-process replay and other intended markers behind those failures
+remain unreached. A separate instrumented registered-wrapper constructor is
+ready in9.054s, with SDK-registry warmup2.563s after full HTTP app setup. This
+does not establish the failures' sole cause or a robust timing repair.58 focused
+Node consent/waiting/localization tests pass; these are controller/copy checks,
+not rendered browser/build acceptance. No prior-source pass replaces missing
+current assertions. The full gate is still open and ingress unactivated.
+
+The [offline SDK frame-order checkpoint](verification/2026-10-23-sdk-loopback-frame-order.md)
+records64 startup/boundary passes and20 native SDK methods plus3 subtests with
+the complete external harness. An initial10 native failures are preserved,
+including9 missing target markers within the original budget and1 missing
+unchanged harness sibling. These final passes do not prove timing reliability.
+The test-only wrapper now preserves genuine guard/ready/validated-input order
+before offline transport installation. Actual registered HTTP is6 pass/3
+constructor warmup failures; success/replay, backend loss and raw rebegin do
+not reach their intended assertions. Both ACK-loss cases, close mutation and
+Redis-lease-loss pass their actual markers. All3 whole-owner erasure modes
+pass: deletion remains incomplete while the original HTTP owner is alive,
+including after settlement/resolution; native exit/cleanup is then observed.
+This does not prove complete purge or remote cancellation. No earlier pass substitutes for missing final-source or release
+gates, and native HTTP/replay remains RED.
+
+The earlier [registered HTTP fixture-order checkpoint](verification/2026-10-23-registered-http-fixture-order.md)
+records a test-only twelve-mode cold-order regression and61 startup checks on
+that checkpoint's frozen source.
+Final native SDK/PG/Redis HTTP verification is4 pass/5 failures: four constructor
+warmup failures and settlement ACK-loss stopping at unknown execution before
+its intended marker. Both serial fixtures exit1 without OOM and stop PG cleanly.
+The success case reaches the new-process consumed-
+approval replay assertions: no second SDK request/debit/execution, exact409
+non-retryable denial and no result or misleading charge claim. Hydration
+authority assertions and all original budgets remain. Three whole-owner
+erasure modes remain unrun on final source; RAM is again below the unchanged
+native floor. The native HTTP gate is still RED; no release gate is waived.
+
+The earlier [HTTP SDK startup-isolation checkpoint](verification/2026-10-23-http-sdk-startup-isolation.md)
+records292 scoped passes,10 actual offline-SDK transport passes and an uninstrumented full-HTTP constructor pass at
+8.820s on final bytes within the original10s/512MiB/one-CPU limits, cleanup confirmed/no OOM.
+Every model module remains loaded; SDK import is deferred only in the legacy
+provider path, with early and post-import operator stops. Twenty native PG
+authentication/uncertainty/approval cases also pass; the prior scalar warmup
+failure's cause remains unestablished. Actual registered HTTP runs after RAM
+recovers above its original floor:2 fault-mode passes/1 success-case warmup
+failure. At that checkpoint the new-process approval replay was not reached.
+The subsequent registered-fixture-order checkpoint reached replay on its own
+source; the newest entry records the current-source gap. Neither erases the
+historical failure. All complete release gates remain open, not waived.
+
+The [approval-consumption checkpoint](verification/2026-10-23-insights-approval-consumption.md)
+records245 final SQLite/offline-SDK passes and6 actual PostgreSQL passes, with
+matching production bytes. One signed approval must create at most one durable
+reservation, including concurrent submission, refund, resolved status and lost
+commit acknowledgement. New requests cannot take over unresolved version2
+reservations or clear their immutable identity. Historical NULL-identity recovery
+remains covered separately. Incremental isolated-schema migration checks are
+not full-chain/retained-restore acceptance. Native HTTP verification then was RED:
+first2 pass/1 warmup failure, expanded0 pass/3 failures before execution. The new
+second-process replay assertions were not reached at that earlier checkpoint.
+Its final Node result was974 pass/1
+missing-Vite-graph failure; no gate is waived. Runtime warmup, cross-process
+replay, browser, durable outcome/operator recovery and full release gates remain.
+
+The [AI execution waiting checkpoint](verification/2026-10-23-insights-execution-waiting.md)
+records96 scoped passes and a full serial Node26.12.1 result of974 passes/1
+absent-Vite-graph failure. Known pending/reconciliation/non-retryable and approved
+uncertain responses must not render or dispatch generation Retry. The same-page
+latch is not durable idempotency; read-only clear status never grants permission
+to resubmit, cancel or refund. Native API parsing/callback and syntax checks are
+not React/browser proof. Required desktop/mobile NL/EN waiting/status navigation,
+real request-count/owner-switch/reload checks, lint/build and all full release
+gates remain open.
+
+The [privacy localization checkpoint](verification/2026-10-23-privacy-localization.md)
+records97 targeted passes and a full Node26.12.1 result of948 passes/1 absent-
+Vite-graph failure. Both privacy pages now localize visible source copy; recovery
+translation must preserve all original authority/ownership/cooldown semantics.
+Exports cannot claim a saved browser download; local token removal cannot claim
+provider-side revocation; a saved receipt cannot claim the current account was
+deleted. Actual desktop/mobile language-switch, error/recovery/owner-switch and
+download checks, lint/build and the full release gate remain required.
+
+The [2026-10-23 private execution-status checkpoint](verification/2026-10-23-private-execution-status.md)
+records82 scoped backend passes and a native frontend run with918 passes/1 missing-
+dependency failure. Read-only status must never authorize deletion/retry/refund or
+claim remote cancellation. Unavailable consent is unknown, not revoked; committed
+choices require fresh readback. Pending deletion keeps the original owner-bound
+operation without granting retry authority. The NL/EN rendered save/reload/error/
+owner-switch and pending-deletion checks, lint/build and complete release gate
+remain required; pure helper/syntax tests are not their replacement.
+
 Latest local verification and remaining scope are maintained in
 [the release plan](PRODUCT_RELEASE_PLAN.md), with separate dated verification for
 the full candidate and subsequent history, discovery, connection, value, offering,
@@ -9,6 +340,60 @@ customer-success, value-stream/process and initiative/benefit-review increments,
 plus bounded Builder-loading/recovery work.
 The dated architecture increment below is historical, not a replacement for
 that candidate's evidence or full-assignment completion.
+
+The latest 2026-10-20 source/native increment is recorded in the
+[local promotion checkpoint](verification/2026-10-20-local-promotion-status.md).
+Its focused backend, source-contract and rendered-component checks do not
+replace the interrupted full Python 3.15/PostgreSQL/browser gate. The earlier
+license inventory also predates the subsequent frontend dependency refresh.
+
+The subsequent [canonical checkpoint](verification/2026-10-20-canonical-checkpoint-78dbf04.md)
+records LF/Linux reproducibility, actual browser-engine bootstrap, persisted
+compiled-app routes, a server-restart check, and newly discovered matrix-draft
+and presentation defects. Frozen snapshot results and working-tree repairs are
+kept separate; a complete passing final-candidate gate is still required.
+
+The newer [backend stable migration](verification/2026-10-20-backend-stable-migration.md)
+records the dependency refresh, actual SDK/queue/payment compatibility checks,
+cross-cutting regressions and real Gunicorn verification. These remain focused
+increments, not a complete final-candidate or production acceptance result.
+
+The subsequent [exact backend matrix](verification/2026-10-20-final-backend-matrix-98104d2.md)
+finished PostgreSQL with **144 passed and 2 failed**, while all 35 migration
+revisions and the independent logical restore passed. Those successes do not
+override the red native result or complete the remaining release gates.
+The separate broad run finished **6475 passed, 6 failed**, plus 42 passed
+subtests. Source integrity passed; runner-context failures and the SMTP
+process timeout remain explicitly red pending controlled verification.
+
+The [SMTP cleanup increment](verification/2026-10-20-smtp-termination-safety.md)
+adds separate RED/GREEN evidence for bounded cleanup and avoiding poisoned
+shared Event locks. Forced/unknown termination must retain PENDING and block
+duplicate dispatch; confirmed normal pre-DATA rejection remains retryable.
+This does not close the earlier Linux round-trip failure or the full gate.
+
+The [PostgreSQL test-diagnostic follow-up](verification/2026-10-20-postgres-concurrency-diagnostics.md)
+preserves all original acceptance assertions and10/20-second budgets while
+releasing held workers before executor shutdown and reporting safe worker
+outcomes. Eleven pure checks pass on Python3.15; no PostgreSQL run occurred.
+The original two PostgreSQL failures still require controlled reproduction.
+
+## Compiled recovery follow-up — 2026-10-20
+
+After repairing public privacy links and conditional-import preloading, ten
+compiled Chromium recovery tests passed at mobile/desktop widths, followed
+by three real first-value journeys at 390/768/1440 px. These were separate
+runs on a new synthetic loopback SQLite stack, not PostgreSQL/container or
+production acceptance. All 708 frontend tests, lint and the Vite 8 graph audit
+for 31 primary/recovery pairs passed on Node 26.12.0. The 36 focused deployment
+configuration tests passed on Python 3.12.14. CI now explicitly selects recovery
+tests and validates the compiled graph outside the shipping directory.
+
+Hosted checks still cannot start because of GitHub account billing/spending
+state, confirmed by check-run annotations. Do not report them as passing or as
+application failures. Runtime, hosted CI, provider, privacy/legal and independent
+operator acceptance remain open. See the [release plan](PRODUCT_RELEASE_PLAN.md#compiled-recovery-and-maintenance-follow-up--2026-10-20)
+for exact evidence and dependency-maintenance activation limits.
 
 ## Frontend toolchain refresh — 2026-10-20
 

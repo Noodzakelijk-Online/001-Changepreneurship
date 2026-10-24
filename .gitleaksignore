@@ -1,5 +1,11 @@
 # Exact historical false positives reviewed during Phase 116. Keep these
 # fingerprints narrow so later findings in the same files and rules still fail.
+# Reviewed synthetic pytest sessions (passed only to create_user_session) and
+# plain-language decision trigger fixture; none is a provider credential.
+19a4a83164e7c4d6030d1c036db4868826328380:changepreneurship-backend/tests/test_assessment.py:generic-api-key:1246
+19a4a83164e7c4d6030d1c036db4868826328380:changepreneurship-backend/tests/test_assessment.py:generic-api-key:2622
+19a4a83164e7c4d6030d1c036db4868826328380:changepreneurship-backend/tests/test_assessment.py:generic-api-key:2657
+88579a43b8f6ff9d59c3deb1ee408c1922f4973a:changepreneurship-backend/tests/test_venture_scaling_lifecycle.py:generic-api-key:45
 04ca100c802253be594f020a3c84de1e5d14ab2d:changepreneurship-backend/src/services/mentor_source_router.py:generic-api-key:330
 23eaab94f23b74a6178525c4f03f4a9aac692ec2:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:103
 23eaab94f23b74a6178525c4f03f4a9aac692ec2:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:112

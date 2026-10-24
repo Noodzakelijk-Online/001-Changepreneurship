@@ -2,6 +2,22 @@
 
 **Latest local dependency review:** 2026-09-19
 
+Current 2026-10-20 source work and verification limits are recorded in the
+[stable-version audit](verification/2026-10-20-current-stable-audit.md) and
+[promotion gate](verification/2026-10-20-local-promotion-status.md). The dated
+package/image findings below are historical, not the refreshed candidate's
+current dependency versions or release acceptance.
+
+The new [offline container-evidence workflow](OFFLINE_CONTAINER_VERIFICATION.md)
+adds a read-only full-inventory planner/verifier and an explicitly invoked local
+Trivy adapter. It requires all 17 roles, exact image/source/build identities,
+fresh shared databases, native reports and successful stage receipts. Its
+synthetic contract tests are **not** a real container scan; the new adapter has
+not yet completed a real full-inventory run. No old waiver or historical scan
+is carried forward as acceptance. The separate [snapshot exporter](VERIFICATION_SNAPSHOTS.md)
+provides genuine sanitized Git context without copying host credentials or a
+dirty working tree. Both workflows retain explicit resource and trust limits.
+
 ## Current local candidate
 
 The fresh advisory queries identified the pinned Nano ID 3.3.17, pypdf 6.15.0
@@ -165,8 +181,12 @@ then passed in GitHub Actions.
   nginx, Python, Node, and Playwright. Run the generator's
   `--container-inventory-only` mode at the frozen revision; its
   `container-images.json` is the authoritative release scan plan. The current
-  source produces 16 `scan_status: required` targets: five canonical built
-  artifacts and eleven unique source/base/service images. The application SBOM
+  source produces 17 `scan_status: required` targets: five canonical built
+  artifacts and twelve unique source/base/service images, including the
+  separate glibc Node toolchain for Playwright. Application provenance remains
+  bound to the frontend/backend Dockerfiles, not the test runner's Node base.
+  Distinct variants of a source repository have distinct scan receipt roles.
+  The application SBOM
   does not inventory their image layers. The backend `wheels` stage is a
   transient build input rather than a releasable artifact; the compliance gate
   retains every wheel hash and the plan separately scans its pinned Python base.

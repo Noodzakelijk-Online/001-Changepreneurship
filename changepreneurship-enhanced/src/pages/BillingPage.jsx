@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Coins, ReceiptText, WalletCards } from "lucide-react";
 import apiService from "../services/api.js";
 import { formatReceiptCost } from "../lib/billingAmounts.js";
+import { isBillingSnapshot } from "../lib/billingSnapshot.js";
 
 const euros = (value) => new Intl.NumberFormat("en-IE", {
   style: "currency", currency: "EUR", minimumFractionDigits: 2,
@@ -67,12 +68,13 @@ export default function BillingPage() {
     const controller = new AbortController();
     apiService.get("/v1/billing/usage", { signal: controller.signal })
       .then((response) => {
-        if (response?.success) {
+        if (controller.signal.aborted) return;
+        if (response?.success && isBillingSnapshot(response.data)) {
           setBilling(response.data);
           const cap = response.data?.account?.monthly_cap;
           setMonthlyCapInput(cap == null ? "" : String(cap));
         }
-        else setError(response?.error || "Unable to load usage information.");
+        else setLoadError(true);
       })
       .catch(() => { if (!controller.signal.aborted) setLoadError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });

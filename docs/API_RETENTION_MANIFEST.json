@@ -2484,6 +2484,21 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/privacy/execution-status",
+      "endpoint": "privacy.execution_status",
+      "usage_class": "acceptance_only",
+      "owner": "privacy",
+      "consumer": "Authenticated owners and privacy clients checking minimal AI execution uncertainty without exposing claims, prompts, tokens, credit IDs or other owners.",
+      "retention_reason": "This read-only status projection separates unconfirmed local execution, actual stop intent and unresolved provider/credit outcome; it grants no deletion, retry, cancellation or refund authority. The consent screen consumes the same projection through consent/status.",
+      "retirement_condition": "Remove only after supported privacy clients use an equivalent owner/session-rechecked projection and no standalone execution-status contract is required.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/privacy/execution-status",
+        "expected_statuses": [401]
+      }
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/professional-review",
       "endpoint": "professional_review.get_professional_review",
       "usage_class": "acceptance_only",

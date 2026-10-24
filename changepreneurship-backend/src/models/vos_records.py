@@ -1113,12 +1113,12 @@ _AUTOMATION_JOB_POSTGRES_DDL = DDL(
                 NEW.user_id, NEW.id, 1, 'CREATED', NEW.approval_status,
                 'system', 'USER_ACTION_LIFECYCLE', NEW.proposed_at
             );
-            SELECT COALESCE(MAX(event_sequence), 0) + 1 INTO next_sequence
-            FROM automation_job_record WHERE action_id = NEW.id;
             old_length := 0;
         END IF;
 
         IF new_length > old_length THEN
+            SELECT COALESCE(MAX(event_sequence), 0) + 1 INTO next_sequence
+            FROM automation_job_record WHERE action_id = NEW.id;
             FOR item_index IN old_length..new_length - 1 LOOP
                 item := (NEW.audit_trail::jsonb -> item_index);
                 item_event := COALESCE(NULLIF(item ->> 'event', ''), 'UNKNOWN');

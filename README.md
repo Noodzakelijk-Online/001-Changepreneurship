@@ -127,7 +127,7 @@ has been verified.
 
 | Layer | Implementation |
 | --- | --- |
-| Frontend | React 19, Vite 6, Tailwind CSS 4, Radix UI, React Router; nginx serves the built SPA |
+| Frontend | React 19, Vite 8, Tailwind CSS 4, Radix UI, React Router; nginx serves the built SPA |
 | API | Flask 3, SQLAlchemy 2, Alembic; authenticated, owner-scoped routes |
 | Data and jobs | PostgreSQL 18.6, Redis 8, action-queue and notification-reminder workers |
 | Edge and uploads | Caddy routes API traffic; production uploads require a healthy ClamAV scanner |
@@ -137,6 +137,11 @@ Flask is API-only (`static_folder=None`). The frontend container owns the SPA
 assets; do not copy its `dist/` directory into the backend.
 
 ### Focused development checks
+
+Plain in-memory SQLite URLs are supported for isolated development/tests;
+production still requires PostgreSQL. Connection recycling is disabled only
+for those memory databases, not file/PostgreSQL databases. See the
+[scoped startup verification and limits](docs/verification/2026-10-23-sqlite-memory-startup.md).
 
 Backend (Python 3.15):
 

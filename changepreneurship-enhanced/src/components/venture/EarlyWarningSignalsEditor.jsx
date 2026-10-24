@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { secureUuid } from '../../lib/secureUuid.js'
 import { GoalSources } from './GoalSources'
 import { validComparisonDate } from '../../lib/alternativeComparisons'
 import { SIGNAL_FIELDS, SIGNAL_OBSERVATION_FIELDS, SIGNAL_PLAN_FIELDS, SIGNAL_RESPONSE_FIELDS, SIGNAL_STATES, isSignalReview, removeSignal, signalView, updateSignal } from '../../lib/earlyWarningSignals'
@@ -30,7 +31,7 @@ export default function EarlyWarningSignalsEditor({ value, onChange, locale, dis
   const locked = disabled || needsRepair
   const add = () => {
     if (locked || items.length >= 50) return
-    const id = crypto.randomUUID()
+    const id = secureUuid()
     onChange([...(value ?? []), { id, reported_state: 'unknown', evidence_links: [] }]); setSelectedId(id)
   }
   const update = (field, answer) => onChange(updateSignal(value, selected.id, field, answer))

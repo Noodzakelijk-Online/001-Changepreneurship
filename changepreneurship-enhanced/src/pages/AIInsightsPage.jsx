@@ -36,6 +36,8 @@ import {
   readRetryDeadline,
 } from "@/utils/retryCooldown.js";
 import { useI18n } from '@/contexts/I18nContext.jsx';
+import { reviewAiUsageQuote } from '@/lib/aiUsageQuote.js';
+import { createInsightsRequestGate } from './insightsExecutionState.js';
 import "./AIInsightsPage.css";
 
 Chart.register(RadarController, RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend);
@@ -237,11 +239,14 @@ const ErrorState = ({
   requiresCredits = false,
   requiresBillingSettings = false,
   billingUrl = '/billing',
+  executionBlock = null,
 }) => {
   const { t } = useI18n();
   const cooldownSeconds = useRetryCooldown(rateLimited ? retryAt : null);
   const coolingDown = rateLimited && cooldownSeconds > 0;
-  const statusMessage = requiresCredits
+  const statusMessage = executionBlock
+    ? t(executionBlock.messageKey)
+    : requiresCredits
     ? t('insights.error.creditsRequired')
     : rateLimited
       ? t(coolingDown
@@ -257,7 +262,7 @@ const ErrorState = ({
       </span>
       <AlertTriangle aria-hidden="true" style={{ width: 40, height: 40, color: "#ad3f35" }} />
       <h2 style={{ color: "#15313c", fontSize: 20, fontWeight: 700 }}>
-        {t(requiresCredits
+        {t(executionBlock ? executionBlock.titleKey : requiresCredits
           ? 'insights.error.creditsTitle'
           : rateLimited
             ? 'insights.error.rateLimitTitle'
@@ -271,7 +276,16 @@ const ErrorState = ({
           {t('insights.error.rateLimitNoManualAction')}
         </p>
       )}
-      {requiresCredits || requiresBillingSettings ? (
+      {executionBlock ? (
+        <>
+          <p style={{ color: '#536775', fontSize: 13, textAlign: 'center', maxWidth: 420 }}>
+            {t('insights.execution.reviewGuidance')}
+          </p>
+          <Button asChild className="min-h-11">
+            <Link to="/consent-settings">{t('insights.execution.reviewStatus')}</Link>
+          </Button>
+        </>
+      ) : requiresCredits || requiresBillingSettings ? (
         <Button asChild className="min-h-11">
           <Link to={billingUrl}>{t(requiresCredits ? 'insights.error.addCredits' : 'insights.cost.billingSettings')}</Link>
         </Button>
@@ -298,79 +312,77 @@ const ErrorState = ({
   );
 };
 
-const CostApprovalState = ({ quote, onApprove, onCancel, submitting }) => {
-  const { t } = useI18n();
-  const money = new Intl.NumberFormat(undefined, {
-    style: 'currency',
-    currency: quote.currency || 'EUR',
-  });
-  const balanceSufficient = quote.sufficient_credits !== false;
-  const monthlyCapSufficient = quote.within_monthly_cap !== false;
-  const canApprove = balanceSufficient && monthlyCapSufficient
-    && !quote.blocked_by_per_action_cap && !submitting;
+export const CostApprovalState = ({ quote, onApprove, onCancel, submitting }) => {
+  const { t, locale } = useI18n();
+  const reviewed = reviewAiUsageQuote(quote, locale);
+  const balanceSufficient = quote?.sufficient_credits === true;
+  const monthlyCapSufficient = quote?.within_monthly_cap === true;
+  const canApprove = reviewed.valid && balanceSufficient && monthlyCapSufficient
+    && quote?.blocked_by_per_action_cap === false && !submitting;
+  const unavailable = t('insights.cost.unavailableValue');
 
   return (
     <section
       aria-labelledby="insights-cost-approval-title"
-      className="ai7-container"
-      style={{ maxWidth: 720, margin: '48px auto', padding: 24 }}
+      className="ai7-container ai7-cost-approval"
     >
-      <div className="ai7-card" style={{ padding: 24 }}>
-        <h1 id="insights-cost-approval-title" style={{ color: '#fff', fontSize: 22, fontWeight: 700 }}>
+      <div className="ai7-cost-card">
+        <h1 id="insights-cost-approval-title">
           {t('insights.cost.title')}
         </h1>
-        <p style={{ color: 'rgba(255,255,255,0.65)', fontSize: 14, lineHeight: 1.6, marginTop: 8 }}>
+        <p className="ai7-cost-description">
           {t('insights.cost.description')}
         </p>
-        <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, margin: '20px 0' }}>
+        <dl>
           <div>
-            <dt style={{ color: 'rgba(255,255,255,0.55)', fontSize: 12 }}>{t('insights.cost.maxCredits')}</dt>
-            <dd style={{ color: '#fff', fontSize: 20, fontWeight: 700 }}>{quote.max_billed_credits}</dd>
+            <dt>{t('insights.cost.maxCredits')}</dt>
+            <dd>{reviewed.maximumCredits ?? unavailable}</dd>
           </div>
           <div>
-            <dt style={{ color: 'rgba(255,255,255,0.55)', fontSize: 12 }}>{t('insights.cost.maxPrice')}</dt>
-            <dd style={{ color: '#fff', fontSize: 20, fontWeight: 700 }}>{money.format(quote.max_billed_price_eur)}</dd>
+            <dt>{t('insights.cost.maxPrice')}</dt>
+            <dd>{reviewed.maximumPrice ?? unavailable}</dd>
           </div>
           <div>
-            <dt style={{ color: 'rgba(255,255,255,0.55)', fontSize: 12 }}>{t('insights.cost.availableCredits')}</dt>
-            <dd style={{ color: '#fff', fontSize: 20, fontWeight: 700 }}>{quote.credit_balance}</dd>
+            <dt>{t('insights.cost.availableCredits')}</dt>
+            <dd>{reviewed.availableCredits ?? unavailable}</dd>
           </div>
         </dl>
-        <p style={{ color: 'rgba(255,255,255,0.55)', fontSize: 12, lineHeight: 1.6 }}>
+        <p className="ai7-cost-note">
           {t('insights.cost.refundNote')}
         </p>
-        {quote.monthly_cap !== null && quote.monthly_cap !== undefined && (
-          <p role="status" style={{ color: monthlyCapSufficient ? 'rgba(255,255,255,0.55)' : '#fca5a5', fontSize: 12, marginTop: 8 }}>
+        {!reviewed.valid && <p role="alert" className="ai7-cost-alert">{t('insights.cost.unavailable')}</p>}
+        {reviewed.valid && quote.monthly_cap !== null && (
+          <p role="status" className={monthlyCapSufficient ? 'ai7-cost-note' : 'ai7-cost-alert'}>
             {t('insights.cost.monthlyCap', {
-              remaining: quote.monthly_cap_remaining,
-              cap: quote.monthly_cap,
+              remaining: reviewed.monthlyRemaining,
+              cap: reviewed.monthlyCap,
             })}
           </p>
         )}
-        {quote.per_action_cap_exceeded && quote.requires_per_action_cap_approval && (
-          <p role="status" style={{ color: '#fcd34d', fontSize: 12, marginTop: 8 }}>
+        {reviewed.valid && quote.per_action_cap_exceeded && quote.requires_per_action_cap_approval && (
+          <p role="status" className="ai7-cost-warning">
             {t('insights.cost.capApproval')}
           </p>
         )}
-        {quote.blocked_by_per_action_cap && (
-          <p role="alert" style={{ color: '#fca5a5', fontSize: 13, marginTop: 12 }}>
+        {reviewed.valid && quote.blocked_by_per_action_cap && (
+          <p role="alert" className="ai7-cost-alert">
             {t('insights.cost.capBlocked')}
           </p>
         )}
-        {!balanceSufficient && (
-          <p role="alert" style={{ color: '#fca5a5', fontSize: 13, marginTop: 12 }}>
+        {reviewed.valid && !balanceSufficient && (
+          <p role="alert" className="ai7-cost-alert">
             {t('insights.cost.insufficientCredits')}
           </p>
         )}
-        {!monthlyCapSufficient && (
-          <p role="alert" style={{ color: '#fca5a5', fontSize: 13, marginTop: 12 }}>
+        {reviewed.valid && !monthlyCapSufficient && (
+          <p role="alert" className="ai7-cost-alert">
             {t('insights.cost.monthlyLimitReached')}
           </p>
         )}
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 20 }}>
-          {(!balanceSufficient || !monthlyCapSufficient) ? (
+        <div className="ai7-cost-actions">
+          {(reviewed.valid && (!balanceSufficient || !monthlyCapSufficient)) ? (
             <Button asChild className="min-h-11">
-              <Link to="/billing">{t('insights.error.addCredits')}</Link>
+              <Link to="/billing">{t(monthlyCapSufficient ? 'insights.error.addCredits' : 'insights.cost.reviewCreditsAndLimits')}</Link>
             </Button>
           ) : (
             <Button className="min-h-11" onClick={onApprove} disabled={!canApprove}>
@@ -381,14 +393,14 @@ const CostApprovalState = ({ quote, onApprove, onCancel, submitting }) => {
             {t('insights.cost.cancel')}
           </Button>
         </div>
-        <div style={{ borderTop: '1px solid rgba(255,255,255,0.1)', marginTop: 20, paddingTop: 16 }}>
-          <p style={{ color: '#fff', fontSize: 14, fontWeight: 600 }}>
+        <div className="ai7-cost-alternative">
+          <h2>
             {t('insights.cost.manualAlternativeTitle')}
-          </p>
-          <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: 13, lineHeight: 1.6, marginTop: 5 }}>
+          </h2>
+          <p>
             {t('insights.cost.manualAlternativeDescription')}
           </p>
-          <Button asChild variant="ghost" className="mt-2 min-h-11" style={{ paddingLeft: 0, color: '#67e8f9' }}>
+          <Button asChild variant="ghost" className="ai7-cost-manual-link">
             <Link to="/dashboard">{t('insights.cost.manualAlternativeAction')}</Link>
           </Button>
         </div>
@@ -475,7 +487,8 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
   const copy = locale === 'nl' ? GUIDANCE.nl : GUIDANCE.en;
   const [report, setReport]             = useState(null);
   const [aiConfidence, setAiConfidence] = useState(null);
-  const [loading, setLoading]           = useState(() => !initialRetryAt);
+  const [loading, setLoading]           = useState(false);
+  const [hasRequested, setHasRequested] = useState(false);
   const [preparingQuote, setPreparingQuote] = useState(false);
   const [error, setError]               = useState(() => initialRetryAt
     ? { rateLimited: true, retryAt: initialRetryAt }
@@ -488,6 +501,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
   const [consentError, setConsentError] = useState(null);
   const [expandedPane, setExpandedPane] = useState(null); // null | "ent" | "ven"
   const [refreshing, setRefreshing]     = useState(false);
+  const [reportRequestGate] = useState(createInsightsRequestGate);
 
   const entCompactRef = useRef(null);
   const venCompactRef = useRef(null);
@@ -531,6 +545,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
 
   // ── Fetch ────────────────────────────────────────────────────────────────
   const fetchReport = useCallback(async (forceRefresh = false, approvalToken = null) => {
+    if (reportRequestGate.blocked || reportRequestGate.busy) return;
     // Redirect immediately if no session token
     if (!apiService.isAuthenticated()) {
       navigate("/login", { replace: true, state: { from: "/ai-insights" } });
@@ -549,12 +564,14 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
       return;
     }
 
+    if (!reportRequestGate.begin()) return;
     const requestSequence = ++reportRequestSequence.current;
     const requestIsCurrent = () => (
       mountedRef.current && requestSequence === reportRequestSequence.current
     );
     let discarded = false;
     try {
+      setHasRequested(true);
       setLoading(true);
       setPreparingQuote(!approvalToken);
       setError(null);
@@ -570,6 +587,16 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
         || (result.status !== 401 && !apiService.isSessionCurrent(requestSession))
       ) {
         discarded = true;
+        return;
+      }
+      if (result.status === 401) {
+        navigate("/login", { replace: true, state: { from: "/ai-insights" } });
+        return;
+      }
+      const executionBlock = reportRequestGate.observe(result, { approvedRequest: Boolean(approvalToken) });
+      if (executionBlock) {
+        setCostQuote(null);
+        setError({ executionBlock });
         return;
       }
       if (result.success && result.data?.report) {
@@ -588,11 +615,6 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
       } else if (result.status === 428 && result.data?.approval_required) {
         setCostQuote(result.data.quote || null);
       } else {
-        // 401 / session expired → send to login
-        if (result.status === 401) {
-          navigate("/login", { replace: true, state: { from: "/ai-insights" } });
-          return;
-        }
         if (result.status === 429) {
           const retryAt = Math.max(
             readRetryDeadline(retryStorageKey) || 0,
@@ -627,14 +649,23 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
         discarded = true;
         return;
       }
-      setError({
-        message: err.message,
-        fallbackKey: 'insights.error.network',
-      });
+      // A lost approved POST response is not proof that execution did not run.
+      // No automatic retry, refund, cancellation or successful result is inferred.
+      if (approvalToken) {
+        const executionBlock = reportRequestGate.observe({ outcomeUnconfirmed: true });
+        setCostQuote(null);
+        setError({ executionBlock });
+      } else {
+        setError({
+          message: err.message,
+          fallbackKey: 'insights.error.network',
+        });
+      }
     } finally {
+      reportRequestGate.finish();
       if (!discarded && requestIsCurrent()) setLoading(false);
     }
-  }, [navigate, retryStorageKey, sessionToken]);
+  }, [navigate, retryStorageKey, sessionToken, reportRequestGate]);
 
   const grantAiConsent = useCallback(async () => {
     const requestSequence = ++consentRequestSequence.current;
@@ -785,6 +816,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
   }, [expandedPane, report, t]);
 
   // ── Guards ────────────────────────────────────────────────────────────────
+  if (!hasRequested && !error) return <RequestAnalysisState onRequest={() => fetchReport(false)} />;
   if (loading)  return <LoadingState preparingQuote={preparingQuote} />;
   if (needsConsent) {
     return (
@@ -805,6 +837,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
       requiresCredits={error.requiresCredits}
       requiresBillingSettings={error.requiresBillingSettings}
       billingUrl={error.billingUrl}
+      executionBlock={error.executionBlock}
     />
   );
   if (costQuote && !report) {

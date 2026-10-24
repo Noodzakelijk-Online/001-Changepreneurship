@@ -138,7 +138,7 @@ const AssessmentPage = () => {
   const openPhase = (phaseId) => {
     setSelectedPhase(phaseId);
     updatePhase(phaseId);
-    localStorage.setItem('cp_selected_phase', phaseId);
+    try { localStorage.setItem('cp_selected_phase', phaseId); } catch (_) {}
     setBlockedPhaseId(null);
   };
 
@@ -159,7 +159,7 @@ const AssessmentPage = () => {
     }
     // At plain /assessment we always show the picker.
     updatePhase(null);
-    localStorage.removeItem('cp_selected_phase');
+    try { localStorage.removeItem('cp_selected_phase'); } catch (_) {}
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname, location.search]);
 

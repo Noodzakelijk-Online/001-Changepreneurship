@@ -282,6 +282,38 @@ def _valid_text(value, *, max_chars=MAX_CURRENT_RESPONSE_TEXT_CHARS):
     )
 
 
+def draft_response_domain_error(phase_id, question_id, value):
+    """Validate an autosaved draft without treating it as a complete answer.
+
+    Matrix controls emit one cell at a time. Persist only the supplied, valid
+    subset; completion_contract_gaps still requires the full strict matrix.
+    Unknown rows/columns and invalid ratings remain errors even in empty drafts.
+    """
+    contract = PHASE_RESPONSE_CONTRACTS.get(phase_id, {}).get(question_id)
+    if contract is None:
+        return 'question is not part of the active questionnaire'
+    if contract['kind'] != 'matrix':
+        if not is_substantive_response_value(value):
+            return None
+        return current_response_domain_error(phase_id, question_id, value)
+
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) - set(contract['rows']):
+        return 'matrix draft rows must use only active questionnaire rows'
+    allowed_columns = set(contract['columns'])
+    for row in value.values():
+        if not isinstance(row, dict) or set(row) - allowed_columns:
+            return 'matrix draft columns must use only active questionnaire columns'
+        if any(
+            type(rating) is not int
+            or not contract['minimum'] <= rating <= contract['maximum']
+            for rating in row.values()
+        ):
+            return 'matrix ratings must be integers from 1 to 5'
+    return None
+
+
 def current_response_domain_error(phase_id, question_id, value):
     """Return a stable validation reason for one non-empty current answer."""
     contract = PHASE_RESPONSE_CONTRACTS.get(phase_id, {}).get(question_id)

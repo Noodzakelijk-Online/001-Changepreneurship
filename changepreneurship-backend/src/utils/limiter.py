@@ -24,6 +24,12 @@ _defaults = (
 
 def authenticated_user_or_ip():
     """Use a stable user quota after authentication, otherwise the client IP."""
+    from flask import current_app
+    from src.services.insights_http_runtime import _is_pending_transport
+    if _is_pending_transport(current_app):
+        from src.services.insights_owned_auth import owned_identity
+        identity = owned_identity()
+        return f'user:{identity[0]}' if identity is not None else get_remote_address()
     token = get_session_token()
     if token:
         session = UserSession.query.filter_by(session_token=token, is_active=True).first()

@@ -14,9 +14,10 @@
         smoke   — @smoke tagged tests only (fast, ~2 min)
         phase2  — Phase 2 submit, persistence, and venture-profile UI contract
         phase3  — focused backend-to-UI Phase 3 verdict contract
+        builder — compiled Builder recovery and the real first-value journey
         phase116 — focused Phase 116 browser acceptance tests
         compat  — focused Chromium, Firefox, and WebKit compatibility smoke
-        ci      — @smoke, @phase116, @queue, @critical, @first-value and @compat in one isolated stack
+        ci      — smoke, critical, first-value, Builder recovery and compatibility in one isolated stack
         visual  — @visual screenshot regression tests
 
 .PARAMETER UpdateSnapshots
@@ -30,7 +31,7 @@
     .\run-e2e.ps1 -Suite visual -UpdateSnapshots
 #>
 param(
-    [ValidateSet('all', 'smoke', 'phase2', 'phase3', 'phase116', 'compat', 'ci', 'visual')]
+    [ValidateSet('all', 'smoke', 'phase2', 'phase3', 'builder', 'phase116', 'compat', 'ci', 'visual')]
     [string]$Suite = 'all',
     [switch]$UpdateSnapshots
 )
@@ -197,10 +198,11 @@ try {
         'smoke'  { "$playwrightCli test --grep @smoke" }
         'phase2' { "$playwrightCli test tests/change-impact-flow.spec.js --grep 'Phase 2 reviews'" }
         'phase3' { "$playwrightCli test tests/data-contract.spec.js --grep phase3" }
+        'builder' { "$playwrightCli test tests/venture-module-loading.spec.js tests/first-value-journey.spec.js" }
         'phase116' { "$playwrightCli test --grep @phase116" }
         'compat' { "$playwrightCli test --config=compat.config.js" }
         'ci' {
-            "$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical|@first-value`" && " +
+            "$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical|@first-value|@builder-modules`" && " +
             "$playwrightCli test --config=compat.config.js"
         }
         'visual' { "$playwrightCli test --grep @visual" }
@@ -216,8 +218,9 @@ try {
                 'smoke' { '@smoke' }
                 'phase2' { 'Phase 2 reviews' }
                 'phase3' { 'phase3' }
+                'builder' { '@builder-modules|@first-value' }
                 'phase116' { '@phase116' }
-                'ci' { '@smoke|@phase116|@queue|@critical|@first-value' }
+                'ci' { '@smoke|@phase116|@queue|@critical|@first-value|@builder-modules' }
                 default { '@visual' }
             }
             $cmd = "$playwrightCli test --grep `"$grep`" --update-snapshots"

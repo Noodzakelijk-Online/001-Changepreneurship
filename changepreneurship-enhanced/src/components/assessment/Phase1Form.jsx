@@ -14,9 +14,11 @@ import { CheckCircle, Check, ArrowLeft, ArrowRight, ChevronDown, AlertTriangle, 
 import { Link } from 'react-router'
 import { useI18n } from '../../contexts/I18nContext.jsx'
 import UnsavedDraftGuard from '../layout/UnsavedDraftGuard.jsx'
+import './guidedAssessment.css'
+import './phase1Guided.css'
 import apiService from '../../services/api'
 import { readinessStatusLabel } from '../../lib/readinessStatus.js'
-import { phase1Progress, phase1ResultDestination, phase1ReviewAnswer } from './phase1GuidedExperience.js'
+import { phase1Progress, phase1QuestionGroups, phase1ResultDestination, phase1ReviewAnswer } from './phase1GuidedExperience.js'
 import {
   BURNOUT_SIGNAL_OPTIONS,
   LIFE_CHAOS_SIGNAL_OPTIONS,
@@ -164,11 +166,11 @@ const STEPS = [
   },
 ]
 
-const QUESTION_GROUPS = [
-  { id: 'idea', nl: 'Jouw idee', en: 'Your idea', start: 0, end: 2, icon: Lightbulb },
-  { id: 'capacity', nl: 'Ruimte om te bouwen', en: 'Room to build', start: 3, end: 6, icon: Clock },
-  { id: 'readiness', nl: 'Veilig en haalbaar', en: 'Safe and realistic', start: 7, end: 10, icon: ShieldAlert },
-]
+const QUESTION_GROUPS = phase1QuestionGroups(STEPS, [
+  { id: 'idea', nl: 'Jouw idee', en: 'Your idea', firstStep: 'idea', icon: Lightbulb },
+  { id: 'capacity', nl: 'Ruimte om te bouwen', en: 'Room to build', firstStep: 'time', icon: Clock },
+  { id: 'readiness', nl: 'Veilig en haalbaar', en: 'Safe and realistic', firstStep: 'legal', icon: ShieldAlert },
+])
 const ROUTING_TRIGGER_STEPS = new Set(['financial', 'validation', 'legal'])
 
 const WELLBEING_RATINGS = [0, 1, 2, 3, 4, 5]
@@ -279,35 +281,18 @@ function BooleanQuestionGroup({ id, legend, description, value, onChange }) {
 
 // ─── Result screen ─────────────────────────────────────────────────────────────
 
-const ROUTE_STYLE = {
-  CONTINUE: { badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
-  STABILIZE: { badge: 'bg-yellow-500/15 text-yellow-300 border-yellow-500/30' },
-  HARD_STOP: { badge: 'bg-red-500/15 text-red-300 border-red-500/30' },
-  LOW_CAPITAL: { badge: 'bg-orange-500/15 text-orange-300 border-orange-500/30' },
-  OPERATIONS_CLEANUP: { badge: 'bg-orange-500/15 text-orange-300 border-orange-500/30' },
-  IMPACT_SOCIAL: { badge: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' },
-  DEEP_TECH: { badge: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' },
-  DEBT_CONSCIOUS: { badge: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
-  CORPORATE_TRANSITION: { badge: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
-  ACCELERATE: { badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
-}
-
-const STATUS_COLORS = {
-  Strong: 'text-emerald-400', Adequate: 'text-sky-400', Watch: 'text-yellow-400',
-  'Soft Block': 'text-orange-400', 'Hard Block': 'text-red-400', 'Hard Stop': 'text-red-500',
-}
-
-function ResultScreen({ result, onContinue }) {
+export function ResultScreen({ result, onContinue }) {
   const { locale } = useI18n()
   const nl = locale === 'nl'
+  const resultHeadingRef = useRef(null)
+  useEffect(() => { resultHeadingRef.current?.focus({ preventScroll: true }) }, [])
   const matrix = result?.founder_matrix || {}
   const dims = matrix.dimensions || result?.dimensions || {}
   const recommendation = matrix.operating_recommendation || result?.ai_narrative?.next_step_explanation || ''
   const activeBlockers = result?.active_blockers || []
   const firstAction = result?.first_action || null
-  const route = result?.recommended_route || 'CONTINUE'
+  const route = result?.recommended_route
   const destination = phase1ResultDestination(result)
-  const style = ROUTE_STYLE[route] || ROUTE_STYLE.CONTINUE
   const aiNarrative = result?.ai_narrative?.narrative || ''
   const routeLabels = {
     CONTINUE: nl ? 'Verder opbouwen' : 'Continue building',
@@ -337,154 +322,102 @@ function ResultScreen({ result, onContinue }) {
 
   // Support both nested (founder_matrix.dimensions) and flat (result.dimensions) formats
   const dimEntries = Object.entries(dims).filter(([, v]) => {
-    if (typeof v === 'object' && v !== null) return Number.isFinite(v.level)
+    if (typeof v === 'object' && v !== null) return Number.isInteger(v.level) && v.level >= 0 && v.level <= 5
     return false
   })
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-10 space-y-6">
-      {/* Header */}
-      <div className="text-center space-y-2">
-        <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-emerald-500/10 mb-2">
-          <CheckCircle className="w-8 h-8 text-emerald-400" />
+    <section className="cp-guided-assessment cp-phase1-result" aria-labelledby="phase1-result-heading">
+      <header className="cp-phase1-result-heading">
+        <CheckCircle size={32} aria-hidden="true" />
+        <div>
+          <h1 id="phase1-result-heading" ref={resultHeadingRef} tabIndex={-1}>{nl ? 'Je vertrekpunt is vastgelegd.' : 'Your starting point is saved.'}</h1>
+          <p>{nl ? 'Je antwoorden zijn opgeslagen in je ondernemersprofiel. Dit geeft richting, geen garantie op succes.' : 'Your answers are saved in your founder profile. This offers direction, not a guarantee of success.'}</p>
         </div>
-        <h1 className="text-2xl font-bold text-white">Analysis Complete</h1>
-        <p className="text-gray-400 text-sm">Your founder profile has been created.</p>
-      </div>
+      </header>
 
       {/* Route banner */}
-      <div className={`rounded-xl border p-5 ${style.badge}`}>
-        <div className="flex items-center gap-3 mb-2">
-          <span className={`text-xs font-bold uppercase tracking-widest px-2 py-0.5 rounded border ${style.badge}`}>
-            {routeLabels[route] || route}
-          </span>
-          <span className="text-white font-semibold text-sm">Recommended Path</span>
-        </div>
+      <section className="cp-phase1-route" data-tone={destination === '/prepare' ? 'warning' : undefined} aria-labelledby="phase1-route-heading">
+        <h2 id="phase1-route-heading">{nl ? 'Voorgestelde richting' : 'Suggested direction'}</h2>
+        <strong>{routeLabels[route] || (nl ? 'Bekijk je routeadvies' : 'Review your route guidance')}</strong>
         {recommendation && (
-          <p className="text-sm leading-relaxed opacity-90">{recommendation}</p>
+          <p>{recommendation}</p>
         )}
         {!recommendation && aiNarrative && (
-          <p className="text-sm leading-relaxed opacity-90">{aiNarrative.slice(0, 300)}{aiNarrative.length > 300 ? '…' : ''}</p>
+          <p>{aiNarrative}</p>
         )}
-      </div>
+      </section>
 
       {/* Active blockers — platform contradiction warnings */}
       {activeBlockers.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-            <ShieldAlert className="h-3.5 w-3.5" />
-            Issues to address
-          </h3>
-          {activeBlockers.slice(0, 3).map((blocker, i) => {
+        <section className="cp-phase1-blockers" aria-labelledby="phase1-blockers-heading">
+          <h2 id="phase1-blockers-heading"><ShieldAlert size={20} aria-hidden="true" />{nl ? 'Dit vraagt aandacht' : 'This needs attention'}</h2>
+          {activeBlockers.map((blocker, i) => {
             const isHard = (blocker.level || 0) >= 4 || (blocker.severity || 0) >= 4
             return (
-              <div key={i} className={`rounded-xl border p-3 text-xs leading-relaxed ${
-                isHard
-                  ? 'border-red-500/30 bg-red-500/5 text-red-300'
-                  : 'border-orange-500/20 bg-orange-500/5 text-orange-300'
-              }`}>
-                <p className="font-semibold mb-0.5">
-                  {(blocker.type || blocker.dimension || 'Blocker').replace(/_/g, ' ')}
-                </p>
-                <p className="opacity-80">{blocker.reason || blocker.message || blocker.explanation}</p>
+              <div key={blocker.id || i} data-severity={isHard ? 'high' : 'review'}>
+                <strong>{dimensionLabels[blocker.dimension] || (nl ? 'Aandachtspunt' : 'Review needed')}</strong>
+                <p>{blocker.reason || blocker.message || blocker.explanation}</p>
                 {blocker.unlock_condition && (
-                  <p className="mt-1 opacity-60">To unlock: {blocker.unlock_condition}</p>
+                  <p>{nl ? 'Nodig om verder te gaan: ' : 'Before moving forward: '}{blocker.unlock_condition}</p>
                 )}
               </div>
             )
           })}
-        </div>
+        </section>
       )}
 
       {result?.compensation_rules?.length > 0 && (
-        <section className="space-y-3 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4" aria-labelledby="phase1-support-heading">
-          <div>
-            <h3 id="phase1-support-heading" className="text-sm font-semibold text-cyan-200">Support that may help</h3>
-            <p className="mt-1 text-xs leading-relaxed text-gray-400">These factors can shape a safer route. They do not clear a blocker until the listed evidence is reviewed.</p>
-          </div>
-          {result.compensation_rules.slice(0, 4).map(rule => (
-            <div key={rule.rule_id || `${rule.risk_compensated}-${rule.compensator}`} className="border-t border-white/8 pt-3">
-              <p className="text-xs font-medium text-white">{rule.note}</p>
-              {rule.condition && <p className="mt-1 text-xs text-gray-400">Next: {rule.condition}</p>}
-            </div>
-          ))}
-        </section>
+        <details className="cp-phase1-support">
+          <summary>{nl ? 'Ondersteuning die kan helpen' : 'Support that may help'}</summary>
+          <p>{nl ? 'Deze factoren kunnen een veiligere route ondersteunen. Ze nemen een blokkade niet weg voordat het gevraagde bewijs is beoordeeld.' : 'These factors can shape a safer route. They do not clear a blocker until the listed evidence is reviewed.'}</p>
+          <ul>{result.compensation_rules.map(rule => <li key={rule.rule_id || `${rule.risk_compensated}-${rule.compensator}`}>
+            <p>{rule.note}</p>{rule.condition && <p>{nl ? 'Volgende stap: ' : 'Next: '}{rule.condition}</p>}
+          </li>)}</ul>
+        </details>
       )}
 
       {/* Dimension snapshot */}
       {dimEntries.length > 0 && (
-        <div className="bg-white/3 border border-white/5 rounded-xl p-5 space-y-3">
-          <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Founder Health Snapshot</h3>
-          {dimEntries.map(([key, d]) => (
+        <section className="cp-phase1-dimensions" aria-labelledby="phase1-dimensions-heading">
+          <h2 id="phase1-dimensions-heading">{nl ? 'Jouw uitgangssituatie' : 'Your starting-point overview'}</h2>
+          <p>{nl ? 'Dit overzicht is gebaseerd op je eigen antwoorden, niet op onafhankelijke verificatie.' : 'This overview is based on your own answers, not independent verification.'}</p>
+          <dl>{dimEntries.map(([key, d]) => (
             <div key={key} className="flex items-center justify-between">
-              <span className="text-sm text-gray-300">{dimensionLabels[key] || key.replace(/_/g, ' ')}</span>
-              <span className={`text-xs font-medium ${STATUS_COLORS[d.status_label] || STATUS_COLORS[d.level] || 'text-gray-400'}`}>
-                {d.status_label || readinessStatusLabel(d.level)}
-              </span>
+              <dt>{dimensionLabels[key] || key.replace(/_/g, ' ')}</dt>
+              <dd data-level={d.level}>{nl ? ['Sterk', 'Voldoende', 'Aandacht nodig', 'Eerst verbeteren', 'Blokkade', 'Eerst stoppen'][d.level] : readinessStatusLabel(d.level)}</dd>
             </div>
-          ))}
-        </div>
-      )}
-
-      {/* Pattern tags */}
-      {matrix.pattern_tags?.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {matrix.pattern_tags.map((tag, i) => {
-            const isWarning = /risk|constraint|watch|gap|needed/i.test(tag)
-            return (
-              <span
-                key={i}
-                className={`text-xs px-2 py-0.5 rounded-full border font-medium ${
-                  isWarning
-                    ? 'bg-orange-500/10 text-orange-300 border-orange-500/20'
-                    : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
-                }`}
-              >
-                {tag}
-              </span>
-            )
-          })}
-        </div>
+          ))}</dl>
+        </section>
       )}
 
       {/* First action proposed by platform */}
       {firstAction && (
-        <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-4">
-          <div className="flex items-start gap-2 mb-2">
-            <Zap className="h-4 w-4 text-indigo-400 mt-0.5 shrink-0" />
-            <div>
-              <p className="text-xs font-semibold text-indigo-300 mb-0.5">Platform proposed your first action</p>
-              <p className="text-xs text-slate-400 leading-relaxed">{firstAction.rationale}</p>
-            </div>
+        <section className="cp-phase1-first-action" aria-labelledby="phase1-first-action-heading">
+          <Zap size={22} aria-hidden="true" />
+          <div><h2 id="phase1-first-action-heading">{nl ? 'Je eerste voorgestelde actie' : 'Your first suggested action'}</h2><p>{firstAction.rationale}</p>
+            <Link to="/action-center"><ClipboardList size={17} aria-hidden="true" />{nl ? 'Bekijk je acties' : 'Review your actions'}</Link>
           </div>
-          <Link
-            to="/action-center"
-            className="inline-flex items-center gap-1.5 text-xs text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
-          >
-            <ClipboardList className="h-3 w-3" />
-            Review in Action Center
-          </Link>
-        </div>
+        </section>
       )}
 
       {/* CTA */}
-      <div className="space-y-3">
+      <footer className="cp-phase1-result-footer">
+        <p>{nl ? 'Je routeadvies en bevestigde voortgang bepalen wat je hierna kunt openen.' : 'Your route guidance and verified progress determine what you can open next.'}</p>
         <button
+          type="button"
           onClick={() => onContinue(destination)}
-          className="w-full flex items-center justify-center gap-2 py-3.5 px-6 bg-cyan-500 hover:bg-cyan-400 text-black font-bold rounded-xl transition-colors text-sm"
+          className="cp-guided-button cp-guided-button-primary"
         >
           {destination === '/prepare'
             ? (nl ? 'Bekijk eerst je voorbereiding' : 'Review your preparation first')
             : destination === '/dashboard'
               ? (nl ? 'Open je venture-overzicht' : 'Open your venture overview')
-              : (nl ? 'Verder naar fase 2: Idee ontdekken' : 'Continue to Phase 2: Idea Discovery')}
-          <ArrowRight className="w-4 h-4" />
+              : (nl ? 'Verder met mijn idee' : 'Continue to my idea')}
+          <ArrowRight size={18} aria-hidden="true" />
         </button>
-        <p className="text-center text-xs text-gray-600">
-          {nl ? 'Je volgende stap blijft afhankelijk van je routeadvies.' : 'Your next step still depends on your route guidance.'}
-        </p>
-      </div>
-    </div>
+      </footer>
+    </section>
   )
 }
 

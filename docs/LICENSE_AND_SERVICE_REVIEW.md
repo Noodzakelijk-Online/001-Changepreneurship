@@ -81,7 +81,7 @@ consumed by that historical image. Canonical provides
 `1.24.2-1ubuntu4+esm1` through Ubuntu Pro/ESM Apps; this build does not consume
 that channel; see the [Ubuntu CVE record](https://ubuntu.com/security/CVE-2025-3887).
 The current Playwright Dockerfile now uses a dated Ubuntu snapshot, but no
-updated image result is recorded here; rebuild and run the complete 16-image
+updated image result is recorded here; rebuild and run the complete 17-image
 plan in `SUPPLY_CHAIN_REVIEW.md` before release.
 
 ### Psycopg technical decision
@@ -227,7 +227,9 @@ fails. Release approval must verify all `SHA256SUMS` entries and confirm:
   the exact Node base/build and Python base/runtime references, valid local
   image IDs, and a non-empty hashed wheel inventory;
 - `container-images.json` remains a `scan_status: required` plan containing all
-  four built roles and every digest-pinned base/service image; and
+  five built roles (backend runtime, backend E2E fixtures, frontend runtime,
+  frontend E2E and Playwright E2E) and every digest-pinned base/service image;
+  the complete inventory currently has 17 required targets; and
 - the complete per-image evidence procedure in `SUPPLY_CHAIN_REVIEW.md` was run
   separately. A passing application-license report does not satisfy image-layer
   scanning or third-party service approval.

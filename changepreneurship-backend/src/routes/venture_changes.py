@@ -207,7 +207,10 @@ def _collect_changes(user_id: int, since: datetime, limit: int):
         items.append({
             'change_type': 'BLOCKER_RESOLVED' if resolved else 'BLOCKER_ACTIVATED',
             'title': ('Blocker resolved: ' if resolved else 'New blocker: ') + (b.blocker_type or 'Unknown'),
-            'summary': b.reason or '',
+            # BlockerEvent stores the actionable explanation in unlock_condition;
+            # there is no `reason` column. Do not stringify trigger_signal JSON:
+            # it may contain private implementation details rather than user copy.
+            'summary': b.unlock_condition or '',
             'source_type': 'BlockerEvent',
             'source_id': b.id,
             'affected_phase': None,

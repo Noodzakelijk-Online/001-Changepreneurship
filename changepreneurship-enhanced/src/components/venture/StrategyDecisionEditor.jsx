@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { secureUuid } from '../../lib/secureUuid.js'
 import { GoalSources } from './GoalSources'
 import { validComparisonDate } from '../../lib/alternativeComparisons'
 import { CONDITION_FIELDS, CONDITION_STATES, INTENDED_DECISIONS, OPTION_FIELDS, removeStrategyRow, strategyRowsView, strategySelectionView, updateStrategyRow } from '../../lib/strategyDraft'
@@ -33,7 +34,7 @@ export default function StrategyDecisionEditor({ kind, value, onChange, locale, 
   const locked = disabled || needsRepair
   const add = () => {
     if (locked || items.length >= 50) return
-    const id = crypto.randomUUID()
+    const id = secureUuid()
     onChange([...(value ?? []), { id, evidence_links: [], ...(options ? {} : { intended_decision: 'unknown', reported_state: 'unknown' }) }]); setSelectedId(id)
   }
   const update = (field, answer) => onChange(updateStrategyRow(value, selected.id, field, answer, kind))

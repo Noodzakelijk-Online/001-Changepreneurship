@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { secureUuid } from '../../lib/secureUuid.js'
 import { useI18n } from '../../contexts/I18nContext'
 import { GoalSources } from './GoalSources'
 import StrategyDependencyLinks from './StrategyDependencyLinks'
@@ -42,7 +43,7 @@ export default function DiscoveryRegisterShell({ descriptor, input, value, onCha
   const item = items.find(row => row.id === selectedId) || items[0]
   const update = (field, answer) => onChange(updateDiscoveryItem(register, item.id, field, answer))
   const add = () => {
-    const id = crypto.randomUUID()
+    const id = secureUuid()
     const created = { id, title: '', finding: 'unknown', evidence_links: [], dependency_relation_ids: [], ...descriptor.defaults }
     onChange({ ...register, items: [...rawItems, created] }); setSelectedId(id)
   }

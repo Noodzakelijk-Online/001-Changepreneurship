@@ -5,6 +5,7 @@ import { useVentureState } from '../../contexts/VentureStateContext.jsx'
 import { journeyStages, nextJourneyStage, presentJourneyStage, validatedJourneyCount } from '../../lib/journeyPresentation.js'
 import { displayText } from '../../lib/experienceNavigation.js'
 import { phaseIdToSlug, resolveActionPath } from '../../lib/assessmentPhases.js'
+import { dashboardNextActionLabel } from '../dashboard/dashboardPresentation.js'
 
 export function JourneyRoadmap({ gates, onSelect, compact = false }) {
   const { locale } = useI18n()
@@ -44,7 +45,7 @@ export default function JourneyOverview({ onSelect, notice }) {
       <aside className="cp-journey-aside">
         <section className="cp-next-step">
           <p className="cp-next-label">{displayText(locale, 'Je volgende stap', 'Your next step')}</p>
-          <h2>{nextAction?.message || (next ? displayText(locale, next.nl, next.en) : displayText(locale, 'Neem je voortgang door', 'Review your progress'))}</h2>
+          <h2>{nextAction ? dashboardNextActionLabel(nextAction, locale) : (next ? displayText(locale, next.nl, next.en) : displayText(locale, 'Neem je voortgang door', 'Review your progress'))}</h2>
           <p>{displayText(locale, 'Antwoorden geven richting. Bewijs helpt je onderbouwd verder.', 'Your answers give direction. Evidence helps you move forward with confidence.')}</p>
           {route ? <Link to={route} className="cp-action cp-action-on-navy">{displayText(locale, 'Ga naar de volgende stap', 'Go to the next step')}<ArrowRight size={18} /></Link>
             : next && <button type="button" className="cp-action cp-action-on-navy" onClick={() => onSelect(next.id)}>{displayText(locale, 'Verder met mijn route', 'Continue my journey')}<ArrowRight size={18} /></button>}

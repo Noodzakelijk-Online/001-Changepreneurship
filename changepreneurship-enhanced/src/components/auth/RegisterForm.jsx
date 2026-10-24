@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { ArrowUpRight } from 'lucide-react';
 import { useI18n } from '../../contexts/I18nContext.jsx';
@@ -12,12 +13,14 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
         usernameHint: 'Kies een gebruikersnaam van minimaal 3 tekens.',
         emailPlaceholder: 'naam@voorbeeld.nl',
         accountNote: 'Je gegevens worden gebruikt om je account aan te maken.',
+        privacy: 'Privacyinformatie',
       }
     : {
         failed: 'Registration failed. Check your details and try again.',
         usernameHint: 'Choose a username with at least 3 characters.',
         emailPlaceholder: 'name@example.com',
         accountNote: 'Your details are used to create your account.',
+        privacy: 'Privacy information',
       };
   const [formData, setFormData] = useState({
     username: '',
@@ -40,7 +43,7 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
     const newErrors = {};
     if (!formData.username.trim()) {
       newErrors.username = t('auth.register.usernameRequired');
-    } else if (formData.username.length < 3) {
+    } else if (formData.username.trim().length < 3) {
       newErrors.username = t('auth.register.usernameLength');
     }
 
@@ -75,6 +78,9 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       setIsLoading(false);
+      const form = e.currentTarget;
+      const firstInvalid = Object.keys(validationErrors)[0];
+      requestAnimationFrame(() => form.elements.namedItem(firstInvalid)?.focus());
       return;
     }
 
@@ -103,21 +109,23 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
         <span className="login-brand-name">Changepreneurship</span>
       </div>
 
-      <h2 id="register-dialog-title" className="text-2xl font-bold text-white text-center mb-1">{t('auth.register.title')}</h2>
-      <p className="text-gray-500 text-sm text-center mb-8">{t('auth.register.subtitle')}</p>
+      <h2 id="register-dialog-title" className="login-title">{t('auth.register.title')}</h2>
+      <p id="register-dialog-description" className="login-sub">{t('auth.register.subtitle')}</p>
 
       {errors.general && (
         <div id="modal-register-error" className="login-error" role="alert">{errors.general}</div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label htmlFor="username" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">{t('auth.register.username')}</label>
+      <form onSubmit={handleSubmit} noValidate className="login-form">
+        <div className="login-field">
+          <label htmlFor="username" className="login-label">{t('auth.register.username')}</label>
           <input
             type="text" id="username" name="username" autoComplete="username"
             autoCapitalize="none" spellCheck={false}
             value={formData.username} onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
+            className="login-input" required minLength={3}
+            aria-invalid={Boolean(errors.username)}
+            aria-describedby={errors.username ? 'register-username-error' : 'register-username-hint'}
             placeholder={t('auth.register.usernamePlaceholder')} disabled={isLoading}
           />
           {errors.username
@@ -125,8 +133,8 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
             : <p id="register-username-hint" className="login-hint">{copy.usernameHint}</p>}
         </div>
 
-        <div>
-          <label htmlFor="email" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">{t('auth.register.email')}</label>
+        <div className="login-field">
+          <label htmlFor="email" className="login-label">{t('auth.register.email')}</label>
           <input
             type="email" id="email" name="email" autoComplete="email"
             autoCapitalize="none" spellCheck={false}
@@ -139,34 +147,37 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
           {errors.email && <p id="register-email-error" className="login-field-error" role="alert">{errors.email}</p>}
         </div>
 
-        <div>
-          <label htmlFor="password" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">{t('auth.register.password')}</label>
+        <div className="login-field">
+          <label htmlFor="password" className="login-label">{t('auth.register.password')}</label>
           <input
             type="password" id="password" name="password" autoComplete="new-password"
             value={formData.password} onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
+            className="login-input" required minLength={8}
+            aria-invalid={Boolean(errors.password)}
+            aria-describedby={errors.password ? 'register-password-error register-password-hint' : 'register-password-hint'}
             placeholder="••••••••" disabled={isLoading}
           />
-          {errors.password
-            ? <p className="mt-1.5 text-xs text-red-400">{errors.password}</p>
-            : <p className="mt-1 text-xs text-gray-600">{t('auth.register.passwordHint')}</p>
-          }
+          {errors.password && <p id="register-password-error" className="login-field-error" role="alert">{errors.password}</p>}
+          <p id="register-password-hint" className="login-hint">{t('auth.register.passwordHint')}</p>
         </div>
 
-        <div>
-          <label htmlFor="confirmPassword" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">{t('auth.register.confirmPassword')}</label>
+        <div className="login-field">
+          <label htmlFor="confirmPassword" className="login-label">{t('auth.register.confirmPassword')}</label>
           <input
             type="password" id="confirmPassword" name="confirmPassword" autoComplete="new-password"
             value={formData.confirmPassword} onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
+            className="login-input" required
+            aria-invalid={Boolean(errors.confirmPassword)}
+            aria-describedby={errors.confirmPassword ? 'register-confirm-error' : undefined}
             placeholder="••••••••" disabled={isLoading}
           />
-          {errors.confirmPassword && <p className="mt-1.5 text-xs text-red-400">{errors.confirmPassword}</p>}
+          {errors.confirmPassword && <p id="register-confirm-error" className="login-field-error" role="alert">{errors.confirmPassword}</p>}
         </div>
 
+        <Link to="/privacy-notice" className="login-link">{copy.privacy}</Link>
         <button
           type="submit" disabled={isLoading}
-          className="w-full mt-2 bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 px-4 rounded-xl transition-all duration-200 flex items-center justify-center shadow-lg shadow-cyan-500/20"
+          className="login-btn"
         >
           {isLoading ? (
             <>
@@ -181,9 +192,9 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
         <p className="login-hint">{copy.accountNote}</p>
       </form>
 
-      <p className="mt-6 text-center text-sm text-gray-500">
+      <p className="login-footer">
         {t('auth.register.haveAccount')}{' '}
-        <button onClick={onSwitchToLogin} className="text-cyan-400 hover:text-cyan-300 font-medium transition-colors">
+        <button type="button" onClick={onSwitchToLogin} className="login-back">
           {t('auth.register.signIn')}
         </button>
       </p>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { secureUuid } from '../../lib/secureUuid.js'
 import apiService from '../../services/api'
 import { useI18n } from '../../contexts/I18nContext'
 import { GoalSources } from './GoalSources'
@@ -475,7 +476,7 @@ export default function VentureDiscovery({ input, value, onChange, disabled }) {
   const item = items.find(row => row.id === selectedId) || items[0]
   const update = (field, answer) => onChange(updateDiscoveryItem(register, item.id, field, answer))
   const add = () => {
-    const id = crypto.randomUUID()
+    const id = secureUuid()
     const created = { id, title: '', finding: 'unknown', evidence_links: [] }
     if (input.register_type === 'customer') { created.problem_links = []; created.funding_model = 'unknown' }
     if (input.register_type === 'value') { created.customer_links = []; created.test_stage = 'unknown' }

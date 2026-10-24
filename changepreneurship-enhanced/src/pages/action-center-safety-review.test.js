@@ -30,7 +30,7 @@ assert.match(source, /data\.message_body/);
 assert.match(source, /data-testid="email-payload-review"/);
 assert.match(source, /checked=\{emailPayloadAcknowledged\}/);
 assert.match(source, /acknowledged_content_hash: emailReview\.contentHash/);
-assert.match(source, /disabled=\{approving \|\| \(emailReview && !emailPayloadAcknowledged\)\}/);
+assert.match(source, /disabled=\{approving \|\| !reviewEligibility\.canApprove \|\| \(emailReview && !emailPayloadAcknowledged\)\}/);
 assert.match(source, /disabled=\{executing \|\| \(emailReview && !emailPayloadAcknowledged\)\}/);
 assert.match(source, /\{isApproved && \([\s\S]*?onClick=\{handleExecute\}/);
 
@@ -110,7 +110,7 @@ assert.deepEqual(
   { status: 'OUTCOME_RECORDING_REQUIRED' },
 );
 assert.match(source, /setPostApprovalState\(postApprovalStateAfterExecution\(result\)\)/);
-assert.match(source, /if \(action\.approval_status !== 'APPROVED'\) \{\s*setPostApprovalState\(null\)/);
+assert.match(source, /if \(action\.approval_status !== 'APPROVED' \|\| action\.queued_at\) \{\s*setPostApprovalState\(null\)/);
 assert.doesNotMatch(source, /set[A-Za-z]*\([^)]*approval_status:\s*['"]EXECUTED['"]/);
 assert.equal(source.match(/<MentorSearchPanel/g)?.length, 1);
 assert.match(source, /<MentorSearchPanel[\s\S]*onRefresh=\{load\}/);

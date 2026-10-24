@@ -9,6 +9,7 @@ import re
 import unicodedata
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from fractions import Fraction
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import or_
@@ -41,6 +42,7 @@ from src.models.mvp_logic import (
 )
 from src.models.venture import Venture
 from src.models.vos_records import AssumptionRecord
+from src.utils.exact_amount import exact_amount
 
 BLOCKER_PRIORITY_ORDER = [
     "legal_ethical_safety_regulatory",
@@ -760,6 +762,20 @@ class CostEstimateService:
 
 class SpendingCapService:
     @staticmethod
+    def _non_negative_exact_amount(value: Any, *, field_name: str) -> Fraction:
+        try:
+            amount = exact_amount(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(
+                f"{field_name} must be a non-negative finite number"
+            ) from exc
+        if amount < 0:
+            raise ValueError(
+                f"{field_name} must be a non-negative finite number"
+            )
+        return amount
+
+    @staticmethod
     def _non_negative_finite_number(value: Any, *, field_name: str) -> float:
         if isinstance(value, bool):
             raise ValueError(
@@ -794,15 +810,17 @@ class SpendingCapService:
         db.session.commit()
         return cap
 
-    def check_per_action_cap(self, *, user_id: int, venture_id: Optional[int], billed_price: float) -> Dict[str, Any]:
-        billed_price = self._non_negative_finite_number(
+    def check_per_action_cap(self, *, user_id: int, venture_id: Optional[int], billed_price: Any) -> Dict[str, Any]:
+        billed_price = self._non_negative_exact_amount(
             billed_price, field_name="billed_price"
         )
         cap = SpendingCap.query.filter_by(user_id=user_id, venture_id=venture_id, cap_type="per_action").order_by(SpendingCap.created_at.desc()).first()
         if not cap:
             return {"allowed": True, "requires_approval": False, "reason": "No per-action cap set."}
         try:
-            cap_amount = self._non_negative_finite_number(
+            # Interpret legacy float storage by its public decimal value;
+            # never round the exact caller's price back to a binary float.
+            cap_amount = self._non_negative_exact_amount(
                 cap.amount, field_name="stored cap amount"
             )
         except ValueError:

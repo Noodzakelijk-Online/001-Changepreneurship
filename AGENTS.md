@@ -34,7 +34,7 @@ changes.
   `/vitejs/vite`, `/tailwindlabs/tailwindcss`, `/radix-ui/primitives`,
   `/pallets/flask`, `/sqlalchemy/sqlalchemy`, and `/pytest-dev/pytest`.
 - Mention exact versions when behavior may differ. This repo currently uses
-  React 19, Vite 6, Tailwind CSS 4, Flask 3, SQLAlchemy 2, Redis, Stripe, and
+  React 19, Vite 8, Tailwind CSS 4, Flask 3, SQLAlchemy 2, Redis, Stripe, and
   multiple LLM providers.
 - Use official provider docs directly for OpenAI, Anthropic, Stripe, and
   security-sensitive behavior.

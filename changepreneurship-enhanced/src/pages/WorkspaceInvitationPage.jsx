@@ -19,8 +19,8 @@ function storeInvitationToken(storageKey, token) {
   try {
     window.sessionStorage.setItem(storageKey, token)
   } catch {
-    // Authentication also relies on session storage; the current render can
-    // still accept the fragment token for an already-authenticated user.
+    // The current render can still accept the fragment token without storage.
+    // A reload may require entering the invitation code again.
   }
 }
 
@@ -181,7 +181,8 @@ export default function WorkspaceInvitationPage({ storageKey }) {
 
   async function signInWithAnotherAccount() {
     setSwitchingAccount(true)
-    await logout()
+    const result = await logout()
+    if (result?.stale) { setSwitchingAccount(false); return }
     navigate('/login', { replace: true, state: { from: INVITATION_ROUTE } })
   }
 

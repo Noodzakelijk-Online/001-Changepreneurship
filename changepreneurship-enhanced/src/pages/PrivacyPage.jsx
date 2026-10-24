@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import apiService from '@/services/api.js'
 import { useAuth } from '@/contexts/AuthContext.jsx'
+import { useI18n } from '@/contexts/I18nContext.jsx'
 import { useNavigation } from '@/contexts/NavigationContext.jsx'
 import {
   ACCOUNT_DELETION_RECEIPT_TTL_MS,
@@ -31,11 +32,13 @@ import {
   readDeletionOperationState,
   sanitizeCompletedDeletionReceipt,
   storeDeletionOperationId,
+  storeDeletionExecutionPending,
   storeDeletionOperationRetryClassification,
   storeDeletionRecoveryRetryDeadline,
   storeDeletionReceipt,
 } from '@/lib/accountDeletionState.js'
 import { useRetryCooldown } from '@/hooks/useRetryCooldown.js'
+import { deletionRecoveryCopy } from './privacyCopy.js'
 import {
   createRetryDeadline,
   secondsUntilRetry,
@@ -52,9 +55,10 @@ import {
   requestDeletionReceiptRecovery,
 } from './privacyDeletionRecovery.js'
 
-export default function PrivacyPage() {
+function PrivacySettings() {
   const navigate = useNavigate()
   const { user } = useAuth()
+  const { t, formatDate } = useI18n()
   const { clearOwnerState } = useNavigation()
   const [connections, setConnections] = useState(null)
   const [loadingConns, setLoadingConns] = useState(true)
@@ -210,12 +214,12 @@ export default function PrivacyPage() {
         setConnectionsPage(responsePagination.page)
       } else {
         setFailedConnectionsPage(requestedPage)
-        setConnectionsError(res.error || 'Connected accounts could not be loaded.')
+        setConnectionsError('privacy.connections.failed')
       }
     } catch {
       if (requestSequence === connectionsLoadSequence.current) {
         setFailedConnectionsPage(requestedPage)
-        setConnectionsError('Connected accounts could not be loaded.')
+        setConnectionsError('privacy.connections.failed')
       }
     } finally {
       if (requestSequence === connectionsLoadSequence.current) {
@@ -248,6 +252,7 @@ export default function PrivacyPage() {
           result.status === 429 ? result : null,
           {
             retryClassification: operationState.retryClassification,
+            executionPending: operationState.executionPending,
             retryNotBefore: operationState.retryNotBefore,
           },
         ))
@@ -274,10 +279,10 @@ export default function PrivacyPage() {
         URL.revokeObjectURL(url)
         setExportDone(true)
       } else {
-        setExportError(res.error || 'Export failed.')
+        setExportError('privacy.export.failed')
       }
     } catch {
-      setExportError('Network error.')
+      setExportError('privacy.export.failed')
     } finally {
       setExporting(false)
     }
@@ -361,6 +366,7 @@ export default function PrivacyPage() {
             {
               retryClassification: getDeletionOperationState(operationId)
                 ?.retryClassification,
+              executionPending: getDeletionOperationState(operationId)?.executionPending,
               retryNotBefore: getDeletionOperationState(operationId)
                 ?.retryNotBefore,
             },
@@ -369,6 +375,13 @@ export default function PrivacyPage() {
       } else {
         if (getDeletionOperation(operationId) !== operationId) return
         const recovery = buildDeletionRecovery(res, { deletionRequest: true })
+        if (recovery.executionPending && storeDeletionExecutionPending(
+          recovery.executionPending, getDeletionOwnerSession(),
+        ) !== recovery.executionPending) {
+          // Keep the UUID; no new operation or automatic mutation is permitted.
+          setDeleteRecovery(buildSecureDeletionRecoveryUnavailable({ requestSent: true }))
+          return
+        }
         if (
           recovery.retryClassification
           && !persistDeletionRetryClassification(
@@ -408,6 +421,7 @@ export default function PrivacyPage() {
             {
               retryClassification: getDeletionOperationState(operationId)
                 ?.retryClassification,
+              executionPending: getDeletionOperationState(operationId)?.executionPending,
               retryNotBefore: getDeletionOperationState(operationId)
                 ?.retryNotBefore,
             },
@@ -439,6 +453,7 @@ export default function PrivacyPage() {
         {
           retryClassification: getDeletionOperationState(operationId)
             ?.retryClassification,
+          executionPending: getDeletionOperationState(operationId)?.executionPending,
           retryNotBefore: getDeletionOperationState(operationId)
             ?.retryNotBefore,
         },
@@ -447,6 +462,7 @@ export default function PrivacyPage() {
     }
   }
 
+  const recoveryCopy = deleteRecovery ? deletionRecoveryCopy(deleteRecovery, t) : null
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* Header */}
@@ -454,7 +470,7 @@ export default function PrivacyPage() {
         <div className="max-w-2xl mx-auto pl-16 pr-4 sm:px-6 py-6 flex items-center gap-4">
           <Link
             to="/account-settings"
-            aria-label="Back to account settings"
+            aria-label={t('privacy.back')}
             className="rounded-lg p-2 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <ArrowLeft aria-hidden="true" className="h-5 w-5" />
@@ -464,8 +480,8 @@ export default function PrivacyPage() {
               <Shield className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-foreground">Privacy &amp; Data</h1>
-              <p className="text-sm text-muted-foreground">Export, delete, and manage your personal data</p>
+              <h1 className="text-xl font-bold text-foreground">{t('privacy.title')}</h1>
+              <p className="text-sm text-muted-foreground">{t('privacy.subtitle')}</p>
             </div>
           </div>
         </div>
@@ -478,16 +494,15 @@ export default function PrivacyPage() {
           <div className="flex items-start gap-3 mb-4">
             <Download className="h-5 w-5 text-primary mt-0.5 shrink-0" />
             <div>
-              <h2 className="text-sm font-bold text-foreground mb-1">Export My Data</h2>
+              <h2 className="text-sm font-bold text-foreground mb-1">{t('privacy.export.title')}</h2>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Download all your personal data as a JSON file — assessments, actions, evidence,
-                and connected accounts.
+                {t('privacy.export.description')}
               </p>
             </div>
           </div>
           {exportDone ? (
-            <div className="flex items-center gap-2 text-sm text-emerald-700">
-              <CheckCircle2 className="h-4 w-4" /> Export downloaded successfully.
+            <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-emerald-700">
+              <CheckCircle2 aria-hidden="true" className="h-4 w-4" /> {t('privacy.export.requested')}
             </div>
           ) : (
             <>
@@ -497,9 +512,9 @@ export default function PrivacyPage() {
                 className="flex items-center gap-2 px-4 py-2 bg-primary/15 border border-primary/25 text-primary text-sm font-medium rounded-lg hover:bg-primary/25 transition-colors disabled:opacity-40"
               >
                 {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-                {exporting ? 'Preparing export…' : 'Download my data'}
+                {exporting ? t('privacy.export.preparing') : t('privacy.export.action')}
               </button>
-              {exportError && <p className="text-xs text-red-700 mt-2">{exportError}</p>}
+              {exportError && <p role="alert" className="text-xs text-red-700 mt-2">{t(exportError)}</p>}
             </>
           )}
         </div>
@@ -509,55 +524,57 @@ export default function PrivacyPage() {
           <div className="flex items-start gap-3 mb-4">
             <Unlink className="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
             <div>
-              <h2 className="text-sm font-bold text-foreground mb-1">Connected Accounts</h2>
-              <p className="text-xs text-muted-foreground">Third-party accounts connected to your platform</p>
+              <h2 className="text-sm font-bold text-foreground mb-1">{t('privacy.connections.title')}</h2>
+              <p className="text-xs text-muted-foreground">{t('privacy.connections.subtitle')}</p>
             </div>
           </div>
           {loadingConns ? (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading…
+              <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> {t('common.loading')}
             </div>
           ) : connectionsError ? (
             <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-red-700">
-              <span>{connectionsError}</span>
+              <span>{t(connectionsError)}</span>
               <button
                 type="button"
                 onClick={() => loadConnections(failedConnectionsPage ?? connectionsPage)}
                 className="inline-flex items-center gap-1 rounded-md border border-red-500/25 px-2 py-1 text-red-700 transition-colors hover:bg-red-500/10"
               >
                 <RefreshCw aria-hidden="true" className="h-3 w-3" />
-                Retry
+                {t('privacy.connections.retry')}
               </button>
             </div>
           ) : connections?.length > 0 ? (
             <div className="space-y-2">
               {connections.map(c => (
-                <div key={c.id} className="flex items-center justify-between py-2 border-b border-border last:border-0">
-                  <div>
-                    <p className="text-sm text-foreground">{c.provider}</p>
+                <div key={c.id} className="flex flex-col items-start gap-2 py-2 border-b border-border last:border-0 sm:flex-row sm:justify-between">
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-sm text-foreground">{c.provider}</p>
                     {c.connected_at && (
-                      <p className="text-xs text-muted-foreground">Connected {new Date(c.connected_at).toLocaleDateString()}</p>
+                      <p className="text-xs text-muted-foreground">{t('privacy.connections.connectedAt', {
+                        date: formatDate(c.connected_at, { dateStyle: 'medium' }) || t('privacy.connections.dateUnknown'),
+                      })}</p>
                     )}
                   </div>
-                  <span className="text-xs text-muted-foreground">Will be revoked on account deletion</span>
+                  <span className="max-w-xs text-xs text-muted-foreground">{t('privacy.connections.localRemoval')}</span>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground">No connected accounts.</p>
+            <p className="text-xs text-muted-foreground">{t('privacy.connections.empty')}</p>
           )}
           {!loadingConns && !connectionsError && connectionsPagination.totalPages > 1 && (
-            <nav aria-label="Connected accounts pagination" className="mt-4 flex items-center justify-between gap-3 text-xs">
+            <nav aria-label={t('privacy.connections.pagination')} className="mt-4 flex items-center justify-between gap-3 text-xs">
               <button
                 type="button"
                 onClick={() => loadConnections(connectionsPage - 1)}
                 disabled={!connectionsPagination.hasPrevious}
                 className="min-h-11 rounded-md border border-border px-3 py-2 text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Previous
+                {t('common.previous')}
               </button>
               <span className="text-muted-foreground" role="status" aria-live="polite">
-                Page {connectionsPagination.page} of {connectionsPagination.totalPages}
+                {t('common.pageOf', { page: connectionsPagination.page, totalPages: connectionsPagination.totalPages })}
               </span>
               <button
                 type="button"
@@ -565,7 +582,7 @@ export default function PrivacyPage() {
                 disabled={!connectionsPagination.hasNext}
                 className="min-h-11 rounded-md border border-border px-3 py-2 text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Next
+                {t('common.next')}
               </button>
             </nav>
           )}
@@ -576,12 +593,9 @@ export default function PrivacyPage() {
           <div className="flex items-start gap-3">
             <Lock className="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
             <div>
-              <h2 className="text-sm font-bold text-foreground mb-1">Benchmark Contribution</h2>
+              <h2 className="text-sm font-bold text-foreground mb-1">{t('privacy.benchmark.title')}</h2>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Platform uses aggregate (never individual) benchmark statistics.
-                Deleting your account removes all identifiable contributions.
-                Irreversible aggregate statistics (e.g., total users, funnel counts)
-                may be retained — these contain no personal identifiers.
+                {t('privacy.benchmark.description')}
               </p>
             </div>
           </div>
@@ -592,28 +606,23 @@ export default function PrivacyPage() {
           <div className="flex items-start gap-3 mb-4">
             <Trash2 className="h-5 w-5 text-red-700 mt-0.5 shrink-0" />
             <div>
-              <h2 className="text-sm font-bold text-red-700 mb-1">Delete My Account</h2>
+              <h2 className="text-sm font-bold text-red-700 mb-1">{t('privacy.delete.title')}</h2>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Permanently removes or anonymizes direct identifying founder data and content,
-                including assessments, responses, actions, evidence, phase history, and connected
-                account tokens. A minimal pseudonymized deletion receipt and, when applicable,
-                detached Stripe lifecycle rows remain for erasure proof and financial reconciliation.
-                Those retained rows are linkable by the service and are not anonymous. This cannot
-                be undone.
+                {t('privacy.delete.description')}
               </p>
             </div>
           </div>
 
           <div className="mb-3 flex items-start gap-2 text-xs text-amber-800 bg-amber-500/5 border border-amber-500/15 rounded-lg px-3 py-2">
             <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-            This action is irreversible. Your identifiable account data will be permanently removed.
+            {t('privacy.delete.warning')}
           </div>
           <div className="mb-3">
             <label
               htmlFor="delete-account-confirmation"
               className="text-xs text-muted-foreground block mb-1"
             >
-              Type <span className="font-mono text-red-700">DELETE MY ACCOUNT</span> to confirm
+              {t('privacy.delete.confirm', { confirmation: deletionConfirmationText() })}
             </label>
             <input
               id="delete-account-confirmation"
@@ -622,7 +631,7 @@ export default function PrivacyPage() {
               onChange={e => setDeleteConfirm(e.target.value)}
               aria-describedby={deleteRecovery ? 'delete-account-recovery' : undefined}
               autoComplete="off"
-              placeholder="DELETE MY ACCOUNT"
+              placeholder={deletionConfirmationText()}
               className="w-full bg-muted border border-red-500/20 rounded-lg px-3 py-2 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-red-500/40"
             />
           </div>
@@ -638,10 +647,10 @@ export default function PrivacyPage() {
           >
             {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
             {deleting
-              ? 'Deleting…'
+              ? t('privacy.delete.processing')
               : deleteRetryCooldownSeconds > 0
-                ? `Retry in ${deleteRetryCooldownSeconds}s`
-                : 'Delete my account permanently'}
+                ? t('privacy.delete.retryIn', { seconds: deleteRetryCooldownSeconds })
+                : t('privacy.delete.action')}
           </button>
           {deleteRecovery && (
             <div
@@ -650,11 +659,11 @@ export default function PrivacyPage() {
               className="mt-3 space-y-2 rounded-lg border border-amber-500/20 bg-amber-500/[0.07] p-3 text-xs text-amber-800"
               data-testid={`deletion-recovery-${deleteRecovery.kind}`}
             >
-              <p className="font-semibold">{deleteRecovery.title}</p>
-              <p className="leading-relaxed text-foreground">{deleteRecovery.message}</p>
+              <p className="font-semibold">{recoveryCopy.title}</p>
+              <p className="leading-relaxed text-foreground">{recoveryCopy.message}</p>
               <p className="leading-relaxed text-foreground">
-                <span className="font-semibold text-amber-800">Next:</span>{' '}
-                {deleteRecovery.nextAction}
+                <span className="font-semibold text-amber-800">{t('privacy.recovery.nextLabel')}</span>{' '}
+                {recoveryCopy.nextAction}
               </p>
               <div className="flex flex-wrap gap-2 pt-1">
                 {deleteRecovery.actionHref && (
@@ -662,7 +671,7 @@ export default function PrivacyPage() {
                     to={deleteRecovery.actionHref}
                     className="inline-flex min-h-11 items-center rounded-md border border-amber-300/25 px-3 py-2 font-medium text-amber-800 hover:bg-amber-400/10"
                   >
-                    {deleteRecovery.actionLabel}
+                    {recoveryCopy.actionLabel}
                   </Link>
                 )}
                 {deleteRecovery.canCheckStatus && (
@@ -673,10 +682,10 @@ export default function PrivacyPage() {
                     className="min-h-11 rounded-md border border-amber-300/25 px-3 py-2 font-medium text-amber-800 hover:bg-amber-400/10 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {deleting
-                      ? 'Checking status…'
+                      ? t('privacy.recovery.checking')
                       : recoveryRetryCooldownSeconds > 0
-                        ? `Check again in ${recoveryRetryCooldownSeconds}s`
-                        : 'Check deletion status'}
+                        ? t('privacy.recovery.checkIn', { seconds: recoveryRetryCooldownSeconds })
+                        : t('privacy.recovery.check')}
                   </button>
                 )}
               </div>
@@ -687,4 +696,10 @@ export default function PrivacyPage() {
       </div>
     </div>
   )
+}
+
+export default function PrivacyPage() {
+  const { user } = useAuth()
+  const generation = apiService.captureSession().generation
+  return <PrivacySettings key={`${user?.id}:${generation}`} />
 }

@@ -15,8 +15,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from fractions import Fraction
+from sqlalchemy import DDL, event
 
 from src.models.assessment import db
+from src.services.ai_execution_policy import AI_INSIGHTS_ATTEMPT_PREFIX, CATEGORY_AI_REASONING
 from src.utils.exact_amount import ExactAmount, decimal_amount, exact_amount, public_amount
 
 MARKUP_MULTIPLIER = 2.5
@@ -39,7 +41,6 @@ INSTITUTIONAL_VERIFICATION_STATUSES = frozenset({
 })
 
 # CEO §8.1 action-type categories (19443-19530).
-CATEGORY_AI_REASONING = 'AI_REASONING'
 CATEGORY_DOCUMENT_GENERATION = 'DOCUMENT_GENERATION'
 CATEGORY_RESEARCH = 'RESEARCH'
 CATEGORY_CONNECTED_DATA = 'CONNECTED_DATA'
@@ -56,7 +57,6 @@ STATUS_REFUNDED = 'REFUNDED'
 STATUS_FAILED = 'FAILED'
 STATUS_CREDITED = 'CREDITED'
 
-AI_INSIGHTS_ATTEMPT_PREFIX = 'ai-insights-attempt:v1:'
 AI_INSIGHTS_CREDIT_DESCRIPTION = 'AI Insights Report token usage'
 
 CHECKOUT_STATUS_CREATING = 'CREATING'
@@ -423,6 +423,11 @@ class CreditLedgerEntry(db.Model):
     """
     __tablename__ = 'credit_ledger_entry'
     __table_args__ = (
+        db.UniqueConstraint('approval_fingerprint', name='uq_credit_approval_fingerprint'),
+        db.CheckConstraint('approval_fingerprint IS NULL OR '
+            "(length(approval_fingerprint) = 64 AND action_type = 'ai_insights_report')",
+            name='ck_credit_approval_fingerprint'),
+        db.Index('uq_credit_ledger_entry_id_user', 'id', 'user_id', unique=True),
         db.Index(
             'ix_credit_ledger_entry_user_created_id',
             'user_id',
@@ -445,6 +450,8 @@ class CreditLedgerEntry(db.Model):
     action_type      = db.Column(db.String(80), nullable=False)   # e.g. 'ai_insights_report'
     category         = db.Column(db.String(40), nullable=False)   # one of ALL_CATEGORIES
     description      = db.Column(db.String(255), nullable=True)
+    # Nullable historical rows are never backfilled with invented approvals.
+    approval_fingerprint = db.Column(db.String(64), nullable=True)
     actual_cost_eur  = db.Column(db.Float, nullable=False, default=0.0)
     actual_cost_eur_exact = db.Column(ExactAmount(), nullable=True)
     calculation_version = db.Column(db.String(32), nullable=False, default='legacy_whole_credit')
@@ -512,3 +519,24 @@ class CreditLedgerEntry(db.Model):
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'refunded_at': self.refunded_at.isoformat() if self.refunded_at else None,
         }
+
+
+APPROVAL_GUARD = """
+CREATE FUNCTION cp_credit_approval_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.approval_fingerprint IS DISTINCT FROM OLD.approval_fingerprint THEN
+    RAISE EXCEPTION 'Consumed approval identity is immutable' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END $$
+"""
+for statement in (APPROVAL_GUARD, 'CREATE TRIGGER credit_approval_immutable BEFORE UPDATE '
+        'ON credit_ledger_entry FOR EACH ROW EXECUTE FUNCTION cp_credit_approval_guard()'):
+    event.listen(CreditLedgerEntry.__table__, 'after_create', DDL(statement).execute_if(dialect='postgresql'))
+event.listen(CreditLedgerEntry.__table__, 'after_drop',
+    DDL('DROP FUNCTION cp_credit_approval_guard()').execute_if(dialect='postgresql'))
+event.listen(CreditLedgerEntry.__table__, 'after_create', DDL(
+    'CREATE TRIGGER credit_approval_immutable BEFORE UPDATE OF approval_fingerprint '
+    'ON credit_ledger_entry WHEN NEW.approval_fingerprint IS NOT OLD.approval_fingerprint '
+    "BEGIN SELECT RAISE(ABORT, 'Consumed approval identity is immutable'); END"
+).execute_if(dialect='sqlite'))

@@ -1,62 +1,15 @@
 /** Task-oriented navigation: four primary tasks and optional supporting tools. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { ArrowUpRight, Bell, Blocks, Brain, Building2, CheckSquare2, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Compass, ExternalLink, Files, Flag, FlaskConical, History, House, LayoutDashboard, Layers, Lightbulb, ListChecks, LogOut, Map, Menu, Network, Plug, Settings, Shield, Sparkles, Target, TrendingUp, Trophy, UserRound, Users, UsersRound, Wallet, X, Zap } from 'lucide-react'
+import { ArrowUpRight, Building2, CheckSquare2, ChevronDown, CircleHelp, ClipboardList, Compass, ExternalLink, Files, Flag, History, House, Layers, Lightbulb, LogOut, Menu, Network, Settings, Sparkles, Target, UserRound, UsersRound, Wallet, X } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useI18n } from '../../contexts/I18nContext.jsx'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint E5
 
-const NAV_GROUPS = [
-  {
-    labelKey: 'nav.group.journey',
-    items: [
-      { labelKey: 'nav.dashboard',          path: '/dashboard',        icon: LayoutDashboard },
-      { labelKey: 'nav.assessment',         path: '/assessment',       icon: ClipboardList   },
-      { labelKey: 'nav.ventureProfile',     path: '/venture-profile',  icon: Target          },
-      { labelKey: 'nav.financialRecords',   path: '/financial-records', icon: Wallet          },
-      { labelKey: 'nav.strategyEngine',     path: '/strategy-engine',      icon: Map             },
-      { labelKey: 'nav.ventureBuilder',     path: '/venture-builder',      icon: Blocks          },
-      { labelKey: 'nav.ventureEnvironment', path: '/venture-environment',  icon: Building2       }, // TASK-07
-      { labelKey: 'nav.postJourney',        path: '/post-journey',         icon: Trophy          },
-    ],
-  },
-  {
-    labelKey: 'nav.group.tools',
-    items: [
-      { labelKey: 'nav.actionCenter',      path: '/action-center',   icon: Zap             },
-      { labelKey: 'nav.evidenceLedger',    path: '/evidence-ledger', icon: FlaskConical    }, // Sprint E3
-      { labelKey: 'nav.assumptionTracker', path: '/assumptions',     icon: ListChecks      }, // TASK-03
-      { labelKey: 'nav.aiInsights',        path: '/ai-insights',     icon: Brain           },
-      { labelKey: 'nav.valueZone',         path: '/value-zone',      icon: Lightbulb       },
-      { labelKey: 'nav.mindMapping',       path: '/mind-mapping',    icon: Compass         },
-      { labelKey: 'nav.notifications',     path: '/notifications',   icon: Bell            },
-      { labelKey: 'nav.workspaceTeam',     path: '/workspaces',      icon: UsersRound      },
-    ],
-  },
-  {
-    labelKey: 'nav.group.account',
-    items: [
-      { labelKey: 'nav.settings',          path: '/account-settings',    icon: Settings },
-      { labelKey: 'nav.connectedAccounts', path: '/connected-accounts',  icon: Plug     },
-      { labelKey: 'nav.privacyConsent',    path: '/consent-settings',    icon: Shield   },
-      { labelKey: 'nav.helpCenter',        path: '/help',                icon: CircleHelp },
-    ],
-  },
-]
+import { accountNavigation, displayText, navigationIsActive, primaryNavigation, supportNavigation, toolNavigation } from '../../lib/experienceNavigation.js'
 
-const [journeyGroup, toolsGroup, accountGroup] = NAV_GROUPS
-const primaryNavigation = journeyGroup.items
-const toolNavigation = toolsGroup.items
-const supportNavigation = accountGroup.items
+const navigationIcons = { home: House, route: ClipboardList, layers: Layers, check: CheckSquare2, profile: Target, compass: Compass, building: Building2, sparkles: Sparkles, lightbulb: Lightbulb, network: Network, flag: Flag, help: CircleHelp, history: History, files: Files, external: ExternalLink, team: UsersRound, settings: Settings, wallet: Wallet }
 const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-
-function displayText(locale, nl, en) {
-  return locale === 'nl' ? nl : en
-}
-
-function navigationIsActive(item, pathname) {
-  return pathname === item.path || pathname.startsWith(`${item.path}/`)
-}
 
 export function ExperienceBrand({ compact = false }) {
   return <Link to="/dashboard" className="cp-experience-brand" aria-label="Changepreneurship">
@@ -65,13 +18,13 @@ export function ExperienceBrand({ compact = false }) {
   </Link>
 }
 
-function NavigationContents({ onNavigate, onLogout, user, locale, t, pathname, hasBlockers, moreOpen, setMoreOpen, mobile = false }) {
+function NavigationContents({ onNavigate, onLogout, user, locale, pathname, hasBlockers, moreOpen, setMoreOpen, mobile = false }) {
   const renderItem = (item) => {
-    const Icon = item.icon || UserRound
+    const Icon = navigationIcons[item.icon] || UserRound
     const active = navigationIsActive(item, pathname)
     return <Link key={item.path} to={item.path} className="cp-nav-item" aria-current={active ? 'page' : undefined} onClick={onNavigate}>
       <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
-      <span>{t(item.labelKey)}</span>
+      <span>{displayText(locale, item.nl, item.en)}</span>
       {hasBlockers && ['/assessment', '/action-center'].includes(item.path) && <span className="cp-nav-attention" aria-label={displayText(locale, 'Aandacht nodig', 'Needs attention')} />}
     </Link>
   }
@@ -92,15 +45,15 @@ function NavigationContents({ onNavigate, onLogout, user, locale, t, pathname, h
       {supportNavigation.map(renderItem)}
       <details className="cp-account-menu">
         <summary><span className="cp-avatar" aria-hidden="true">{(user?.username || user?.email || 'U').slice(0, 2).toUpperCase()}</span><span>{user?.username || displayText(locale, 'Mijn account', 'My account')}</span><ChevronDown size={16} aria-hidden="true" /></summary>
-        <div><Link to="/account-settings" onClick={onNavigate}>{displayText(locale, 'Mijn account', 'My account')}</Link><button type="button" onClick={onLogout}><LogOut size={16} aria-hidden="true" />{displayText(locale, 'Uitloggen', 'Sign out')}</button></div>
+        <div>{accountNavigation.map(item => <Link key={item.path} to={item.path} onClick={onNavigate}>{displayText(locale, item.nl, item.en)}</Link>)}<button type="button" onClick={onLogout}><LogOut size={16} aria-hidden="true" />{displayText(locale, 'Uitloggen', 'Sign out')}</button></div>
       </details>
     </div>
   </nav>
 }
 
 export default function SideNav() {
-  const { user, logout } = useAuth()
-  const { locale, t } = useI18n()
+  const { user, logout, apiService } = useAuth()
+  const { locale } = useI18n()
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { blockers } = useVentureState()
@@ -155,13 +108,20 @@ export default function SideNav() {
   }
   const handleLogout = async () => {
     closeMobile()
-    const proceed = async () => { await logout(); navigate('/login') }
+    const logoutSession = apiService.captureSession()
+    const proceed = async () => {
+      // Draft confirmation may outlive its initiating session.
+      if (!apiService.isSessionCurrent(logoutSession)) return
+      const result = await logout()
+      if (result?.stale) return
+      navigate('/login')
+    }
     // Draft-owning pages may defer this explicit sign-out until the founder
     // chooses to discard. Session expiry itself is never blocked.
     const request = new CustomEvent('cp:request-sign-out', { cancelable: true, detail: { proceed } })
     if (window.dispatchEvent(request)) await proceed()
   }
-  const navProps = { onNavigate: closeMobile, onLogout: handleLogout, user, locale, t, pathname, hasBlockers: blockers.length > 0, moreOpen, setMoreOpen: toggleMore }
+  const navProps = { onNavigate: closeMobile, onLogout: handleLogout, user, locale, pathname, hasBlockers: blockers.length > 0, moreOpen, setMoreOpen: toggleMore }
 
   return <>
     <aside className="cp-desktop-navigation"><NavigationContents {...navProps} /></aside>

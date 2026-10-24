@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { secureUuid } from '../../lib/secureUuid.js'
 import { ALTERNATIVE_KINDS, COMPARISON_FIELDS, COMPARISON_RESULTS, comparisonView, isComparisonReview, removeComparison, updateComparison, validComparisonDate } from '../../lib/alternativeComparisons'
 
 import { COMPARISON_ISSUES } from '../../lib/alternativeComparisonCopy'
@@ -23,7 +24,7 @@ export default function AlternativeComparisonsEditor({ value, onChange, locale, 
   const locked = disabled || needsRepair
   const add = () => {
     if (locked || items.length >= 50) return
-    const id = crypto.randomUUID()
+    const id = secureUuid()
     onChange([...(value ?? []), { id, kind: 'unknown', comparison: 'unknown' }]); setSelectedId(id)
   }
   const update = (field, answer) => onChange(updateComparison(value, selected.id, field, answer))

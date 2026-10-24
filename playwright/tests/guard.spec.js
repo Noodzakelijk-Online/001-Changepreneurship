@@ -21,6 +21,7 @@
 import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const WORKSPACE_ROOT = process.env.CHANGEPRENEURSHIP_WORKSPACE_ROOT || '/workspace'
 const FE_ROOT = path.join(WORKSPACE_ROOT, 'changepreneurship-enhanced')
@@ -49,6 +50,15 @@ function collectFiles(dir, exts = null) {
 function readFile(p) {
   try { return fs.readFileSync(p, 'utf8') } catch { return '' }
 }
+
+test('@guard scans actual frontend and backend sources, never an absent workspace', () => {
+  expect(fs.existsSync(path.join(FE_SRC, 'App.jsx'))).toBe(true)
+  expect(fs.existsSync(path.join(BE_SRC, 'main.py'))).toBe(true)
+  expect(collectFiles(FE_SRC, ['.jsx']).length).toBeGreaterThan(0)
+  expect(collectFiles(BE_SRC, ['.py']).length).toBeGreaterThan(0)
+})
+
+const journeyPresentation = () => import(pathToFileURL(path.join(FE_SRC, 'lib/journeyPresentation.js')).href)
 
 // ── 1. No usePhaseGates import ────────────────────────────────────────────────
 test('@guard no usePhaseGates import in frontend src', () => {
@@ -590,7 +600,7 @@ test('@guard venture_state route must expose /venture/state/actions endpoint', (
 })
 
 // ── 31. T4: App.jsx calculateProgress must NOT use DRAFT_COMPLETE as done ────
-test('@guard App.jsx calculateProgress must NOT count DRAFT_COMPLETE as completed', () => {
+test('@guard journey progress counts only VALIDATED_COMPLETE, never drafts or legacy completion', async () => {
   const f = path.join(FE_SRC, 'App.jsx')
   if (!fs.existsSync(f)) return
   const content = readFile(f)
@@ -599,16 +609,16 @@ test('@guard App.jsx calculateProgress must NOT count DRAFT_COMPLETE as complete
   expect(content, 'App.jsx calculateProgress must use validated_complete_count not DRAFT_COMPLETE mix').not.toMatch(
     /DONE_STATUSES.*DRAFT_COMPLETE[\s\S]{0,300}calculateProgress|calculateProgress[\s\S]{0,300}DONE_STATUSES.*DRAFT_COMPLETE/
   )
-  // Must use validated count from canonical source
-  expect(content, 'App.jsx must use phaseSummary or VALIDATED_COMPLETE in calculateProgress').toMatch(
-    /VALIDATED_COMPLETE|validated_complete_count/
-  )
+  expect(content).toContain('JourneyOverview')
+  const { validatedJourneyCount } = await journeyPresentation()
+  expect(validatedJourneyCount({ self_discovery: { status: 'VALIDATED_COMPLETE' }, idea_discovery: { status: 'DRAFT_COMPLETE' }, market_research: { status: 'COMPLETED' } })).toBe(1)
+  expect(validatedJourneyCount({})).toBe(0)
 })
 
 // ─── T11: Deep source-of-truth guards — these FAIL before the fixes, PASS after ──
 
 // ── 32. App.jsx must NOT use array-includes pattern mixing COMPLETED+DRAFT_COMPLETE ─
-test('@guard App.jsx must NOT use COMPLETED/DRAFT_COMPLETE array-includes for phase segment isDone', () => {
+test('@guard journey segments distinguish validated, draft, stale and locked phases', async () => {
   const f = path.join(FE_SRC, 'App.jsx')
   if (!fs.existsSync(f)) return
   const content = readFile(f)
@@ -617,14 +627,17 @@ test('@guard App.jsx must NOT use COMPLETED/DRAFT_COMPLETE array-includes for ph
   expect(content, "App.jsx must NOT use ['COMPLETED', 'DRAFT_COMPLETE'].includes for phase done status").not.toMatch(
     /\[['"]COMPLETED['"],\s*['"]DRAFT_COMPLETE['"]\]\.includes/
   )
-  // Must use canonical split: isValidated + isDraft
-  expect(content, 'App.jsx phase segments must use VALIDATED_COMPLETE for isValidated').toMatch(
-    /isValidated.*VALIDATED_COMPLETE|VALIDATED_COMPLETE.*isValidated/
-  )
+  expect(content).toContain('JourneyStageStrip')
+  const { journeyStages, presentJourneyStage } = await journeyPresentation()
+  const phase = journeyStages.find(stage => stage.id === 'idea_discovery')
+  for (const [status, state] of [['VALIDATED_COMPLETE', 'validated'], ['DRAFT_COMPLETE', 'draft'], ['STALE', 'stale']]) {
+    expect(presentJourneyStage(phase, { [phase.id]: { status, locked: false } }).state).toBe(state)
+  }
+  expect(presentJourneyStage(phase, { [phase.id]: { status: 'VALIDATED_COMPLETE', locked: true } }).state).toBe('locked')
 })
 
 // ── 33. App.jsx phase cards must NOT alias isCompleted to include DRAFT_COMPLETE ─
-test('@guard App.jsx phase cards must NOT alias DRAFT_COMPLETE into isCompleted', () => {
+test('@guard journey cards render draft labels without a validated checkmark', async () => {
   const f = path.join(FE_SRC, 'App.jsx')
   if (!fs.existsSync(f)) return
   const content = readFile(f)
@@ -633,10 +646,13 @@ test('@guard App.jsx phase cards must NOT alias DRAFT_COMPLETE into isCompleted'
   expect(content, "App.jsx must NOT assign isDraftComplete to isCompleted").not.toMatch(
     /isCompleted\s*=\s*.*\|\|\s*isDraftComplete|isCompleted\s*=.*COMPLETED.*\|\|.*DRAFT/
   )
-  // Must use isValidatedComplete
-  expect(content, 'App.jsx phase cards must define isValidatedComplete').toMatch(
-    /isValidatedComplete/
-  )
+  const roadmap = readFile(path.join(FE_SRC, 'components/assessment/JourneyRoadmap.jsx'))
+  expect(roadmap).toContain("item.state === 'validated' ? <Check")
+  expect(roadmap).toContain('{item.statusLabel}')
+  const { journeyStages, presentJourneyStage } = await journeyPresentation()
+  const draft = presentJourneyStage(journeyStages[0], { self_discovery: { status: 'DRAFT_COMPLETE' } })
+  expect(draft.state).toBe('draft')
+  expect(draft.statusLabel).toContain('evidence needed')
 })
 
 // ── 34. VentureProfilePage must NOT use is_completed or progress_percentage as validated ─
@@ -771,10 +787,11 @@ test('@guard UnifiedDashboard must NOT use responses.by_phase heuristic for phas
   expect(content, 'UnifiedDashboard must NOT have isPhaseCompleted using responses heuristic').not.toMatch(
     /isPhaseCompleted.*responses.*by_phase/
   )
-  // getNextSteps must use phaseGates exclusively
-  expect(content, 'UnifiedDashboard getNextSteps must use phaseGates').toMatch(
-    /getNextSteps[\s\S]{0,500}phaseGates/
-  )
+  // The server's next action is authoritative; local questionnaire length is not.
+  expect(content).toMatch(/nextAction[\s\S]{0,300}useVentureState\(\)/)
+  expect(content).toContain('resolveActionPath(nextAction, null)')
+  expect(content).toContain('getDashboardProgressSummary(phaseSummary, gatesLoaded)')
+  expect(content).not.toMatch(/metrics\?\.completed_phases|metrics\?\.overall_progress/)
 })
 
 // ── 41. progress_dashboard_service must NOT use Assessment.is_completed for status ─
@@ -827,10 +844,18 @@ test('@guard VentureStateService must NOT use DRAFT_COMPLETE for SCALE or all-co
   expect(content, "_determine_venture_mode must NOT include DRAFT_COMPLETE in SCALE trigger").not.toMatch(
     /status.*in\s*\(.*VALIDATED_COMPLETE.*DRAFT_COMPLETE.*\)[\s\S]{0,50}return\s+['"]SCALE['"]/
   )
-  // SCALE must only follow VALIDATED_COMPLETE check
-  expect(content, "_determine_venture_mode must gate SCALE on VALIDATED_COMPLETE only").toMatch(
-    /status.*==.*['"]VALIDATED_COMPLETE['"][\s\S]{0,100}return\s+['"]SCALE['"]/
-  )
+  // Validation alone must not authorize scale: require the current reviewed,
+  // non-invalidated report's explicit decision. Behavior is tested in pytest.
+  const mode = content.slice(content.indexOf('def _determine_venture_mode('), content.indexOf('def _compute_founder_matrix('))
+  expect(mode).toContain("phase7.get('status') == 'VALIDATED_COMPLETE'")
+  expect(mode).toContain("'SCALE_CAREFULLY': 'SCALE'")
+  expect(mode).toContain('result.invalidated_at is None')
+  expect(mode).toContain("result.deliverable_status == 'APPROVED'")
+  expect(mode).toContain("return decision_modes.get(result.decision, 'CONTINUE')")
+  expect(mode).not.toMatch(/return\s+['"]SCALE['"]|DRAFT_COMPLETE/)
+  const regressions = readFile(path.join(BE_ROOT, 'tests/test_phase_gate_exit_artifacts.py'))
+  expect(regressions).toContain('def test_completed_phase7_uses_its_decision_instead_of_assuming_scale')
+  expect(regressions).toContain('def test_phase7_mode_does_not_use_invalidated_or_other_venture_report')
   // Old bad pattern in _compute_next_action: g['status'] in ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE')
   expect(content, "_compute_next_action all-complete check must NOT count DRAFT_COMPLETE").not.toMatch(
     /g\[.status.\]\s+in\s+\(.*VALIDATED_COMPLETE.*DRAFT_COMPLETE.*\)[\s\S]{0,100}REVIEW_INSIGHTS/
@@ -2656,7 +2681,7 @@ test('@guard Guard-Q: App.jsx must import isPhaseAccessible from phaseAccess.js 
 })
 
 // ── 130. Guard-R: handlePhaseSelect must call isPhaseAccessible before setSelectedPhase ──
-test('@guard Guard-R: handlePhaseSelect must call isPhaseAccessible before openPhase/setSelectedPhase (lock.md P0)', () => {
+test('@guard Guard-R: URL selection is access-checked before mounting, including live revocation (lock.md P0)', () => {
   const fe = path.join(FE_SRC, 'App.jsx')
   const content = readFile(fe)
 
@@ -2668,16 +2693,11 @@ test('@guard Guard-R: handlePhaseSelect must call isPhaseAccessible before openP
   ).toBeTruthy()
 
   const body = match ? match[1] : ''
-  expect(
-    body,
-    'Guard-R: handlePhaseSelect must call isPhaseAccessible(...) before navigation'
-  ).toMatch(/isPhaseAccessible\s*\(/)
-
-  // Must set blockedPhaseId (or equivalent) when not accessible
-  expect(
-    body,
-    'Guard-R: handlePhaseSelect must call setBlockedPhaseId when phase is locked'
-  ).toMatch(/setBlockedPhaseId\s*\(/)
+  expect(body).toContain('navigate(path)')
+  expect(body).not.toMatch(/openPhase|setSelectedPhase/)
+  expect(content).toMatch(/if \(!gatesLoaded\) return;[\s\S]{0,150}if \(isPhaseAccessible\(phaseGates, pendingRequestedPhaseId, gatesLoaded\)\) \{\s*openPhase\(pendingRequestedPhaseId\);\s*\} else \{\s*setBlockedPhaseId\(pendingRequestedPhaseId\)/)
+  expect(content).toMatch(/const liveRevokedPhaseId = selectedPhase\s*&& !isPhaseAccessible\(phaseGates, selectedPhase, gatesLoaded\)/)
+  expect(content).toContain('const activeBlockedPhaseId = blockedPhaseId || liveRevokedPhaseId')
 })
 
 // ── 131. Guard-S: URL slug init must use pendingRequestedPhaseId, not direct setSelectedPhase ──
@@ -3124,11 +3144,15 @@ test('@guard Guard-AK: venture_cockpit_service.py must exist and return all P3-1
   expect(content, 'must return do_not_do_warnings').toMatch(/do_not_do_warnings/)
   expect(content, 'must return stale_deliverables').toMatch(/stale_deliverables/)
 
-  // Route must exist
+  // The duplicate public cockpit route was retired. Keep its canonical state
+  // and guidance replacements; the internal service still informs review.
   const routeF = path.join(BE_SRC, 'routes/venture_cockpit.py')
   expect(fs.existsSync(routeF), 'routes/venture_cockpit.py must exist').toBeTruthy()
   const routeContent = readFile(routeF)
-  expect(routeContent, 'cockpit route must have GET /venture/cockpit').toMatch(/venture\/cockpit/)
+  expect(routeContent).not.toMatch(/\.route\(['"]\/venture\/cockpit['"]/)
+  expect(routeContent).toContain("'/venture/guidance'")
+  expect(readFile(path.join(BE_SRC, 'routes/venture_state.py'))).toContain("'/venture/state'")
+  expect(readFile(path.join(BE_ROOT, 'tests/test_api_retention_manifest.py'))).toContain('def test_unused_cockpit_and_duplicate_founder_routes_are_retired')
 })
 
 // ── 150. Guard-AL: venture_changes.py must exist with all P3-2 required fields (P3-2) ──
@@ -3449,15 +3473,15 @@ test('@guard Guard-AY: P6-1 — PHASE_GATE_MATRIX.md must exist in repo root (P6
     expect(src).toContain("'total_count': None")
   })
 
-  test('Guard-BL (176): /venture/founder-matrix endpoint returns VentureState founder_matrix', async () => {
+  test('Guard-BL (176): canonical VentureState owns founder_matrix; duplicate endpoint stays retired', async () => {
     const src = await fs.promises.readFile(
       path.join(BE_ROOT, 'src/routes/venture_cockpit.py'), 'utf8')
-    const routeMatch = src.match(/def get_founder_matrix\(\):([\s\S]*?)except Exception:/)
-    expect(routeMatch, 'get_founder_matrix route must exist').toBeTruthy()
-    const routeBody = routeMatch?.[1] || ''
-    expect(routeBody).toContain('VentureStateService')
-    expect(routeBody).toContain("state.get('founder_matrix')")
-    expect(routeBody).not.toContain('FounderOperatingMatrixService().compute')
+    expect(src).not.toMatch(/\.route\(['"]\/venture\/founder-matrix['"]/)
+    const state = readFile(path.join(BE_SRC, 'services/venture_state_service.py'))
+    expect(state).toContain("'founder_matrix': founder_matrix")
+    expect(state).toContain("'founder_matrix_source': 'venture_state'")
+    const context = readFile(path.join(FE_SRC, 'contexts/VentureStateContext.jsx'))
+    expect(context).toMatch(/founderMatrix\s*= ventureState\?\.founder_matrix/)
   })
 
   test('Guard-BM (177): Venture State owns not_ready_for warnings and founder modifiers', async () => {
@@ -3762,14 +3786,20 @@ test('@guard Guard-CU (211): LandingPage.jsx contains honest feedback statement 
   const f = path.join(FE_SRC, 'components/LandingPage.jsx')
   expect(fs.existsSync(f), 'LandingPage.jsx must exist').toBeTruthy()
   const content = fs.readFileSync(f, 'utf8')
-  expect(content, 'must contain honest feedback statement').toContain('tell you to pause')
+  expect(content).toContain('Revising, researching further or pausing')
+  expect(content).toContain('Bijstellen, extra onderzoek doen of pauzeren')
+  expect(content).toContain('copy.questions.map(')
 })
 
-test('@guard Guard-CV (212): LandingPage.jsx CTA contains "readiness" text (TASK-24)', () => {
+test('@guard Guard-CV (212): landing CTA enters the actual guided start in both languages (TASK-24)', () => {
   const f = path.join(FE_SRC, 'components/LandingPage.jsx')
   expect(fs.existsSync(f), 'LandingPage.jsx must exist').toBeTruthy()
   const content = fs.readFileSync(f, 'utf8')
-  expect(content, 'must contain readiness CTA text').toContain('readiness check')
+  const copy = readFile(path.join(FE_SRC, 'components/landingCopy.js'))
+  expect(copy).toContain('Start your readiness check')
+  expect(content).toContain("openAuth('register')")
+  expect(content).toContain('copy.startFree')
+  expect(copy).toContain('Begin met jouw idee')
 })
 
 // ── TASK-17: Subscription + pricing tier model ────────────────────────────────

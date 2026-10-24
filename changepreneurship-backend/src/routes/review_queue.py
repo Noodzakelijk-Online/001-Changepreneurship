@@ -9,6 +9,7 @@ from src.services.user_action_service import (
     ActionPayloadAcknowledgementError,
     UserActionService,
 )
+from src.services.action_venture_binding import ActionVentureBindingError
 from src.utils.auth import verify_session_token
 from src.utils.limiter import authenticated_user_or_ip, limiter
 
@@ -260,6 +261,12 @@ def decide_review_action(workspace_id, action_id):
             actor=actor,
             acknowledged_content_hash=data.get("acknowledged_content_hash"),
         )
+    except ActionVentureBindingError:
+        db.session.rollback()
+        return jsonify({
+            'error': 'The venture linked to this action needs review before approval.',
+            'error_code': 'ACTION_VENTURE_BINDING_INVALID',
+        }), 409
     except ActionPayloadAcknowledgementError:
         return jsonify({
             "error": (

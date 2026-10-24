@@ -27,7 +27,7 @@ from src.models.vos_records import AssumptionRecord
 from src.services.assessment_to_mvp_adapter import AssessmentToMVPAdapter
 from src.services.mentor_source_router import MentorSourceRouter
 from src.services.mvp_policies import EvidencePolicy, FounderTypeClassifier
-from src.services.user_action_service import UserActionService
+from src.services.user_action_service import OPEN_RETRY_ACTION_STATUSES, UserActionService
 
 
 PARTY_EXPLANATION = (
@@ -133,11 +133,14 @@ class MVPJourneyOrchestrator:
         )
 
     def _get_or_create_current_action(self, *, user_id: int, venture_id: int, decision, existing_action: Optional[UserAction]) -> UserAction:
-        reusable_statuses = {"PROPOSED", "APPROVED"}
         if (
             existing_action
             and existing_action.action_type == decision.next_action_type
-            and existing_action.approval_status in reusable_statuses
+            and existing_action.approval_status in OPEN_RETRY_ACTION_STATUSES
+            and (
+                existing_action.workspace_id is not None
+                or existing_action.approval_status not in {'PROPOSED', 'REVIEWED'}
+            )
         ):
             return existing_action
         action_data = {

@@ -154,6 +154,7 @@ def submit_phase2():
         is_blocked = bool(result.idea_block_level and result.idea_block_level >= 3)
         create_phase_action(
             user_id=user.id, phase_num=2,
+            extra_data={'venture_id': venture.id} if venture else {},
             is_blocked=is_blocked,
             score=result.clarity_score,
             db=db,

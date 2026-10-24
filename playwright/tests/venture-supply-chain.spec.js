@@ -52,7 +52,7 @@ for (const width of [390, 1440]) test(`supply-chain partner draft saves, reloads
     const field=allFields.find(item=>item.key===key)
     if(field.kind==='select')await control.selectOption(value);else await control.fill(value)
   }
-  const scoped=panel.getByTestId('supply-chain-contract-sources')
+  const scoped=panel.getByTestId('supply_chain-contract-sources')
   if(await scoped.getAttribute('open')===null)await scoped.locator(':scope > summary').click()
   await reveal(scoped)
   await scoped.getByRole('button',{name:'Load source records'}).click()

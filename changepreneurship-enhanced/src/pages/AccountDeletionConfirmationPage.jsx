@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { useAuth } from '../contexts/AuthContext.jsx'
+import { useI18n } from '../contexts/I18nContext.jsx'
 import { useNavigation } from '../contexts/NavigationContext.jsx'
 import {
   ACCOUNT_DELETION_RECEIPT_TTL_MS,
@@ -17,6 +18,7 @@ import {
 } from '../lib/accountDeletionState.js'
 import { useRetryCooldown } from '../hooks/useRetryCooldown.js'
 import apiService from '../services/api.js'
+import { deletionRecoveryCopy } from './privacyCopy.js'
 import {
   createRetryDeadline,
   secondsUntilRetry,
@@ -26,13 +28,11 @@ import {
   requestDeletionReceiptRecovery,
 } from './privacyDeletionRecovery.js'
 
-const RETAINED_RECEIPT_NOTE =
-  'A minimal pseudonymized deletion receipt remains as erasure proof and, when relevant, detached Stripe lifecycle rows remain for financial reconciliation. The service can link these retained rows, so they are not anonymous. This page stores only the browser copy shown above.'
-
 export default function AccountDeletionConfirmationPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const { isLoading, user } = useAuth()
+  const { t, formatDate } = useI18n()
   const { clearOwnerState } = useNavigation()
   const initialReceipt = useMemo(() => {
     const currentTime = Date.now()
@@ -153,6 +153,7 @@ export default function AccountDeletionConfirmationPage() {
     navigate('/', { replace: true })
   }
 
+  const recoveryCopy = deletionRecoveryCopy(recovery, t)
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground">
       <section
@@ -164,63 +165,65 @@ export default function AccountDeletionConfirmationPage() {
           <>
             <CheckCircle2 aria-hidden="true" className="h-9 w-9 text-emerald-700" />
             <h1 id="account-deletion-result-title" className="mt-5 text-2xl font-bold">
-              Account deleted
+              {t('privacy.receipt.title')}
             </h1>
             <p className="mt-3 text-sm leading-6 text-foreground">
-              Your session has ended. Direct identifying founder data was removed or anonymized.
+              {t('privacy.receipt.description')}
+            </p>
+            <p className="mt-3 text-sm leading-6 text-foreground">
+              {t('privacy.receipt.erasureScope')}
             </p>
             <dl
               className="mt-6 space-y-4 rounded-xl border border-border bg-background p-4 text-sm"
               data-testid="deletion-receipt"
             >
               <div>
-                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Receipt ID</dt>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('privacy.receipt.id')}</dt>
                 <dd className="mt-1 break-all font-mono text-xs text-foreground sm:text-sm">{receipt.receipt_id}</dd>
               </div>
               <div>
-                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Deleted at</dt>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('privacy.receipt.date')}</dt>
                 <dd className="mt-1 text-foreground">
-                  <time dateTime={receipt.deleted_at}>{new Date(receipt.deleted_at).toLocaleString()}</time>
+                  <time dateTime={receipt.deleted_at}>{formatDate(receipt.deleted_at, { dateStyle: 'medium', timeStyle: 'short' })}</time>
                 </dd>
               </div>
             </dl>
-            <p className="mt-4 text-xs leading-5 text-muted-foreground">{RETAINED_RECEIPT_NOTE}</p>
+            <p className="mt-4 text-xs leading-5 text-muted-foreground">{t('privacy.receipt.retained')}</p>
             <button
               type="button"
               onClick={finish}
               className="mt-7 min-h-11 w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-foreground transition hover:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              Clear browser copy
+              {t('privacy.receipt.clear')}
             </button>
           </>
         ) : checking ? (
           <>
             <Loader2 aria-hidden="true" className="h-9 w-9 animate-spin text-primary" />
             <h1 id="account-deletion-result-title" className="mt-5 text-2xl font-bold">
-              Checking account deletion
+              {t('privacy.receipt.checkingTitle')}
             </h1>
             <p className="mt-3 text-sm leading-6 text-foreground" role="status" aria-live="polite">
-              Verifying the saved deletion receipt for this browser tab…
+              {t('privacy.receipt.checking')}
             </p>
             <button
               type="button"
               onClick={finish}
               className="mt-7 min-h-11 w-full rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              Return home
+              {t('privacy.receipt.home')}
             </button>
           </>
         ) : (
           <>
             <h1 id="account-deletion-result-title" className="text-2xl font-bold">
-              {recovery?.title || 'Deletion confirmation unavailable'}
+              {recoveryCopy.title}
             </h1>
             <div role="alert" className="mt-3 space-y-2 text-sm leading-6 text-foreground">
               <p>
-                {recovery?.message
-                  || 'This page does not contain a valid deletion receipt. Contact support if you need confirmation.'}
+                {recoveryCopy.message}
               </p>
-              {recovery?.nextAction && <p>{recovery.nextAction}</p>}
+              <p>{recoveryCopy.nextAction}</p>
             </div>
             <div className="mt-7 flex flex-col gap-3 sm:flex-row">
               {recovery?.canCheckStatus && (
@@ -232,8 +235,8 @@ export default function AccountDeletionConfirmationPage() {
                 >
                   <RefreshCw aria-hidden="true" className="h-4 w-4" />
                   {recoveryRetryCooldownSeconds > 0
-                    ? `Check again in ${recoveryRetryCooldownSeconds}s`
-                    : 'Check deletion status again'}
+                    ? t('privacy.recovery.checkIn', { seconds: recoveryRetryCooldownSeconds })
+                    : t('privacy.recovery.check')}
                 </button>
               )}
               <button
@@ -241,7 +244,7 @@ export default function AccountDeletionConfirmationPage() {
                 onClick={finish}
                 className="min-h-11 flex-1 rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
-                Return home
+                {t('privacy.receipt.home')}
               </button>
             </div>
           </>

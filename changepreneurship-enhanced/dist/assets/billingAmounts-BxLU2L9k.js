@@ -1,0 +1,1 @@
+function e(e){let t=e.actual_cost_eur_exact;if(t!=null){if(typeof t!=`string`||t.length>12e3||!/^\d+(?:\.\d+)?$/.test(t))return`Cost unavailable`;let[e,n=``]=t.split(`.`);return`€${e}.${n.padEnd(2,`0`)}`}let n=e.actual_cost_eur;return typeof n!=`number`||!Number.isFinite(n)||n<0?`Cost unavailable`:`Approx. €${Number.isInteger(n)?n.toFixed(2):String(n)}`}export{e as t};

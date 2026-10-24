@@ -126,3 +126,23 @@ mandatory. Mock completion remains unavailable in production.
   The local code now satisfies issue #71's decision/cutover criteria; do not
   claim historical data migration or production acceptance until the remaining
   gates are completed.
+
+## State-sync continuity follow-up (2026-10-23)
+
+State synchronization must not manufacture a replacement while matching work
+in the same owner/venture/phase/type slot is EXECUTING, MANUAL_SEND_REQUIRED,
+legacy QUEUED, or APPROVED with an execution request (`queued_at`). These are
+read-only resolution holds, not new lifecycle states or proof of provider
+acceptance. Explicit completion/resolution or allowed owner cancellation
+remains separate. An unrequested APPROVED action retains the existing
+stale-and-replace path when source inputs change.
+
+Unresolved ambiguous FAILED delivery retains its existing exact owner/type/
+content-hash retry domain; sharing a phase/type alone does not establish that
+different content is a duplicate. A broader ambiguity policy is not adopted.
+Approval-time venture evidence, when present, must agree with the action read
+for a hold. Missing legacy evidence can preserve a read-only hold, but must not
+manufacture the evidence required for a fresh dispatch. See the
+[execution-hold checkpoint](../verification/2026-10-23-sync-execution-holds.md).
+Historical reconciliation, PostgreSQL races, rendered hold/refresh UX and all
+full release gates remain separate acceptance obligations.

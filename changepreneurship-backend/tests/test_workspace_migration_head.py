@@ -8,7 +8,11 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from flask import Flask
 
-from migrate_upgrade import get_head_revision
+from migrate_upgrade import (
+    MINIMUM_SUPPORTED_UPGRADE_REVISION,
+    _script_directory,
+    get_head_revision,
+)
 
 
 MIGRATIONS = (
@@ -42,6 +46,11 @@ MIGRATIONS = (
     "20261018_02_optional_insolvency_followup.py",
     "20261018_03_idea_record_history.py",
     "20261018_04_automation_job_records.py",
+    "20260905_01_exact_usage_amounts.py",
+    "20260905_02_exact_credit_reversals.py",
+    "20260906_01_component_identity.py",
+    "20261020_01_readiness_snapshot_provenance.py",
+    "20261020_02_automation_job_update_sequence.py",
 )
 
 
@@ -51,6 +60,23 @@ def _load_migration(filename):
     migration = module_from_spec(spec)
     spec.loader.exec_module(migration)
     return migration
+
+
+def test_reviewed_workspace_upgrade_chain_covers_the_current_alembic_head():
+    reviewed = [_load_migration(filename) for filename in MIGRATIONS]
+    assert reviewed[0].revision == MINIMUM_SUPPORTED_UPGRADE_REVISION
+    actual_chain = list(reversed(list(_script_directory().iterate_revisions(
+        get_head_revision(), reviewed[0].down_revision,
+    ))))
+    # The explicit upgrade/downgrade fixture must execute every revision, not
+    # merely assert that Alembic can discover a newer head elsewhere.
+    assert tuple(Path(revision.path).name for revision in actual_chain) == MIGRATIONS
+    assert tuple(revision.revision for revision in actual_chain) == tuple(
+        migration.revision for migration in reviewed
+    )
+    for previous, current in zip(reviewed, reviewed[1:]):
+        assert current.down_revision == previous.revision
+    assert reviewed[-1].revision == 'automation_job_update_sequence'
 
 
 def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
@@ -93,7 +119,9 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
         metadata,
         sa.Column("id", sa.Integer, primary_key=True),
         sa.Column("user_id", sa.Integer, nullable=False),
+        sa.Column("balance", sa.Integer, nullable=False),
         sa.Column("monthly_cap", sa.Integer),
+        sa.Column("monthly_spend", sa.Integer, nullable=False),
     )
     sa.Table(
         "assessment",
@@ -173,9 +201,40 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
         metadata,
         sa.Column("id", sa.Integer, primary_key=True),
     )
+    sa.Table(
+        "venture_component_record",
+        metadata,
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("user_id", sa.Integer, nullable=False),
+        sa.Column("venture_id", sa.Integer),
+        sa.Column("component_id", sa.String(80), nullable=False),
+    )
+    sa.Table(
+        "mvp_founder_readiness_profile",
+        metadata,
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("created_at", sa.DateTime),
+        sa.Column("updated_at", sa.DateTime),
+    )
 
     with engine.begin() as connection:
         metadata.create_all(connection)
+        # Exact-amount migrations deliberately require an offline SQLite
+        # connection. Verify its default state; never toggle their guard.
+        assert connection.exec_driver_sql('PRAGMA foreign_keys').scalar_one() == 0
+        connection.exec_driver_sql('INSERT INTO user (id) VALUES (1)')
+        connection.exec_driver_sql(
+            'INSERT INTO credit_account (id, user_id, balance, monthly_cap, monthly_spend) '
+            'VALUES (1, 1, 149, 500, 7)'
+        )
+        connection.exec_driver_sql(
+            'INSERT INTO credit_ledger_entry (id, user_id, billed_credits, balance_after) '
+            'VALUES (1, 1, -1, 149)'
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO mvp_founder_readiness_profile (id, created_at, updated_at) "
+            "VALUES (1, '2026-10-01 00:00:00', '2026-10-02 00:00:00')"
+        )
         operations = Operations(MigrationContext.configure(connection))
         migrations = []
         for filename in MIGRATIONS:
@@ -185,7 +244,24 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
             migrations.append(migration)
 
         inspector = sa.inspect(connection)
-        assert get_head_revision() == "readiness_snapshot_provenance"
+        assert migrations[-1].revision == get_head_revision() == "automation_job_update_sequence"
+        assert connection.exec_driver_sql('PRAGMA foreign_key_check').all() == []
+        assert connection.exec_driver_sql(
+            'SELECT balance, monthly_cap, monthly_spend FROM credit_account WHERE id=1'
+        ).one() == ('149', '500', '7')
+        assert connection.exec_driver_sql(
+            'SELECT billed_credits, balance_after, actual_cost_eur_exact, calculation_version, '
+            'reversed_credits, reversal_calculation_version FROM credit_ledger_entry WHERE id=1'
+        ).one() == ('-1', '149', None, 'legacy_whole_credit', '0', 'legacy_whole_credit')
+        assert {'uq_component_default_scope', 'uq_component_venture_scope'}.issubset(
+            index['name'] for index in inspector.get_indexes('venture_component_record')
+        )
+        assert {
+            'source_assessment_fingerprint', 'observed_assessment_fingerprint', 'owner_modified_at',
+        }.issubset(column['name'] for column in inspector.get_columns('mvp_founder_readiness_profile'))
+        assert connection.exec_driver_sql(
+            'SELECT owner_modified_at FROM mvp_founder_readiness_profile WHERE id=1'
+        ).scalar_one() == '2026-10-02 00:00:00'
         assert "workspace_id" in {
             column["name"] for column in inspector.get_columns("user_action")
         }
@@ -436,6 +512,25 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
         for migration in reversed(migrations):
             migration.downgrade()
         inspector = sa.inspect(connection)
+        assert connection.exec_driver_sql('PRAGMA foreign_key_check').all() == []
+        assert connection.exec_driver_sql(
+            'SELECT balance, monthly_cap, monthly_spend FROM credit_account WHERE id=1'
+        ).one() == (149, 500, 7)
+        assert connection.exec_driver_sql(
+            'SELECT billed_credits, balance_after FROM credit_ledger_entry WHERE id=1'
+        ).one() == (-1, 149)
+        assert all(isinstance(column['type'], sa.Integer) for column in inspector.get_columns(
+            'credit_account'
+        ) if column['name'] in {'balance', 'monthly_cap', 'monthly_spend'})
+        assert {
+            'actual_cost_eur_exact', 'calculation_version', 'reversal_calculation_version',
+        }.isdisjoint(column['name'] for column in inspector.get_columns('credit_ledger_entry'))
+        assert {'uq_component_default_scope', 'uq_component_venture_scope'}.isdisjoint(
+            index['name'] for index in inspector.get_indexes('venture_component_record')
+        )
+        assert {
+            'source_assessment_fingerprint', 'observed_assessment_fingerprint', 'owner_modified_at',
+        }.isdisjoint(column['name'] for column in inspector.get_columns('mvp_founder_readiness_profile'))
         assert "workspace_id" not in {
             column["name"] for column in inspector.get_columns("user_action")
         }

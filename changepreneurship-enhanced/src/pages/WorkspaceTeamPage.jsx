@@ -4,6 +4,8 @@ import { useLocation, useNavigate } from 'react-router'
 import apiService from '../services/api.js'
 import { useAuth } from '../contexts/AuthContext.jsx'
 import { useI18n } from '../contexts/I18nContext.jsx'
+import { actionApprovalReview } from '../lib/actionReview.js'
+import { useActionReview } from '../lib/useActionReview.js'
 import {
   consumeWorkspaceInvitationAccepted,
   hasWorkspaceInvitationAccepted,
@@ -161,6 +163,7 @@ function MemberRow({ member, actorRole, onRoleChange, onRemove, busy }) {
 
 function ReviewActionRow({ action, canDecide, reason, onReasonChange, onDecision, busy }) {
   const { t } = useI18n()
+  const reviewEligibility = useActionReview(action, true)
   const emailReview = emailReviewPayload(action)
   const [emailPayloadAcknowledged, setEmailPayloadAcknowledged] = useState(false)
 
@@ -172,6 +175,7 @@ function ReviewActionRow({ action, canDecide, reason, onReasonChange, onDecision
     <li className="rounded-lg border border-border bg-muted p-3">
       <p className="text-sm font-medium text-foreground">{action.title || action.action_type}</p>
       {action.rationale && <p className="mt-1 text-xs text-muted-foreground">{action.rationale}</p>}
+      {!reviewEligibility.canApprove && <p className="mt-2 text-xs text-amber-800" role="status">{t(reviewEligibility.reason)}</p>}
       {emailReview && (
         <section
           className="mt-3 rounded-lg border border-amber-400/30 bg-amber-500/[0.08] p-3"
@@ -229,7 +233,7 @@ function ReviewActionRow({ action, canDecide, reason, onReasonChange, onDecision
             placeholder={t('workspace.reviewReasonPlaceholder')}
               className="min-w-0 basis-full flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary sm:basis-auto"
           />
-          <button type="button" disabled={busy || !reason.trim() || (emailReview && !emailPayloadAcknowledged)} onClick={() => onDecision(action.id, 'approve', emailReview?.contentHash)} className="inline-flex items-center gap-1 rounded-md bg-success px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-success focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-50"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />{t('workspace.approve')}</button>
+          <button type="button" disabled={busy || !reviewEligibility.canApprove || !reason.trim() || (emailReview && !emailPayloadAcknowledged)} onClick={() => onDecision(action.id, 'approve', emailReview?.contentHash)} className="inline-flex items-center gap-1 rounded-md bg-success px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-success focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-50"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />{t('workspace.approve')}</button>
           <button type="button" disabled={busy || !reason.trim()} onClick={() => onDecision(action.id, 'reject')} className="inline-flex items-center gap-1 rounded-md border border-red-400/30 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 disabled:opacity-50"><XCircle className="h-3.5 w-3.5" aria-hidden="true" />{t('workspace.reject')}</button>
         </div>
       )}
@@ -577,6 +581,18 @@ export default function WorkspaceTeamPage() {
 
   async function decideReview(actionId, decision, acknowledgedContentHash) {
     if (!selectedWorkspace) return
+    if (decision === 'approve') {
+      const reviewAction = reviewActions.find(action => action.id === actionId)
+      if (!reviewAction || reviewAction.workspace_id !== selectedWorkspace.id) {
+        setError(t('action.review.scopeUnavailable'))
+        return
+      }
+      const review = actionApprovalReview(reviewAction, { workspaceReview: true })
+      if (!review.canApprove) {
+        setError(t(review.reason))
+        return
+      }
+    }
     const reason = reviewReasons[actionId]?.trim()
     if (!reason) return
     const workspaceId = selectedWorkspace.id

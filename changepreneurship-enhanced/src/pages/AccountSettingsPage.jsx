@@ -48,7 +48,8 @@ export default function AccountSettingsPage() {
     }
     setCurrent(''); setNewPw(''); setConfirmPw('')
     if (res.data?.reauthentication_required) {
-      await logout()
+      const result = await logout()
+      if (result?.stale) return
       navigate('/login', {
         replace: true,
         state: { notice: t('settings.passwordChangedReauth') },

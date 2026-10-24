@@ -225,6 +225,7 @@ def submit_concept_test():
         is_blocked = not result_dict.get('ready_for_business_dev', False)
         create_phase_action(
             user_id=user.id, phase_num=5,
+            extra_data={'venture_id': venture.id} if venture else {},
             is_blocked=is_blocked,
             db=db,
         )

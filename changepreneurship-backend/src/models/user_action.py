@@ -23,7 +23,7 @@ BlockerEvent: Immutable audit record of every blocker activation.
 import hashlib
 import json
 import os as _os
-from datetime import datetime
+from datetime import UTC, datetime
 
 from src.models.assessment import db
 
@@ -332,6 +332,11 @@ class UserAction(db.Model):
             else:
                 execution_mode = 'DRAFT_ONLY'
 
+        review_deadline = self.expires_at
+        if review_deadline is not None:
+            review_deadline = (review_deadline.replace(tzinfo=UTC) if review_deadline.tzinfo is None
+                else review_deadline.astimezone(UTC))
+
         return {
             'id': self.id,
             'user_id': self.user_id,
@@ -343,6 +348,7 @@ class UserAction(db.Model):
             'source': self.source,
             'source_version': self.source_version,
             'is_stale': self.is_stale,
+            'expires_at': review_deadline.isoformat() if review_deadline is not None else None,
             'action_data': self.action_data,
             'rationale': self.rationale,
             'external_platform': self.external_platform,

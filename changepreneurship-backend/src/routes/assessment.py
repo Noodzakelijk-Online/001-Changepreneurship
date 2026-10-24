@@ -22,6 +22,7 @@ from src.services.assessment_response_contract import (
     completion_contract_gaps as _current_completion_contract_gaps,
     completion_response_map as _current_completion_response_map,
     current_response_domain_error,
+    draft_response_domain_error,
     is_substantive_response_value as _is_substantive_response_value,
     unexpected_question_ids,
 )
@@ -1221,11 +1222,8 @@ def save_response(assessment_id):
                 'error_code': 'ASSESSMENT_QUESTION_RETIRED',
                 'unexpected_question_ids': list(unexpected),
             }), 400
-        if (
-            assessment.phase_id in PHASE_REQUIRED_QUESTION_IDS
-            and _is_substantive_response_value(response_value)
-        ):
-            domain_error = current_response_domain_error(
+        if assessment.phase_id in PHASE_REQUIRED_QUESTION_IDS:
+            domain_error = draft_response_domain_error(
                 assessment.phase_id,
                 question_id,
                 response_value,

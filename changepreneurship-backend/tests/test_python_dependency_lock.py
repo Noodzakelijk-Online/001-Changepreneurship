@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "changepreneurship-backend"
 PINNED_CONSTRAINT = re.compile(
@@ -77,17 +79,17 @@ def test_idna_is_a_direct_pinned_runtime_dependency():
     runtime_requirements = _requirement_lines(BACKEND / "requirements.txt")
     constraints = _requirement_lines(BACKEND / "constraints-py315.txt")
 
-    assert "idna==3.18" in runtime_requirements
-    assert "idna==3.18" in constraints
+    assert "idna==3.20" in runtime_requirements
+    assert "idna==3.20" in constraints
 
 
 def test_security_pins_cover_pdf_runtime_and_both_docker_pip_stages():
     from importlib.metadata import version
 
-    assert version('pypdf') == '6.20.1'
-    assert 'pypdf==6.20.1' in _requirement_lines(BACKEND / 'requirements.txt')
+    assert version('pypdf') == '6.21.1'
+    assert 'pypdf==6.21.1' in _requirement_lines(BACKEND / 'requirements.txt')
     for constraint_file in ('constraints-py315.txt',):
-        assert 'pypdf==6.20.1' in _requirement_lines(BACKEND / constraint_file)
+        assert 'pypdf==6.21.1' in _requirement_lines(BACKEND / constraint_file)
         assert 'weasyprint==70.0' in _requirement_lines(BACKEND / constraint_file)
     assert 'WeasyPrint==70.0' in _requirement_lines(BACKEND / 'requirements.txt')
     assert 'pip==26.2.1' in _requirement_lines(BACKEND / 'constraints-py315.txt')
@@ -100,6 +102,37 @@ def test_security_pins_cover_pdf_runtime_and_both_docker_pip_stages():
     assert 'python -m pip install -r requirements.txt -c constraints-py315.txt' in runtime
     assert 'so:libpango-1.0.so.0' in runtime
     assert 'so:libfontconfig.so.1' in runtime
+
+
+@pytest.mark.parametrize('package,expected', [
+    ('openai', '3.35.1'),
+    ('anthropic', '1.15.0'),
+    ('gunicorn', '26.2.0'),
+    ('sqlalchemy', '2.1.6'),
+    ('redis', '8.1.0'),
+    ('stripe', '16.0.0'),
+    ('httpx', '0.28.1'),
+    ('httpx2', '2.15.1'),
+    ('httpcore2', '2.15.1'),
+    ('flask-cors', '6.0.5'),
+    ('flask-migrate', '4.1.0'),
+    ('click', '8.5.0'),
+    ('idna', '3.20'),
+    ('pypdf', '6.21.1'),
+    ('python-dotenv', '1.2.4'),
+    ('requests', '2.34.2'),
+    ('rich', '15.0.0'),
+])
+def test_refreshed_packages_match_installed_runtime_and_both_locks(package, expected):
+    from importlib.metadata import version
+
+    assert version(package) == expected
+    for filename in ('constraints-py315.txt', 'constraints-py312.txt'):
+        pins = {
+            line.split(';', 1)[0].strip()
+            for line in _requirement_lines(BACKEND / filename)
+        }
+        assert f'{package}=={expected}' in pins
 
 
 def test_backend_install_consumers_use_matching_python_constraints():

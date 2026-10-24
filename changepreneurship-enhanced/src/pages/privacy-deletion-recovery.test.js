@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { translate } from '../i18n.js'
 
 import {
   buildSecureDeletionRecoveryUnavailable,
@@ -289,7 +290,7 @@ test('stalled public recovery times out and leaves an immediate checking-state e
   assert.equal(isDeletionOutcomeAmbiguous(recovered.result), true)
   assert.match(
     confirmationSource,
-    /checking \? \([\s\S]*Verifying the saved deletion receipt[\s\S]*onClick=\{finish\}[\s\S]*Return home[\s\S]*\) : \(/,
+    /checking \? \([\s\S]*t\('privacy\.receipt\.checking'\)[\s\S]*onClick=\{finish\}[\s\S]*t\('privacy\.receipt\.home'\)[\s\S]*\) : \(/,
   )
   assert.match(
     confirmationSource,
@@ -304,7 +305,7 @@ test('PrivacyPage wires recovery state into the destructive-action guard', () =>
   assert.match(privacySource, /createDeletionOperationId\(\)/)
   assert.match(privacySource, /deletion_operation_id: operationId/)
   assert.match(recoverySource, /\/v1\/privacy\/delete-account\/recover/)
-  assert.match(privacySource, /Check deletion status/)
+  assert.match(privacySource, /t\('privacy\.recovery\.check'\)/)
   assert.doesNotMatch(privacySource, /prepare one retry/)
   assert.match(
     privacySource,
@@ -315,11 +316,11 @@ test('PrivacyPage wires recovery state into the destructive-action guard', () =>
   assert.match(privacySource, /consumeDeletionOperationRetryClassification\(/)
   assert.match(privacySource, /useRetryCooldown\(/)
   assert.match(privacySource, /deleteRetryCooldownSeconds > 0/)
-  assert.match(privacySource, /Retry in \$\{deleteRetryCooldownSeconds\}s/)
+  assert.match(privacySource, /t\('privacy\.delete\.retryIn', \{ seconds: deleteRetryCooldownSeconds \}\)/)
   assert.match(privacySource, /operationState\.recoveryRetryNotBefore/)
   assert.match(privacySource, /storeDeletionRecoveryRetryDeadline\(/)
   assert.match(privacySource, /recoveryRetryCooldownSeconds > 0/)
-  assert.match(privacySource, /Check again in \$\{recoveryRetryCooldownSeconds\}s/)
+  assert.match(privacySource, /t\('privacy\.recovery\.checkIn', \{ seconds: recoveryRetryCooldownSeconds \}\)/)
   assert.ok(
     privacySource.indexOf('consumeDeletionRetryClassification(operationState)')
       < privacySource.indexOf("apiService.request('/v1/privacy/delete-account'"),
@@ -418,11 +419,14 @@ test('completed deletion validates minimal proof, opens confirmation, then broad
   assert.match(navigationSource, /setProgress\(\{\}\)/)
   assert.match(appSource, /readDeletionReceipt\(\)/)
   assert.match(confirmationSource, /readDeletionReceipt\(\)/)
-  assert.match(confirmationSource, /Clear browser copy/)
-  assert.match(confirmationSource, /minimal pseudonymized deletion receipt/)
-  assert.match(confirmationSource, /they are not anonymous/)
-  assert.match(confirmationSource, /detached Stripe lifecycle rows/)
-  assert.match(confirmationSource, /Direct identifying founder data was removed or anonymized/)
+  assert.match(confirmationSource, /t\('privacy\.receipt\.clear'\)/)
+  assert.match(confirmationSource, /t\('privacy\.receipt\.retained'\)/)
+  assert.match(confirmationSource, /t\('privacy\.receipt\.erasureScope'\)/)
+  const retained = translate('en', 'privacy.receipt.retained')
+  assert.match(retained, /minimal pseudonymized deletion receipt/)
+  assert.match(retained, /they are not anonymous/)
+  assert.match(retained, /detached Stripe lifecycle rows/)
+  assert.match(translate('en', 'privacy.receipt.erasureScope'), /removed or anonymized/)
   assert.doesNotMatch(confirmationSource, /non-identifying proof/)
   assert.match(confirmationSource, /clearDeletionReceipt\(\)/)
   assert.doesNotMatch(confirmationSource, /counts|retained_note|email/)
@@ -430,10 +434,14 @@ test('completed deletion validates minimal proof, opens confirmation, then broad
 
 test('founder deletion copy discloses retained linkable pseudonymized rows', () => {
   assert.doesNotMatch(privacySource, /Permanently removes all your personal data/)
-  assert.match(privacySource, /direct identifying founder data and content/i)
-  assert.match(privacySource, /minimal pseudonymized deletion receipt/i)
-  assert.match(privacySource, /detached Stripe lifecycle rows/i)
-  assert.match(privacySource, /retained rows are linkable by the service and are not anonymous/i)
+  assert.match(privacySource, /t\('privacy\.delete\.description'\)/)
+  const description = translate('en', 'privacy.delete.description')
+  assert.match(description, /direct identifying founder data and content/i)
+  assert.match(description, /minimal pseudonymized deletion receipt/i)
+  assert.match(description, /detached Stripe lifecycle rows/i)
+  assert.match(description, /retained rows are linkable by the service and are not anonymous/i)
+  assert.match(translate('nl', 'privacy.delete.description'), /gepseudonimiseerd/)
+  assert.match(translate('nl', 'privacy.delete.description'), /niet anoniem/)
 })
 
 test('an erased session routes its pending operation through public confirmation recovery', () => {
@@ -452,7 +460,7 @@ test('an erased session routes its pending operation through public confirmation
   assert.match(confirmationSource, /recoveryRetryCooldownSeconds > 0/)
   assert.match(
     confirmationSource,
-    /Check again in \$\{recoveryRetryCooldownSeconds\}s/,
+    /t\('privacy\.recovery\.checkIn', \{ seconds: recoveryRetryCooldownSeconds \}\)/,
   )
   assert.match(
     confirmationSource,

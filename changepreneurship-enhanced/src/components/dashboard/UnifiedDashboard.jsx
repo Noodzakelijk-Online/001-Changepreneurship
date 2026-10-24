@@ -5,6 +5,9 @@ import { useVentureState } from '../../contexts/VentureStateContext' // Sprint P
 import { useI18n } from '../../contexts/I18nContext'
 import useDashboardData from '../../hooks/useDashboardData'
 import { getEvidenceReviewSummary } from './evidenceReviewSummary.js'
+import { getDashboardProgressSummary } from './dashboardProgress.js'
+import { dashboardNextActionLabel, dashboardWarningLabel } from './dashboardPresentation.js'
+import { JourneyRoadmap } from '../assessment/JourneyRoadmap.jsx'
 import { resolveActionPath } from '../../lib/assessmentPhases'
 import { macroDimensionLabel } from '../../lib/macroDimensionLabels.js'
 import { displayText } from '../../lib/experienceNavigation.js'
@@ -25,7 +28,7 @@ import ProgressMetricsWidget from './ProgressMetricsWidget.jsx' // TASK-12
 import apiService from '../../services/api'
 import { 
   User, 
-  Compass, Info, CheckSquare2,
+  Compass, Info, CheckSquare2, ClipboardList,
   TrendingUp, 
   Calendar, 
   Target, 
@@ -272,6 +275,7 @@ function PostJourneyHeroPanel({ action }) {
 
 // ── Sprint P1: Cockpit Hero (next required action) ───────────────────────────
 function CockpitHeroPanel({ nextAction, ventureMode, blockers }) {
+  const { locale } = useI18n()
   if (!nextAction && !blockers?.length) return null
 
   // P9: POST_JOURNEY users get a richer hero with operating mode context
@@ -305,7 +309,7 @@ function CockpitHeroPanel({ nextAction, ventureMode, blockers }) {
       </div>
       {nextAction ? (
         <>
-          <p className="text-sm font-semibold text-foreground mb-1">{nextAction.message}</p>
+          <p className="text-sm font-semibold text-foreground mb-1">{dashboardNextActionLabel(nextAction, locale)}</p>
           {nextAction.type && (
             <p className="text-xs text-muted-foreground mb-3">
               <span className="text-foreground">Type: </span>{nextAction.type.replace(/_/g, ' ')}
@@ -456,11 +460,6 @@ function SafetyWarningsCard({ warnings }) {
   const text = (nl, en) => displayText(locale, nl, en)
   const high = (warnings || []).filter(w => w.severity === 'HIGH' || (w.code || '').startsWith('DO_NOT_') || w.code === 'GET_PROFESSIONAL_ADVICE_FIRST')
   if (!high.length) return null
-  const activities = {
-    investor_pitch: ['Investeerders benaderen', 'Investor outreach'], product_build: ['Een product bouwen', 'Product build'],
-    branding_spend: ['Geld aan branding besteden', 'Branding spend'], complex_tech_build: ['Complexe technologie bouwen', 'Complex technology build'],
-    hiring: ['Mensen aannemen', 'Hiring'], scaling: ['Opschalen', 'Scaling'],
-  }
   return (
     <section className="cp-safety-guidance" data-testid="safety-warnings-card" aria-labelledby="safety-guidance-title">
       <h2 id="safety-guidance-title"><ShieldAlert size={18} aria-hidden="true" />{text('Nog niet doen — bouw eerst je basis', 'Not yet — build your foundation first')}</h2>
@@ -468,7 +467,7 @@ function SafetyWarningsCard({ warnings }) {
       <div className="cp-safety-topics">{high.map((w, i) => (
         <div key={w.code || i}>
           <details>
-            <summary>{activities[w.activity] ? text(...activities[w.activity]) : w.activity?.replace(/_/g, ' ') || w.code?.replace(/_/g, ' ')}</summary>
+            <summary>{dashboardWarningLabel(w, locale)}</summary>
             <p>{w.reason}</p>
             {w.cleared_by && <p className="text-muted-foreground">{w.cleared_by}</p>}
           </details>
@@ -742,18 +741,17 @@ const UnifiedDashboard = () => {
   // Calculate metrics from available data
   // T4/T8: Overall progress from canonical phaseSummary (backend single source of truth).
   // DRAFT_COMPLETE is NOT counted as completed — only VALIDATED_COMPLETE.
-  const _gateCount = Object.keys(phaseGates).length || 7
-  const _validatedCount = phaseSummary?.validated_complete_count ?? 0
-  const overallProgress = metrics?.overall_progress ?? (_gateCount > 0 ? Math.round((_validatedCount / _gateCount) * 100) : 0)
+  const gatesLoaded = Object.keys(phaseGates).length > 0 && !gatesLoading
+  const progressSummary = getDashboardProgressSummary(phaseSummary, gatesLoaded)
+  const overallProgress = progressSummary?.percent ?? 0
   
   const evidenceReview = getEvidenceReviewSummary(missingEvidence, staleEvidence)
-  const ventureStateLoaded = Object.keys(phaseGates).length > 0
+  const ventureStateLoaded = gatesLoaded && Array.isArray(ventureState?.missing_evidence) && Array.isArray(ventureState?.stale_evidence)
   
   // T4: completedPhasesCount uses canonical validated_complete_count (not ambiguous completed_phases)
-  const completedPhasesCount = phaseSummary?.validated_complete_count ?? metrics?.completed_phases ?? 0
+  const completedPhasesCount = progressSummary?.validated ?? '—'
   const hasHardBlock = blockers?.some(blocker => blocker.type === 'HARD_BLOCK') || false
-  const gatesLoaded = Object.keys(phaseGates).length > 0 && !gatesLoading
-  const actionTitle = nextAction?.message || text('Je venture heeft nog geen bevestigde volgende stap.', 'Your venture has no confirmed next step yet.')
+  const actionTitle = dashboardNextActionLabel(nextAction, locale)
   const nextStage = { id: nextAction?.phase_id || nextAction?.phase || nextAction?.phase_slug }
   const nextPath = resolveActionPath(nextAction, null)
 
@@ -788,6 +786,27 @@ const UnifiedDashboard = () => {
           <p><Compass size={24} aria-hidden="true" />{text('Een heldere richting', 'A clear direction')}</p>
           <p><FileText size={24} aria-hidden="true" />{text('Keuzes met onderbouwing', 'Evidence behind your decisions')}</p>
           <p><BarChart3 size={24} aria-hidden="true" />{text('Een concrete volgende stap', 'A concrete next step')}</p>
+        </section>
+      </div>
+      <div className="cp-dashboard-grid">
+        <section className="cp-dashboard-progress" aria-labelledby="dashboard-progress-title">
+          <div className="cp-section-heading"><h2 id="dashboard-progress-title">{text('Je onderbouwde voortgang', 'Your validated progress')}</h2><span data-testid="validated-phase-count">{completedPhasesCount}/7 {text('stappen', 'phases')}</span></div>
+          {progressSummary ? <>
+            <progress value={progressSummary.validated} max={progressSummary.total} aria-label={text('Onderbouwd afgeronde stappen', 'Validated complete phases')} />
+            <p>{text('Concepten zijn nog niet onderbouwd afgerond. Dit is geen voorspelling van zakelijk succes.', 'Drafts are not validated completions. This is not a prediction of business success.')}</p>
+            <dl className="cp-dashboard-stage-counts"><div><dt>{text('Concept klaar', 'Draft ready')}</dt><dd>{progressSummary.draft}</dd></div><div><dt>{text('Opnieuw beoordelen', 'Needs review')}</dt><dd>{progressSummary.stale}</dd></div></dl>
+          </> : <p role="status">{text('Je onderbouwde voortgang is nog niet beschikbaar. Onbekend betekent niet nul.', 'Your validated progress is not available yet. Unknown does not mean zero.')}</p>}
+          <details className="cp-dashboard-route-details"><summary>{text('Bekijk de zeven stappen', 'See the seven stages')}</summary><JourneyRoadmap gates={phaseGates} compact /></details>
+          <Link className="cp-text-action" to="/assessment">{text('Open mijn route', 'Open my journey')}<ArrowRight size={17} aria-hidden="true" /></Link>
+        </section>
+        <section className="cp-dashboard-evidence" aria-labelledby="dashboard-evidence-title">
+          <div className="cp-section-heading"><h2 id="dashboard-evidence-title">{t('dashboard.evidenceReview.title')}</h2><span data-testid="evidence-review-count">{ventureStateLoaded ? evidenceReview.total : '—'}</span></div>
+          <p>{ventureStateLoaded ? t('dashboard.evidenceReview.breakdown', evidenceReview) : t('dashboard.evidenceReview.loading')}</p>
+          <Link className="cp-text-action" to="/evidence-ledger">{t('dashboard.evidenceReview.open')}<ArrowRight size={17} aria-hidden="true" /></Link>
+          <nav className="cp-dashboard-work-links" aria-label={text('Verder werken aan je venture', 'Continue working on your venture')}>
+            <Link to="/action-center"><ClipboardList size={20} aria-hidden="true" /><span>{text('Acties en beoordelingen', 'Actions and reviews')}</span><ArrowRight size={17} aria-hidden="true" /></Link>
+            <Link to="/venture-profile"><FileText size={20} aria-hidden="true" /><span>{text('Je ventureprofiel en documenten', 'Your venture profile and documents')}</span><ArrowRight size={17} aria-hidden="true" /></Link>
+          </nav>
         </section>
       </div>
       </>}
