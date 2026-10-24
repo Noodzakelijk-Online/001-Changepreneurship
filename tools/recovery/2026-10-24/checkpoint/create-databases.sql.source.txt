@@ -1,0 +1,7 @@
+SHOW server_version;
+SELECT format('CREATE DATABASE %I', wanted.name)
+FROM (VALUES ('changepreneurship_ci_source'), ('changepreneurship_ci_migrations')) AS wanted(name)
+WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database existing WHERE existing.datname = wanted.name)
+\gexec
+SELECT datname FROM pg_catalog.pg_database
+WHERE datname IN ('changepreneurship_ci_source', 'changepreneurship_ci_migrations') ORDER BY datname;
