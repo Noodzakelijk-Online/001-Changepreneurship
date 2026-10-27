@@ -17,7 +17,7 @@ SQLAlchemy==2.0.41
 typing_extensions==4.14.0
 Werkzeug==3.1.9
 requests==2.33.0
-pypdf==6.19.0
+pypdf==6.21.2
 urllib3==2.8.0
 psycopg[binary]==3.2.10
 psycopg2-binary==2.9.11
