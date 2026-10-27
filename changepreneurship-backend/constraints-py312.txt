@@ -2,7 +2,7 @@
 #    uv pip compile requirements.txt requirements-test.txt --python-version 3.12 --universal --upgrade --no-annotate -o constraints-py312.txt
 alembic==1.18.5
 annotated-types==0.8.0
-anthropic==0.40.0
+anthropic==2.3.0
 anyio==4.14.2
 blinker==1.9.0
 boolean-py==5.0
