@@ -62,6 +62,11 @@ class AssessmentToMVPAdapter:
             profile = VentureReadinessSnapshot(user_id=user_id, venture_id=venture_id)
             db.session.add(profile)
         else:
+            # A source refresh is not authority to silently repair corrupted
+            # retained guidance. Refuse before changing provenance or values;
+            # the owner can still explicitly repair a dimension via the API.
+            for dimension in profile.DIMENSIONS:
+                profile.get_dimension(dimension)
             profile.observed_assessment_fingerprint = observed_fingerprint
             # Explicit owner edits and legacy snapshots always win. For
             # adapter-owned rows, refresh only when the source assessment has

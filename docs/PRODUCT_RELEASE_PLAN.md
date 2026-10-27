@@ -6,6 +6,12 @@ conversation index.
 
 ## Main promotion gate — 2026-10-20
 
+The [2026-10-27 venture-guidance integrity draft](verification/2026-10-27-readiness-input-integrity.md)
+adds fail-closed dimension validation and authored API/ORM regressions. Nine
+dependency-free parser tests pass; supported-runtime application qualification
+is still pending. This increment does not promote `inspection` or change any
+production record, provider setting, or access permission.
+
 The repository remains private by decision. Routine work is consolidated on
 `inspection`; `main` stays separate. Normally only Nicolai (`@nikolaops`) may
 authorize and perform promotion to `main`, using a pull request that records and reviews

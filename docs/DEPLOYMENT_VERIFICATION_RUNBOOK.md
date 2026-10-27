@@ -17,8 +17,10 @@ headers and command transcripts outside the checkout (or under ignored
   source control or command-line arguments.
 - `ALLOWED_ORIGINS` and `PUBLIC_BASE_URL` are the exact HTTPS application
   origin; `CADDY_SITE_ADDRESS` is the hostname.
-- PostgreSQL 16, Redis 7 and ClamAV are reachable according to the canonical
-  production topology.
+- PostgreSQL 18.6, Redis 8.10.2 and ClamAV are reachable according to the
+  digest-pinned canonical Compose topology. Existing PostgreSQL 16 data requires
+  the separate [16-to-18 migration procedure](POSTGRESQL_16_TO_18.md); never
+  attach its data volume directly to PostgreSQL 18.
 - `ENABLE_TEST_HELPERS=false`; mock providers and sandbox-only shortcuts are
   disabled.
 - A backup destination and a separate isolated restore target are approved.

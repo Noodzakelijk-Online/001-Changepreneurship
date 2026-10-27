@@ -39,6 +39,7 @@ from src.services.path_decision_engine import PathDecisionEngine
 from src.services.user_action_service import UserActionService, UserFitActionBlocked
 from src.utils.auth import verify_session_token
 from src.utils.production_config import is_production_environment
+from src.utils.readiness_payloads import ReadinessDataError, validate_dimension_updates
 
 mvp_bp = Blueprint("mvp_infrastructure", __name__)
 logger = logging.getLogger(__name__)
@@ -239,6 +240,8 @@ def get_journey_state():
             "error": "This action is paused by your current venture guidance.",
             "error_code": "USER_FIT_ACTION_BLOCKED",
         }), 409
+    except ReadinessDataError:
+        raise  # Shared API policy rolls back and returns a redacted review hold.
     except Exception as exc:
         db.session.rollback()
         logger.error(
@@ -330,6 +333,8 @@ def bootstrap_from_assessment():
             "error": "This action is paused by your current venture guidance.",
             "error_code": "USER_FIT_ACTION_BLOCKED",
         }), 409
+    except ReadinessDataError:
+        raise  # Do not convert a data-integrity hold into a generic 500.
     except Exception as exc:
         db.session.rollback()
         logger.error(
@@ -382,13 +387,22 @@ def upsert_readiness_profile():
     if error_response:
         return error_response
 
-    data = request.get_json() or {}
+    data = request.get_json()
+    if not isinstance(data, dict):
+        return jsonify({"error": "Readiness updates must be a JSON object"}), 400
     venture, error_response = _owned_reference_or_404(
         Venture, user.id, data.get("venture_id"), "Venture"
     )
     if error_response:
         return error_response
     venture_id = venture.id if venture else None
+
+    try:
+        dimensions = validate_dimension_updates(
+            data.get("dimensions", {}), VentureReadinessSnapshot.DIMENSIONS,
+        )
+    except ValueError:
+        return jsonify({"error": "Invalid venture guidance update"}), 400
 
     profile = (
         VentureReadinessSnapshot.query
@@ -401,10 +415,9 @@ def upsert_readiness_profile():
         db.session.add(profile)
 
     owner_changed_profile = False
-    for dimension, payload in (data.get("dimensions") or {}).items():
-        if dimension in VentureReadinessSnapshot.DIMENSIONS:
-            profile.set_dimension(dimension, payload or {})
-            owner_changed_profile = True
+    for dimension, payload in dimensions.items():
+        profile.set_dimension(dimension, payload)
+        owner_changed_profile = True
 
     for field in [
         "venture_readiness_status",
@@ -440,6 +453,8 @@ def get_readiness_profile():
     profile = VentureReadinessSnapshot.query.filter_by(user_id=user.id, venture_id=venture_id).first()
     if not profile:
         return jsonify({"error": "Readiness profile not found"}), 404
+    for dimension in profile.DIMENSIONS:
+        profile.get_dimension(dimension)
     return jsonify({
         "success": True,
         "available": True,

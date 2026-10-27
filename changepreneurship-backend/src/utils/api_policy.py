@@ -14,6 +14,7 @@ from werkzeug.exceptions import HTTPException
 from src.utils.api_auth_contract import anonymous_access_reason
 from src.utils.auth import get_session_credential, get_session_token
 from src.utils.production_config import is_production_environment
+from src.utils.readiness_payloads import ReadinessDataError
 
 _EXTENSION_KEY = 'changepreneurship_api_policy'
 _SENSITIVE_PATHS = ('/api/auth/', '/api/users')
@@ -57,6 +58,7 @@ def configure_api_policy(app, *, allowed_origins):
     app.after_request(set_security_headers)
     app.after_request(normalize_api_error_envelope)
     app.register_error_handler(HTTPException, handle_api_http_error)
+    app.register_error_handler(ReadinessDataError, handle_readiness_data_error)
     app.register_error_handler(Exception, handle_unexpected_error)
     app.before_request(enforce_anonymous_api_boundary)
     app.before_request(audit_log)
@@ -126,6 +128,18 @@ def handle_unexpected_error(error):
     current_app.logger.error('Unhandled exception for %s %s error_type=%s',
         request.method, request.path, type(error).__name__)
     return jsonify({'error': 'Internal server error'}), 500
+
+
+def handle_readiness_data_error(error):
+    # Import lazily: the shared policy also initializes owned-request apps.
+    from src.models.assessment import db
+
+    db.session.rollback()
+    return jsonify({
+        'success': False,
+        'error': 'Your venture guidance needs review before you can continue.',
+        'error_code': 'VENTURE_GUIDANCE_REVIEW_REQUIRED',
+    }), 409
 
 
 def enforce_anonymous_api_boundary():
