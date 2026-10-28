@@ -7,9 +7,10 @@ conversation index.
 ## Main promotion gate — 2026-10-20
 
 The [2026-10-27 venture-guidance integrity draft](verification/2026-10-27-readiness-input-integrity.md)
-adds fail-closed dimension validation and authored API/ORM regressions. Nine
-dependency-free parser tests pass; supported-runtime application qualification
-is still pending. This increment does not promote `inspection` or change any
+adds fail-closed dimension validation and API/ORM regressions. The subsequent
+[bounded Docker qualification](verification/2026-10-28-readiness-docker-qualification.md)
+passed 146 targeted tests plus 31 subtests, and verified removal of its Docker
+resources. Full release qualification is still pending. This does not promote `inspection` or change any
 production record, provider setting, or access permission.
 
 The repository remains private by decision. Routine work is consolidated on

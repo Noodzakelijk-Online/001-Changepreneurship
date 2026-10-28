@@ -3,6 +3,11 @@
 Base: `inspection` at `1641cd09ba9dfa67d0c98de8b38d58586d6e4891`.
 Date: 2026-10-27. Status: implementation proposed; application qualification pending.
 
+Subsequent evidence: the [2026-10-28 bounded Docker qualification](2026-10-28-readiness-docker-qualification.md)
+ran the actual targeted API/ORM and related suites: 146 passed plus 31 subtests,
+with verified Docker cleanup. The complete release gate remains open; the
+initial pre-qualification observations below are retained as dated history.
+
 ## Problem and change
 
 The owner update previously passed `payload or {}` to a generic JSON setter.
