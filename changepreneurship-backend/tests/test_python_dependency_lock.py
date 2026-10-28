@@ -86,10 +86,10 @@ def test_idna_is_a_direct_pinned_runtime_dependency():
 def test_security_pins_cover_pdf_runtime_and_both_docker_pip_stages():
     from importlib.metadata import version
 
-    assert version('pypdf') == '6.21.1'
-    assert 'pypdf==6.21.1' in _requirement_lines(BACKEND / 'requirements.txt')
+    assert version('pypdf') == '6.21.2'
+    assert 'pypdf==6.21.2' in _requirement_lines(BACKEND / 'requirements.txt')
     for constraint_file in ('constraints-py315.txt',):
-        assert 'pypdf==6.21.1' in _requirement_lines(BACKEND / constraint_file)
+        assert 'pypdf==6.21.2' in _requirement_lines(BACKEND / constraint_file)
         assert 'weasyprint==70.0' in _requirement_lines(BACKEND / constraint_file)
     assert 'WeasyPrint==70.0' in _requirement_lines(BACKEND / 'requirements.txt')
     assert 'pip==26.2.1' in _requirement_lines(BACKEND / 'constraints-py315.txt')
@@ -118,7 +118,8 @@ def test_security_pins_cover_pdf_runtime_and_both_docker_pip_stages():
     ('flask-migrate', '4.1.0'),
     ('click', '8.5.0'),
     ('idna', '3.20'),
-    ('pypdf', '6.21.1'),
+    ('brotli', '1.2.1'),
+    ('pypdf', '6.21.2'),
     ('python-dotenv', '1.2.4'),
     ('requests', '2.34.2'),
     ('rich', '15.0.0'),
@@ -133,6 +134,13 @@ def test_refreshed_packages_match_installed_runtime_and_both_locks(package, expe
             for line in _requirement_lines(BACKEND / filename)
         }
         assert f'{package}=={expected}' in pins
+
+
+def test_brotli_security_fix_covers_both_interpreter_markers():
+    for filename in ('constraints-py315.txt', 'constraints-py312.txt'):
+        pins = _requirement_lines(BACKEND / filename)
+        assert "brotli==1.2.1 ; platform_python_implementation == 'CPython'" in pins
+        assert "brotlicffi==1.2.1.0 ; platform_python_implementation != 'CPython'" in pins
 
 
 def test_backend_install_consumers_use_matching_python_constraints():
