@@ -1,5 +1,21 @@
 # Bounded backend/PostgreSQL qualification — 2026-10-28
 
+## Follow-up on the proposed dependency pins — 2026-10-29
+
+An isolated follow-up tested commit `be1275c9e229d8c438a7f3d54479648394cecba4`
+with Python 3.15 and the patched pins. The strict constrained `pip_audit` returned
+exit 0 and reported no known vulnerabilities; this applies to the audited pinned
+requirements and is not a complete security or license assessment. Onboarding
+taxonomy parity also passed. The complete backend suite did **not** finish: it
+reached approximately 60% with failure markers before the bounded deadline. No
+completed JUnit result or failure traceback was exported, so those failures remain
+unclassified and the full backend gate remains open. The runner reported removal
+of its owned container and new image, no new volumes, and no missing baseline
+Docker resources. The Docker engine was unavailable for a later independent
+readback on 2026-11-01. The positive PostgreSQL restore and target PostgreSQL 18
+qualifications still require separate runs. No production data or provider was
+used, and this result does not authorize promotion.
+
 Status: **not a passing complete backend gate; not production accepted**.
 This AI-assisted increment records measured results and prepares a security pin
 patch. Neither `main` nor `inspection` was promoted or deployed.
