@@ -6,6 +6,21 @@ conversation index.
 
 ## Main promotion gate — 2026-10-20
 
+The [2026-10-28 bounded PostgreSQL/backend follow-up](verification/2026-10-28-backend-postgres-qualification.md)
+passed the three migration-path tests, 71 runtime boundaries and one retention
+test, but **did not pass the complete backend gate**: the strict dependency audit
+failed, the positive restore drill was refused by its topology guard, and the
+broad suite was incomplete with failures. All temporary Docker resources were
+removed. A security-pin patch is prepared but still needs installed-runtime
+qualification; neither its versions nor this mixed-result run authorize promotion.
+
+The [2026-10-27 venture-guidance integrity draft](verification/2026-10-27-readiness-input-integrity.md)
+adds fail-closed dimension validation and API/ORM regressions. The subsequent
+[bounded Docker qualification](verification/2026-10-28-readiness-docker-qualification.md)
+passed 146 targeted tests plus 31 subtests, and verified removal of its Docker
+resources. Full release qualification is still pending. This does not promote `inspection` or change any
+production record, provider setting, or access permission.
+
 The repository remains private by decision. Routine work is consolidated on
 `inspection`; `main` stays separate. Normally only Nicolai (`@nikolaops`) may
 authorize and perform promotion to `main`, using a pull request that records and reviews

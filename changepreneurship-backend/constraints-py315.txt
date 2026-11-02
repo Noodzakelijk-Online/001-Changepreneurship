@@ -6,8 +6,8 @@ anthropic==1.15.0
 anyio==4.15.1
 blinker==1.9.0
 boolean-py==5.0
-brotli==1.2.0 ; platform_python_implementation == 'CPython'
-brotlicffi==1.2.0.2 ; platform_python_implementation != 'CPython'
+brotli==1.2.1 ; platform_python_implementation == 'CPython'
+brotlicffi==1.2.1.0 ; platform_python_implementation != 'CPython'
 cachecontrol==0.14.4
 certifi==2026.10.19
 cffi==2.1.1
@@ -76,7 +76,7 @@ pydantic-core==2.50.1
 pydyf==0.13.0
 pygments==2.21.0
 pyparsing==3.3.3
-pypdf==6.21.1
+pypdf==6.21.2
 pyphen==0.18.1
 pytest==9.1.1
 pytest-benchmark==5.3.0

@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional
 
 from src.models.assessment import db
 from src.models.venture import Venture
+from src.utils.readiness_payloads import decode_dimension, validate_dimension_payload
 
 
 class JsonTextMixin:
@@ -101,11 +102,12 @@ class VentureReadinessSnapshot(db.Model, JsonTextMixin):
     def get_dimension(self, name: str) -> Dict[str, Any]:
         if name not in self.DIMENSIONS:
             raise ValueError(f"Unknown readiness dimension: {name}")
-        return self._loads(getattr(self, name))
+        return decode_dimension(getattr(self, name))
 
     def set_dimension(self, name: str, payload: Dict[str, Any]) -> None:
         if name not in self.DIMENSIONS:
             raise ValueError(f"Unknown readiness dimension: {name}")
+        validate_dimension_payload(payload)
         setattr(self, name, self._dumps(payload))
 
     def to_dict(self) -> Dict[str, Any]:
