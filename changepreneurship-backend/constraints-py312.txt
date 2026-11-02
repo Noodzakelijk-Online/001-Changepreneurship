@@ -72,7 +72,7 @@ py-cpuinfo2==10.1.1
 py-serializable==2.1.0
 pycparser==3.11 ; implementation_name != 'PyPy'
 pydantic==2.14.1
-pydantic-core==2.50.1
+pydantic-core==2.50.2
 pydyf==0.13.0
 pygments==2.21.0
 pyparsing==3.3.3
