@@ -19,6 +19,7 @@ from src.models.venture_record import VentureRecord
 from src.models.vos_records import AssumptionRecord
 from src.routes import phase3, phase4
 from src.services.data_privacy_service import DataPrivacyService
+from tests.concurrency_probe import wait_for_concurrency_boundary
 from tests.postgres_runtime import require_disposable_postgres_runtime_url
 
 ASSUMPTION_TEXT = 'Pricing willingness remains untested with real customers.'
@@ -346,13 +347,18 @@ def test_postgres_phase_assumption_dedup_waits_and_stays_venture_scoped(
                 role='holder',
                 application_name=f'phase-{phase}-dedup-holder-{uuid4().hex}',
             )
-            assert scope_locked.wait(timeout=10)
-            second = executor.submit(
-                submit,
-                role='waiter',
-                application_name=waiting_application_name,
-            )
             try:
+                try:
+                    wait_for_concurrency_boundary(
+                        scope_locked, first, name=f'phase{phase}_dedup_scope', timeout=10,
+                    )
+                except AssertionError as exc:
+                    raise AssertionError(f'{exc}; lock_events={lock_events!r}') from None
+                second = executor.submit(
+                    submit,
+                    role='waiter',
+                    application_name=waiting_application_name,
+                )
                 _assert_database_lock_wait(app, waiting_application_name)
                 assert not second.done()
             finally:

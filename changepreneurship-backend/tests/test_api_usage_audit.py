@@ -108,6 +108,27 @@ def test_every_registered_api_endpoint_has_a_concrete_caller_or_acceptance_probe
     )
 
 
+def test_platform_impact_reports_are_registered_acceptance_contracts(app):
+    inventory = build_api_usage_inventory(app, REPOSITORY_ROOT)
+    routes_by_endpoint = {route["endpoint"]: route for route in inventory["routes"]}
+    expected_probes = {
+        "metrics.get_platform_mao": (
+            "changepreneurship-backend/tests/test_operator_diagnostics.py::"
+            "test_platform_mao_report_fails_closed_without_allowlisted_owner"
+        ),
+        "metrics.get_platform_longitudinal_outcomes": (
+            "changepreneurship-backend/tests/test_operator_diagnostics.py::"
+            "test_longitudinal_outcome_report_is_allowlisted_and_suppresses_small_cells"
+        ),
+    }
+
+    for endpoint, expected_probe in expected_probes.items():
+        route = routes_by_endpoint[endpoint]
+        assert route["usage_class"] == "acceptance_only"
+        assert route["caller_categories"] == ["retention_manifest"]
+        assert route["retention"]["acceptance"]["test"] == expected_probe
+
+
 def test_api_usage_cli_matches_live_inventory(app):
     result = app.test_cli_runner().invoke(args=["api-usage-audit"])
     assert result.exit_code == 0, result.output
@@ -599,6 +620,7 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         "const jsx = <code>apiService.post('/api/v1/jsx-text')</code>\n"
         "const recoverableJsx = <h1>Privacy & Consent</h1>\n"
         "apiService.get('/api/v1/after-recoverable-jsx-error')\n"
+        "apiService.request('/mvp/actions?per_page=20')\n"
         "fetch('/api/v1/nested', {body: JSON.stringify({method: 'POST'})})\n"
         "apiService.request('/api/v1/created', {method: 'POST'})\n"
         "apiService.request('/api/v1/spread-only', {...options})\n"
@@ -731,6 +753,7 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         ("GET", "/api/v1/nested"),
         ("GET", "/api/v1/global"),
         ("GET", "/api/api/v1/after-recoverable-jsx-error"),
+        ("GET", "/api/mvp/actions"),
         ("GET", "/api/v1/local"),
         ("GET", "/api/v1/local-factory"),
         ("GET", "/prefix/api/v1/prefixed-factory"),

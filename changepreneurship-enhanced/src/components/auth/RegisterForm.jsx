@@ -1,9 +1,27 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router';
 import { useAuth } from '../../contexts/AuthContext';
-import { TrendingUp } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
+import { useI18n } from '../../contexts/I18nContext.jsx';
 
 const RegisterForm = ({ onSwitchToLogin, onClose }) => {
   const { register } = useAuth();
+  const { t, locale } = useI18n();
+  const copy = locale === 'nl'
+    ? {
+        failed: 'Registreren is niet gelukt. Controleer je gegevens en probeer het opnieuw.',
+        usernameHint: 'Kies een gebruikersnaam van minimaal 3 tekens.',
+        emailPlaceholder: 'naam@voorbeeld.nl',
+        accountNote: 'Je gegevens worden gebruikt om je account aan te maken.',
+        privacy: 'Privacyinformatie',
+      }
+    : {
+        failed: 'Registration failed. Check your details and try again.',
+        usernameHint: 'Choose a username with at least 3 characters.',
+        emailPlaceholder: 'name@example.com',
+        accountNote: 'Your details are used to create your account.',
+        privacy: 'Privacy information',
+      };
   const [formData, setFormData] = useState({
     username: '',
     email: '',
@@ -15,52 +33,39 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: value
-    }));
-    // Clear error when user starts typing
+    setFormData(prev => ({ ...prev, [name]: value }));
     if (errors[name]) {
-      setErrors(prev => ({
-        ...prev,
-        [name]: ''
-      }));
+      setErrors(prev => ({ ...prev, [name]: '' }));
     }
   };
 
   const validateForm = () => {
     const newErrors = {};
-
-    // Username validation
     if (!formData.username.trim()) {
-      newErrors.username = 'Username is required';
-    } else if (formData.username.length < 3) {
-      newErrors.username = 'Username must be at least 3 characters long';
+      newErrors.username = t('auth.register.usernameRequired');
+    } else if (formData.username.trim().length < 3) {
+      newErrors.username = t('auth.register.usernameLength');
     }
 
-    // Email validation
     if (!formData.email.trim()) {
-      newErrors.email = 'Email is required';
+      newErrors.email = t('auth.register.emailRequired');
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
-      newErrors.email = 'Please enter a valid email address';
+      newErrors.email = t('auth.register.emailInvalid');
     }
 
-    // Password validation
     if (!formData.password) {
-      newErrors.password = 'Password is required';
+      newErrors.password = t('auth.register.passwordRequired');
     } else if (formData.password.length < 8) {
-      newErrors.password = 'Password must be at least 8 characters long';
+      newErrors.password = t('auth.register.passwordLength');
     } else if (!/(?=.*[a-zA-Z])(?=.*\d)/.test(formData.password)) {
-      newErrors.password = 'Password must contain at least one letter and one number';
+      newErrors.password = t('auth.register.passwordFormat');
     }
 
-    // Confirm password validation
     if (!formData.confirmPassword) {
-      newErrors.confirmPassword = 'Please confirm your password';
+      newErrors.confirmPassword = t('auth.register.confirmRequired');
     } else if (formData.password !== formData.confirmPassword) {
-      newErrors.confirmPassword = 'Passwords do not match';
+      newErrors.confirmPassword = t('auth.register.passwordMismatch');
     }
-
     return newErrors;
   };
 
@@ -73,97 +78,106 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       setIsLoading(false);
+      const form = e.currentTarget;
+      const firstInvalid = Object.keys(validationErrors)[0];
+      requestAnimationFrame(() => form.elements.namedItem(firstInvalid)?.focus());
       return;
     }
 
-    const result = await register({
-      username: formData.username.trim(),
-      email: formData.email.trim().toLowerCase(),
-      password: formData.password
-    });
-    
-    if (result.success) {
-      onClose();
-    } else {
-      setErrors({ general: result.error });
+    try {
+      const result = await register({
+        username: formData.username.trim(),
+        email: formData.email.trim().toLowerCase(),
+        password: formData.password
+      });
+      if (result.success) {
+        onClose();
+      } else {
+        setErrors({ general: result.error || copy.failed });
+      }
+    } catch (error) {
+      setErrors({ general: error.message || copy.failed });
+    } finally {
+      setIsLoading(false);
     }
-    
-    setIsLoading(false);
   };
 
   return (
-    <div className="w-full">
-      {/* Logo */}
-      <div className="flex items-center justify-center gap-2 mb-8">
-        <div className="relative">
-          <div className="absolute inset-0 bg-cyan-500 blur-lg opacity-40"></div>
-          <TrendingUp className="h-6 w-6 text-cyan-400 relative" />
-        </div>
-        <span className="text-lg font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
-          Changepreneurship
-        </span>
+    <div className="auth-form">
+      <div className="login-brand">
+        <span className="login-logo"><ArrowUpRight aria-hidden="true" /></span>
+        <span className="login-brand-name">Changepreneurship</span>
       </div>
 
-      <h2 id="register-dialog-title" className="text-2xl font-bold text-white text-center mb-1">Start your journey</h2>
-      <p className="text-gray-500 text-sm text-center mb-8">Free account — no credit card required</p>
+      <h2 id="register-dialog-title" className="login-title">{t('auth.register.title')}</h2>
+      <p id="register-dialog-description" className="login-sub">{t('auth.register.subtitle')}</p>
 
       {errors.general && (
-        <div className="mb-5 p-3 bg-red-500/10 border border-red-500/30 rounded-xl">
-          <p className="text-red-400 text-sm text-center">{errors.general}</p>
-        </div>
+        <div id="modal-register-error" className="login-error" role="alert">{errors.general}</div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label htmlFor="username" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">Username</label>
+      <form onSubmit={handleSubmit} noValidate className="login-form">
+        <div className="login-field">
+          <label htmlFor="username" className="login-label">{t('auth.register.username')}</label>
           <input
             type="text" id="username" name="username" autoComplete="username"
+            autoCapitalize="none" spellCheck={false}
             value={formData.username} onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
-            placeholder="choose_a_username" disabled={isLoading}
+            className="login-input" required minLength={3}
+            aria-invalid={Boolean(errors.username)}
+            aria-describedby={errors.username ? 'register-username-error' : 'register-username-hint'}
+            placeholder={t('auth.register.usernamePlaceholder')} disabled={isLoading}
           />
-          {errors.username && <p className="mt-1.5 text-xs text-red-400">{errors.username}</p>}
+          {errors.username
+            ? <p id="register-username-error" className="login-field-error" role="alert">{errors.username}</p>
+            : <p id="register-username-hint" className="login-hint">{copy.usernameHint}</p>}
         </div>
 
-        <div>
-          <label htmlFor="email" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">Email Address</label>
+        <div className="login-field">
+          <label htmlFor="email" className="login-label">{t('auth.register.email')}</label>
           <input
             type="email" id="email" name="email" autoComplete="email"
+            autoCapitalize="none" spellCheck={false}
             value={formData.email} onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
-            placeholder="email@example.com" disabled={isLoading}
+            className="login-input" placeholder={copy.emailPlaceholder}
+            disabled={isLoading} required
+            aria-invalid={Boolean(errors.email)}
+            aria-describedby={errors.email ? 'register-email-error' : undefined}
           />
-          {errors.email && <p className="mt-1.5 text-xs text-red-400">{errors.email}</p>}
+          {errors.email && <p id="register-email-error" className="login-field-error" role="alert">{errors.email}</p>}
         </div>
 
-        <div>
-          <label htmlFor="password" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">Password</label>
+        <div className="login-field">
+          <label htmlFor="password" className="login-label">{t('auth.register.password')}</label>
           <input
             type="password" id="password" name="password" autoComplete="new-password"
             value={formData.password} onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
+            className="login-input" required minLength={8}
+            aria-invalid={Boolean(errors.password)}
+            aria-describedby={errors.password ? 'register-password-error register-password-hint' : 'register-password-hint'}
             placeholder="••••••••" disabled={isLoading}
           />
-          {errors.password
-            ? <p className="mt-1.5 text-xs text-red-400">{errors.password}</p>
-            : <p className="mt-1 text-xs text-gray-600">Min 8 characters, letters and numbers</p>
-          }
+          {errors.password && <p id="register-password-error" className="login-field-error" role="alert">{errors.password}</p>}
+          <p id="register-password-hint" className="login-hint">{t('auth.register.passwordHint')}</p>
         </div>
 
-        <div>
-          <label htmlFor="confirmPassword" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">Confirm Password</label>
+        <div className="login-field">
+          <label htmlFor="confirmPassword" className="login-label">{t('auth.register.confirmPassword')}</label>
           <input
             type="password" id="confirmPassword" name="confirmPassword" autoComplete="new-password"
             value={formData.confirmPassword} onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
+            className="login-input" required
+            aria-invalid={Boolean(errors.confirmPassword)}
+            aria-describedby={errors.confirmPassword ? 'register-confirm-error' : undefined}
             placeholder="••••••••" disabled={isLoading}
           />
-          {errors.confirmPassword && <p className="mt-1.5 text-xs text-red-400">{errors.confirmPassword}</p>}
+          {errors.confirmPassword && <p id="register-confirm-error" className="login-field-error" role="alert">{errors.confirmPassword}</p>}
         </div>
 
+        <Link to="/privacy-notice" className="login-link">{copy.privacy}</Link>
         <button
           type="submit" disabled={isLoading}
-          className="w-full mt-2 bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 px-4 rounded-xl transition-all duration-200 flex items-center justify-center shadow-lg shadow-cyan-500/20"
+          className="login-btn"
         >
           {isLoading ? (
             <>
@@ -171,16 +185,17 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>
-              Creating Account...
+              {t('auth.register.submitting')}
             </>
-          ) : 'Create Free Account'}
+          ) : t('auth.register.submit')}
         </button>
+        <p className="login-hint">{copy.accountNote}</p>
       </form>
 
-      <p className="mt-6 text-center text-sm text-gray-500">
-        Already have an account?{' '}
-        <button onClick={onSwitchToLogin} className="text-cyan-400 hover:text-cyan-300 font-medium transition-colors">
-          Sign in
+      <p className="login-footer">
+        {t('auth.register.haveAccount')}{' '}
+        <button type="button" onClick={onSwitchToLogin} className="login-back">
+          {t('auth.register.signIn')}
         </button>
       </p>
     </div>
@@ -188,4 +203,3 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
 };
 
 export default RegisterForm;
-

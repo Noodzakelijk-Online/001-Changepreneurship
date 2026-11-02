@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+set -o pipefail
+cd /workspace/changepreneurship-backend
+report=/reports
+run_step() {
+  name=$1
+  shift
+  printf '\nSTART %s %s\n' "$name" "$(date -u +%FT%TZ)" | tee -a "$report/progress.log"
+  "$@" 2>&1 | tee "$report/$name.log"
+  printf 'PASS %s %s\n' "$name" "$(date -u +%FT%TZ)" | tee -a "$report/progress.log"
+}
+run_step versions sh -ec 'python --version; node --version; git --version; docker compose version; psql --version; python -m pytest --version'
+run_step frozen-install-check python -m pip install --no-index -r requirements.txt -r requirements-test.txt -c constraints-py315.txt
+run_step pip-check python -m pip check
+run_step taxonomy python ../scripts/check_onboarding_taxonomy_parity.py
+run_step import-smoke python -c 'import importlib; modules = ["src.main", "src.models.mvp_infrastructure", "src.models.mvp_logic", "src.routes.mvp_infrastructure", "src.routes.mvp_logic", "src.routes.mentor_sources", "src.services.action_engine", "src.services.assessment_to_mvp_adapter", "src.services.mentor_source_router", "src.services.mvp_journey_orchestrator", "src.services.mvp_policies", "src.services.path_decision_engine"]; [(importlib.import_module(module), print("OK import", module)) for module in modules]'
+run_step source-bootstrap env DATABASE_URL="$POSTGRES_RUNTIME_DATABASE_URL" python migrate_upgrade.py
+run_step pytest-non-postgres python -m pytest -p no:black -p no:flake8 -p no:mypy -n 4 tests --ignore-glob=tests/test_postgres_*.py --ignore=tests/test_exact_postgres_billing.py --ignore=tests/test_current_record_invariants.py --ignore=tests/test_data_retention.py --junitxml=/reports/non-postgres.xml -o cache_dir=/tmp/pytest-cache-nonpostgres -q -ra
+run_step pytest-postgres python -m pytest -p no:black -p no:flake8 -p no:mypy tests/test_postgres_*.py tests/test_exact_postgres_billing.py tests/test_current_record_invariants.py tests/test_data_retention.py --junitxml=/reports/postgres.xml -o cache_dir=/tmp/pytest-cache-postgres -q -ra
+printf 'BACKEND_SUITE_COMPLETE %s\n' "$(date -u +%FT%TZ)" | tee -a "$report/progress.log"

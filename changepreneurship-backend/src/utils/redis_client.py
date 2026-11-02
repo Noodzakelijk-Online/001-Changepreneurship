@@ -1,6 +1,7 @@
 import os
 import json
 import logging
+import math
 
 logger = logging.getLogger(__name__)
 
@@ -22,14 +23,59 @@ def get_redis_client():
             return None
         try:
             import redis
-            _redis_client = redis.Redis.from_url(
+            from redis.backoff import NoBackoff
+            from redis.retry import Retry
+
+            client = redis.Redis.from_url(
                 url,
                 decode_responses=True,
+                # Queue commands may have committed before a reply is lost.
+                # Surface uncertainty to caller recovery; never silently replay.
+                retry=Retry(NoBackoff(), 0),
+                # Preserve the wire protocol and response shapes used by Redis 5.
+                protocol=2,
+                legacy_responses=True,
                 socket_connect_timeout=REDIS_CONNECT_TIMEOUT_SECONDS,
                 socket_timeout=REDIS_SOCKET_TIMEOUT_SECONDS,
             )
+            # redis-py gives URL query options precedence over keyword arguments.
+            # Inspect the effective pool before any connection, preserving its
+            # host, credentials, DB and TLS configuration without logging them.
+            config = client.connection_pool.connection_kwargs
+            decode_responses = config.get("decode_responses")
+            decode_is_true = decode_responses is True or (
+                isinstance(decode_responses, str)
+                and decode_responses.lower() in {"true", "yes", "1"}
+            )
+            retries = (config.get("retry"), client.get_retry())
+            timeouts = (
+                (config.get("socket_connect_timeout"), REDIS_CONNECT_TIMEOUT_SECONDS),
+                (config.get("socket_timeout"), REDIS_SOCKET_TIMEOUT_SECONDS),
+            )
+            policy_matches = (
+                type(config.get("protocol")) is int
+                and config["protocol"] == 2
+                and config.get("legacy_responses") is True
+                and decode_is_true
+                and all(
+                    type(value) in (int, float)
+                    and math.isfinite(value) and value == expected
+                    for value, expected in timeouts
+                )
+                and all(
+                    isinstance(retry, Retry)
+                    and type(retry.get_retries()) is int
+                    and retry.get_retries() == 0
+                    for retry in retries
+                )
+            )
+            if not policy_matches:
+                client.close()
+                raise ValueError("Redis URL conflicts with the shared connection policy")
             # simple ping test
-            _redis_client.ping()
+            client.ping()
+            # Never expose an unvalidated or not-yet-connected client to callers.
+            _redis_client = client
             logger.info("[Redis] Connected")
         except ImportError:
             logger.warning("[Redis] redis package not installed (pip install redis)")

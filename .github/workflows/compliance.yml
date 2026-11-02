@@ -2,9 +2,9 @@ name: Dependency Licenses And SBOM
 
 on:
   push:
-    branches: [main]
+    branches: [main, inspection]
   pull_request:
-    branches: [main]
+    branches: [main, inspection]
   workflow_dispatch:
 
 permissions:
@@ -30,22 +30,22 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: '3.12'
+          python-version: '3.15'
           cache: pip
           cache-dependency-path: |
             changepreneurship-backend/requirements.txt
             changepreneurship-backend/requirements-test.txt
-            changepreneurship-backend/constraints-py312.txt
+            changepreneurship-backend/constraints-py315.txt
 
       - name: Set up pnpm
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
-          version: 12.13.0
+          package_json_file: changepreneurship-enhanced/package.json
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '26.12.0'
+          node-version: '26.12.1'
           cache: pnpm
           cache-dependency-path: changepreneurship-enhanced/pnpm-lock.yaml
 
@@ -56,13 +56,13 @@ jobs:
           "$RUNNER_TEMP/compliance-venv/bin/python" -m pip install \
             --disable-pip-version-check \
             --only-binary=:all: \
-            -c changepreneurship-backend/constraints-py312.txt \
+            -c changepreneurship-backend/constraints-py315.txt \
             pip==26.2.1
           "$RUNNER_TEMP/compliance-venv/bin/python" -m pip install \
             --disable-pip-version-check \
             --only-binary=:all: \
             -r changepreneurship-backend/requirements.txt \
-            -c changepreneurship-backend/constraints-py312.txt
+            -c changepreneurship-backend/constraints-py315.txt
           pnpm --dir changepreneurship-enhanced install \
             --frozen-lockfile \
             --prod \
@@ -74,7 +74,7 @@ jobs:
           BACKEND_WHEELS_IMAGE: changepreneurship-backend-wheels:${{ github.sha }}
           BACKEND_RUNTIME_IMAGE: changepreneurship-backend:${{ github.sha }}
           FRONTEND_BUILD_IMAGE: changepreneurship-frontend-build:${{ github.sha }}
-          NODE_BASE_IMAGE: node:26.12.0-alpine@sha256:6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5
+          NODE_BASE_IMAGE: node:26.12.1-alpine@sha256:40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64c74f80497af48797
         run: |
           set -euo pipefail
           docker build --target wheels \
@@ -195,12 +195,12 @@ jobs:
           python -m pip install \
             --disable-pip-version-check \
             --only-binary=:all: \
-            -c changepreneurship-backend/constraints-py312.txt \
+            -c changepreneurship-backend/constraints-py315.txt \
             pip-audit==2.10.1
           "$RUNNER_TEMP/compliance-venv/bin/python" -m pip check
           python -m pip_audit \
             --strict \
-            --path "$RUNNER_TEMP/compliance-venv/lib/python3.12/site-packages"
+            --path "$RUNNER_TEMP/compliance-venv/lib/python3.15/site-packages"
           pnpm --dir changepreneurship-enhanced audit --prod --audit-level low
           pnpm --dir changepreneurship-enhanced audit --audit-level high
           npm --prefix playwright audit --audit-level high

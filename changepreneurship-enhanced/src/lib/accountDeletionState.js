@@ -9,6 +9,9 @@ const DELETION_RETRY_CLASSIFICATIONS = Object.freeze(new Set([
   'deletion_cache_boundary_unconfirmed',
   'deletion_rate_limited',
 ]))
+const EXECUTION_PENDING_CODES = new Set([
+  'ai_execution_stop_pending', 'ai_execution_reconciliation_pending',
+])
 
 export const ACCOUNT_DELETION_RECEIPT_STORAGE_KEY =
   'changepreneurship_account_deletion_receipt_v1'
@@ -201,6 +204,9 @@ export function readDeletionOperationState(
         && envelope.recovery_retry_not_before <= envelope?.expires_at
         ? envelope.recovery_retry_not_before
         : undefined
+    // Optional v5 display hint; it grants no retry or completion authority.
+    const executionPending = envelope?.execution_pending == null ? null
+      : EXECUTION_PENDING_CODES.has(envelope.execution_pending) ? envelope.execution_pending : undefined
     const retryDeadlineMatchesClassification = (
       retryClassification === 'deletion_rate_limited'
         ? retryNotBefore !== null && retryNotBefore !== undefined
@@ -216,6 +222,8 @@ export function readDeletionOperationState(
       || retryClassification === undefined
       || retryNotBefore === undefined
       || recoveryRetryNotBefore === undefined
+      || executionPending === undefined
+      || (executionPending !== null && retryClassification !== null)
       || !retryDeadlineMatchesClassification
       || !sanitizeDeletionOperationId(envelope?.session_generation)
       || !ownerSession
@@ -240,9 +248,30 @@ export function readDeletionOperationState(
       recoveryRetryNotBefore,
       retryClassification,
       retryNotBefore,
+      ...(executionPending ? { executionPending } : {}),
     })
   } catch {
     try { storage.removeItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY) } catch {}
+    return null
+  }
+}
+
+export function storeDeletionExecutionPending(
+  value,
+  ownerSession,
+  { storage = browserStorage('sessionStorage'), now = Date.now() } = {},
+) {
+  if (!EXECUTION_PENDING_CODES.has(value) || !ownerSession?.hasActiveSession || !storage) return null
+  const state = readDeletionOperationState(ownerSession, storage, now)
+  if (!state) return null
+  try {
+    const envelope = JSON.parse(storage.getItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY) || 'null')
+    storage.setItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY, JSON.stringify({
+      ...envelope, execution_pending: value, retry_classification: null, retry_not_before: null,
+    }))
+    return readDeletionOperationState(ownerSession, storage, now)?.executionPending === value ? value : null
+  } catch {
+    // Preserve the original operation key, even when its display hint failed.
     return null
   }
 }
@@ -310,6 +339,7 @@ export function storeDeletionOperationRetryClassification(
       ...envelope,
       retry_classification: value,
       retry_not_before: retryNotBefore,
+      execution_pending: null,
     }))
     return readDeletionOperationState(ownerSession, storage, now)
       ?.retryClassification === value

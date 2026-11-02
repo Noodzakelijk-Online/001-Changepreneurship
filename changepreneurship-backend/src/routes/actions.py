@@ -15,13 +15,21 @@ Endpoints:
   POST /api/v1/actions/outreach/draft   ΓÇö draft outreach message
 """
 import logging
+import hashlib
+import json
 
 from flask import Blueprint, request, jsonify
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from src.services.user_action_service import (
     ActionPayloadAcknowledgementError,
+    UserFitActionBlocked,
     UserActionService,
+)
+from src.services.action_venture_binding import ActionVentureBinding, ActionVentureBindingError
+from src.services.commitment_gate_service import (
+    COMMITMENT_DISCLOSURE_VERSION,
+    CommitmentConfirmationRequired,
 )
 from src.services.micromentor_integration import (
     MicroMentorIntegration,
@@ -41,6 +49,17 @@ logger = logging.getLogger(__name__)
 actions_bp = Blueprint('actions', __name__)
 
 _action_service = UserActionService()
+
+
+def _venture_binding_conflict():
+    from src.models.assessment import db
+    db.session.rollback()
+    return jsonify({
+        'error': 'The venture linked to this action needs review. Create and approve a new action.',
+        'error_code': 'ACTION_VENTURE_BINDING_INVALID',
+    }), 409
+
+
 _mentor_integration = MicroMentorIntegration()
 _AMBIGUOUS_DELIVERY_ERRORS = frozenset({
     "resolution must be DELIVERED or NOT_DELIVERED",
@@ -298,6 +317,9 @@ def _action_payload(action, status_code: int = 200, **extra):
     """Return canonical action wrapper plus read-only legacy aliases."""
     action_dict = action.to_dict() if action else None
     payload = {'action': action_dict, **extra}
+    if (action is not None and action.workspace_id is not None
+        and UserActionService.pending_proposal_needs_refresh(action)):
+        payload['renewal_blocked'] = 'WORKSPACE_REVIEW_REQUIRED'
     if action_dict:
         payload.update({
             'id': action_dict.get('id'),
@@ -394,6 +416,13 @@ def propose_action():
             external_platform=external_platform,
         )
         created = True
+    except ActionVentureBindingError:
+        return _venture_binding_conflict()
+    except UserFitActionBlocked:
+        return jsonify({
+            'error': 'This action is paused by your current venture guidance.',
+            'error_code': 'USER_FIT_ACTION_BLOCKED',
+        }), 409
     except ValueError as exc:
         # Idempotent duplicate: return the existing proposed action instead of
         # breaking repeated UI clicks or retrying E2E flows.
@@ -413,10 +442,9 @@ def propose_action():
     # P1-2: Record TaskRecord PROPOSED (non-blocking)
     try:
         from src.services.vos_record_service import VentureOperatingRecordService
-        from src.models.venture_record import VentureRecord
         _vos = VentureOperatingRecordService()
-        _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
-        _vos.record_action_proposed(user.id, _v.id if _v else None, action)
+        _v_id = ActionVentureBinding.for_action(action, user.id).venture_id
+        _vos.record_action_proposed(user.id, _v_id, action)
     except Exception:
         logger.warning('[Actions] VOS propose wiring failed user_id=%d', user.id)
 
@@ -447,6 +475,8 @@ def approve_action(action_id):
             actor=f'user:{user.id}',
             acknowledged_content_hash=data.get('acknowledged_content_hash'),
         )
+    except ActionVentureBindingError:
+        return _venture_binding_conflict()
     except ActionPayloadAcknowledgementError:
         return jsonify({
             'error': (
@@ -454,6 +484,18 @@ def approve_action(action_id):
                 'before approving'
             ),
             'error_code': 'ACTION_PAYLOAD_ACKNOWLEDGEMENT_REQUIRED',
+        }), 409
+    except CommitmentConfirmationRequired as exc:
+        return jsonify({
+            'error': 'Confirm this high-consequence decision before approval.',
+            'error_code': 'COMMITMENT_CONFIRMATION_REQUIRED',
+            'commitment_type': exc.commitment_type,
+            'disclosure_version': COMMITMENT_DISCLOSURE_VERSION,
+        }), 409
+    except UserFitActionBlocked:
+        return jsonify({
+            'error': 'This action is paused by your current venture guidance.',
+            'error_code': 'USER_FIT_ACTION_BLOCKED',
         }), 409
     except ValueError as exc:
         logger.warning(
@@ -471,10 +513,8 @@ def approve_action(action_id):
     _plan_records = None
     try:
         from src.services.vos_record_service import VentureOperatingRecordService
-        from src.models.venture_record import VentureRecord
         _vos = VentureOperatingRecordService()
-        _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
-        _v_id = _v.id if _v else None
+        _v_id = ActionVentureBinding.for_action(action, user.id).venture_id
         _vos.record_action_approved(user.id, _v_id, action)
 
         # S5-2: For operating plan approvals, create the full set of VOS records.
@@ -797,10 +837,12 @@ def record_outcome(action_id):
         from datetime import date
 
         from src.models.ecosystem import EvidenceLedgerEntry
-        from src.models.venture_record import VentureRecord
         from src.services.evidence_analysis_service import EvidenceAnalysisService
         from src.services.vos_record_service import VentureOperatingRecordService
 
+        _venture_id = ActionVentureBinding.for_action(
+            action, user.id, require_legacy_evidence=True,
+        ).venture_id
         action = _action_service.record_outcome(
             action_id=action_id,
             outcome=outcome,
@@ -812,10 +854,6 @@ def record_outcome(action_id):
             action.outcome_summary = outcome_summary
 
         _vos = VentureOperatingRecordService()
-        _venture = VentureRecord.query.filter_by(user_id=user.id).order_by(
-            VentureRecord.id.desc()
-        ).first()
-        _venture_id = _venture.id if _venture else None
         _ev_id = None
         _src_ver = None  # source_version not critical here
 
@@ -921,6 +959,8 @@ def record_outcome(action_id):
             )
 
         db.session.commit()
+    except ActionVentureBindingError:
+        return _venture_binding_conflict()
     except Exception as exc:
         db.session.rollback()
         logger.error(
@@ -990,9 +1030,9 @@ def sync_from_venture_state():
         return jsonify(error), status_code
 
     try:
+        from src.models.assessment import db, lock_user_rows_for_update
         from src.services.venture_state_service import VentureStateService
         from src.models.user_action import UserAction
-        from src.models.assessment import db
 
         vs_svc = VentureStateService()
         state = vs_svc.get_or_compute(user.id)
@@ -1029,9 +1069,15 @@ def sync_from_venture_state():
 
         action_type = nra.get('type', 'VALIDATE_PHASE')
         phase_id = nra.get('phase_id') or nra.get('phase')
+        scope_data = {'venture_id': state['venture_id']} if state.get('venture_id') is not None else {}
+        binding = ActionVentureBinding.from_data(user.id, scope_data)
         base_source_version = (state.get('source_version') or {}).get('inputs_hash')
-        action_contract_version = 'post_journey_action_contract_v2' if state.get('journey_stage') == 'POST_JOURNEY' else 'action_contract_v1'
-        source_version = f'{base_source_version or "no-input-hash"}:{action_contract_version}'
+        action_contract_version = 'post_journey_action_contract_v3' if state.get('journey_stage') == 'POST_JOURNEY' else 'action_contract_v2'
+        source_version = hashlib.sha256(json.dumps({
+            'inputs_hash': base_source_version,
+            'contract': action_contract_version,
+            'venture_id': binding.venture_id,
+        }, sort_keys=True).encode('utf-8')).hexdigest()
         rationale = nra.get('message', 'Action required by your venture state.')
 
         # S2-2: Map VentureState action types → canonical CEO-doc UserAction types.
@@ -1082,44 +1128,9 @@ def sync_from_venture_state():
         }
         title = _TITLE_MAP.get(canonical_type) or rationale[:100]
 
-        # Check for existing open action with same phase_id + canonical_type
-        # P0-1: removed REVIEWED, QUEUED from open_statuses
-        open_statuses = ('PROPOSED', 'APPROVED', 'EXECUTING', 'MANUAL_SEND_REQUIRED', 'CONNECTION_REQUIRED', 'STALE')
-        existing = UserAction.query.filter(
-            UserAction.user_id == user.id,
-            UserAction.phase_id == phase_id,
-            UserAction.action_type == canonical_type,
-            UserAction.approval_status.in_(open_statuses),
-        ).order_by(UserAction.proposed_at.desc()).first()
-
-        stale_replaced = False
-        created = True
-
-        if existing:
-            existing_data = existing.action_data or {}
-            existing_plan = existing_data.get('next_30_60_90') or {}
-            post_journey_plan_missing = (
-                state.get('journey_stage') == 'POST_JOURNEY'
-                and not (existing_plan.get('total_items') or existing_plan.get('days_0_30'))
-            )
-            if existing.source_version == source_version and not existing.is_stale and not post_journey_plan_missing:
-                # Idempotent: same venture state version, return as-is
-                return jsonify({'action': existing.to_dict(), 'created': False, 'stale_replaced': False}), 200
-            else:
-                # Source version changed — mark old one stale via transition() to maintain audit trail
-                if existing.approval_status not in ('STALE',) and existing.can_transition_to('STALE'):
-                    existing.is_stale = True
-                    existing.transition('STALE', actor='system', data={
-                        'reason': 'venture_state_version_changed',
-                        'old_source_version': existing.source_version,
-                        'new_source_version': source_version,
-                    })
-                    db.session.commit()
-                stale_replaced = True
-                created = True
-
-        # Create the new canonical action
+        # Build once so ambiguity checks use the ordinary proposal-retry identity.
         action_data = {
+            **scope_data,
             'phase_id': phase_id,
             'derived_from_venture_state': True,
             'vs_action_type': action_type,
@@ -1139,17 +1150,110 @@ def sync_from_venture_state():
             'evidence_basis': state.get('evidence_basis') or [],
             'risk_basis': state.get('risk_basis') or [],
         }
+
+        # Serialize against ordinary proposals/approval/erasure on the owner,
+        # then refresh the dependent action after its row lock is acquired.
+        if not lock_user_rows_for_update([user.id]):
+            db.session.rollback()
+            return jsonify({'error': 'Action owner is no longer available'}), 409
+
+        # A newer personal duplicate cannot hide an older peer-review hold.
+        # Resolve scope explicitly: malformed/unknown binding is a conflict,
+        # not proof that the workspace work belongs to another venture.
+        workspace_pending = UserAction.query.filter(
+            UserAction.user_id == user.id, UserAction.phase_id == phase_id,
+            UserAction.action_type == canonical_type,
+            UserAction.approval_status.in_(('PROPOSED', 'REVIEWED')),
+            UserAction.workspace_id.is_not(None),
+        ).order_by(UserAction.proposed_at.desc(), UserAction.id.desc()).populate_existing().with_for_update()
+        for candidate in workspace_pending.yield_per(100):
+            if ActionVentureBinding.from_data(user.id, candidate.action_data).venture_id == binding.venture_id:
+                return _action_payload(candidate, created=False, stale_replaced=False,
+                    renewal_blocked='WORKSPACE_REVIEW_REQUIRED')
+
+        execution_hold = _action_service.find_sync_execution_hold(
+            user.id, phase_id, canonical_type, binding.venture_id,
+        )
+        if execution_hold is not None:
+            return _action_payload(execution_hold, created=False, stale_replaced=False,
+                renewal_blocked='ACTION_RESOLUTION_REQUIRED',
+                source_refresh_required=bool(execution_hold.is_stale
+                    or execution_hold.source_version != source_version))
+
+        ambiguous_retry = _action_service.find_unresolved_delivery_retry(user.id, canonical_type, action_data)
+        if ambiguous_retry is not None:
+            if ActionVentureBinding.from_data(user.id, ambiguous_retry.action_data).venture_id != binding.venture_id:
+                raise ActionVentureBindingError()
+            return _action_payload(ambiguous_retry, created=False, stale_replaced=False,
+                renewal_blocked='AMBIGUOUS_DELIVERY_REQUIRES_RESOLUTION',
+                source_refresh_required=bool(ambiguous_retry.is_stale
+                    or ambiguous_retry.source_version != source_version))
+
+        # Check for existing open action with same phase_id + canonical_type
+        # REVIEWED is read-only legacy compatibility, never a newly created state.
+        open_statuses = ('PROPOSED', 'REVIEWED', 'APPROVED', 'EXECUTING', 'MANUAL_SEND_REQUIRED', 'CONNECTION_REQUIRED', 'STALE')
+        existing_candidates = UserAction.query.filter(
+            UserAction.user_id == user.id,
+            UserAction.phase_id == phase_id,
+            UserAction.action_type == canonical_type,
+            UserAction.approval_status.in_(open_statuses),
+            # Matching workspace pending rows returned above. Proven different
+            # venture work must remain untouched rather than being retired.
+            (UserAction.workspace_id.is_(None)
+                | UserAction.approval_status.not_in(('PROPOSED', 'REVIEWED'))),
+        ).order_by(UserAction.proposed_at.desc(), UserAction.id.desc()).populate_existing().with_for_update()
+        existing = None
+        for candidate in existing_candidates.yield_per(100):
+            if ActionVentureBinding.from_data(user.id, candidate.action_data).venture_id == binding.venture_id:
+                existing = candidate
+                break
+
+        stale_replaced = False
+        created = True
+
+        if existing:
+            existing_data = existing.action_data or {}
+            existing_plan = existing_data.get('next_30_60_90') or {}
+            post_journey_plan_missing = (
+                state.get('journey_stage') == 'POST_JOURNEY'
+                and not (existing_plan.get('total_items') or existing_plan.get('days_0_30'))
+            )
+            proposal_needs_refresh = UserActionService.pending_proposal_needs_refresh(existing)
+            if (existing.source_version == source_version and not existing.is_stale
+                and existing.approval_status != 'STALE' and not proposal_needs_refresh
+                and not post_journey_plan_missing):
+                # Idempotent: same venture state version, return as-is
+                return jsonify({'action': existing.to_dict(), 'created': False, 'stale_replaced': False}), 200
+            else:
+                # Source version changed — mark old one stale via transition() to maintain audit trail
+                if existing.approval_status not in ('STALE',) and existing.can_transition_to('STALE'):
+                    inputs_changed = existing.source_version != source_version or post_journey_plan_missing
+                    existing.is_stale = bool(existing.is_stale or inputs_changed)
+                    existing.transition('STALE', actor='system', data={
+                        'reason': 'proposal_review_expired' if proposal_needs_refresh and not existing.is_stale
+                            else 'venture_state_version_changed',
+                        'old_source_version': existing.source_version,
+                        'new_source_version': source_version,
+                    })
+                    # Retire and replace atomically; insertion failure must not
+                    # commit retirement without a replacement proposal.
+                stale_replaced = True
+                created = True
+
+        # Create the new canonical action from the checked snapshot.
         new_action = UserAction(
             user_id=user.id,
             action_type=canonical_type,
             title=title,
             rationale=rationale,
             action_data=action_data,
+            content_hash=UserAction.compute_content_hash(canonical_type, action_data),
             phase_id=phase_id,
             source=nra.get('source') or 'venture_state',
             source_version=source_version,
             is_stale=False,
             approval_status='PROPOSED',
+            expires_at=UserActionService.pending_review_deadline(),
             audit_trail=[{
                 'event': 'PROPOSED',
                 'source': nra.get('source') or 'venture_state',
@@ -1166,7 +1270,10 @@ def sync_from_venture_state():
             'stale_replaced': stale_replaced,
         }), 201 if created else 200
 
+    except ActionVentureBindingError:
+        return _venture_binding_conflict()
     except Exception as exc:
+        db.session.rollback()
         logger.error(
             '[Actions] sync_from_venture_state failed user_id=%s error_type=%s',
             user.id,
@@ -1224,15 +1331,16 @@ def execute_action(action_id):
         if action_after and getattr(action_after, 'approval_status', '') == 'MANUAL_SEND_REQUIRED':
             try:
                 from src.services.vos_record_service import VentureOperatingRecordService
-                from src.models.venture_record import VentureRecord
                 _vos = VentureOperatingRecordService()
-                _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
-                _vos.record_manual_execution_started(user.id, _v.id if _v else None, action_after)
+                _v_id = ActionVentureBinding.for_action(action_after, user.id).venture_id
+                _vos.record_manual_execution_started(user.id, _v_id, action_after)
             except Exception:
                 logger.warning('[Actions] VOS execute wiring failed user_id=%d', user.id)
 
         status_code = 202 if result.get('artifact', {}).get('execution_pending') else 200
         return jsonify(result), status_code
+    except ActionVentureBindingError:
+        return _venture_binding_conflict()
     except ActionPayloadAcknowledgementError:
         return jsonify({
             'error': (
@@ -1240,6 +1348,18 @@ def execute_action(action_id):
                 'Review it again before execution.'
             ),
             'error_code': 'ACTION_PAYLOAD_ACKNOWLEDGEMENT_REQUIRED',
+        }), 409
+    except CommitmentConfirmationRequired as exc:
+        return jsonify({
+            'error': 'Confirm this high-consequence decision before execution.',
+            'error_code': 'COMMITMENT_CONFIRMATION_REQUIRED',
+            'commitment_type': exc.commitment_type,
+            'disclosure_version': COMMITMENT_DISCLOSURE_VERSION,
+        }), 409
+    except UserFitActionBlocked:
+        return jsonify({
+            'error': 'This action is paused by your current venture guidance.',
+            'error_code': 'USER_FIT_ACTION_BLOCKED',
         }), 409
     except ValueError as exc:
         logger.warning(
@@ -1349,6 +1469,8 @@ def confirm_manual_execution(action_id):
         )
 
         return jsonify(result), 200
+    except ActionVentureBindingError:
+        return _venture_binding_conflict()
     except ValueError as exc:
         logger.warning(
             '[Actions] confirm_manual_execution rejected user_id=%s '

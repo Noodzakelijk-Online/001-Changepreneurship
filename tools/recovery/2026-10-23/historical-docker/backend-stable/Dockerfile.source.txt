@@ -1,0 +1,10 @@
+# Local-only parent; launcher verifies its immutable image ID before building.
+FROM cp-backend-full-gate:20261020-bash
+USER root
+WORKDIR /deps
+COPY requirements.txt requirements-test.txt constraints-py315.txt ./
+RUN python -m pip install --no-cache-dir -r requirements.txt -r requirements-test.txt -c constraints-py315.txt && python -m pip check
+ENV PYTHONDONTWRITEBYTECODE=1
+WORKDIR /workspace/changepreneurship-backend
+ENTRYPOINT []
+CMD ["python", "--version"]

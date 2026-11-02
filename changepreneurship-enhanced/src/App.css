@@ -1,9 +1,19 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+/* Scan source, never previous dist assets or build diagnostics. */
+@source "./";
+@source "../index.html";
 @import "tw-animate-css";
+@import "./styles/experience.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --color-navy: #15313c;
+  --color-success: #14735c;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.55;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -42,139 +52,53 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  /* Changepreneurship Dark Theme with Orange/Black */
-  --background: #0a0a0a;
-  --foreground: #ffffff;
-  --card: #1a1a1a;
-  --card-foreground: #ffffff;
-  --popover: #1a1a1a;
-  --popover-foreground: #ffffff;
-  --primary: #ed8936;
-  --primary-foreground: #000000;
-  --secondary: #2a2a2a;
-  --secondary-foreground: #ffffff;
-  --muted: #2a2a2a;
-  --muted-foreground: #a0a0a0;
-  --accent: #c05621;
-  --accent-foreground: #ffffff;
-  --destructive: #ef4444;
-  --border: #333333;
-  --input: #2a2a2a;
-  --ring: #ed8936;
-  --chart-1: #ed8936;
-  --chart-2: #c05621;
-  --chart-3: #7b341e;
-  --chart-4: #4a6da7;
-  --chart-5: #2a4a7f;
-  --sidebar: #1a1a1a;
-  --sidebar-foreground: #ffffff;
-  --sidebar-primary: #ed8936;
-  --sidebar-primary-foreground: #000000;
-  --sidebar-accent: #2a2a2a;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #333333;
-  --sidebar-ring: #ed8936;
+  color-scheme: light;
+  --radius: 0.75rem;
+  --background: #f5f7f9;
+  --foreground: #15313c;
+  --card: #ffffff;
+  --card-foreground: #15313c;
+  --popover: #ffffff;
+  --popover-foreground: #15313c;
+  --primary: #087f75;
+  --primary-foreground: #ffffff;
+  --secondary: #eaf0f3;
+  --secondary-foreground: #15313c;
+  --muted: #edf2f5;
+  --muted-foreground: #536775;
+  --accent: #e7f5f2;
+  --accent-foreground: #06695f;
+  --destructive: #b53640;
+  --border: #dce5e9;
+  --input: #c7d5dc;
+  --ring: #087f75;
+  --chart-1: #087f75;
+  --chart-2: #15313c;
+  --chart-3: #758fa0;
+  --chart-4: #a96c17;
+  --chart-5: #b53640;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #15313c;
+  --sidebar-primary: #087f75;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e7f5f2;
+  --sidebar-accent-foreground: #06695f;
+  --sidebar-border: #dce5e9;
+  --sidebar-ring: #087f75;
 }
-
-.dark {
-  --background: #0a0a0a;
-  --foreground: #ffffff;
-  --card: #1a1a1a;
-  --card-foreground: #ffffff;
-  --popover: #1a1a1a;
-  --popover-foreground: #ffffff;
-  --primary: #ed8936;
-  --primary-foreground: #000000;
-  --secondary: #2a2a2a;
-  --secondary-foreground: #ffffff;
-  --muted: #2a2a2a;
-  --muted-foreground: #a0a0a0;
-  --accent: #c05621;
-  --accent-foreground: #ffffff;
-  --destructive: #ef4444;
-  --border: #333333;
-  --input: #2a2a2a;
-  --ring: #ed8936;
-  --chart-1: #ed8936;
-  --chart-2: #c05621;
-  --chart-3: #7b341e;
-  --chart-4: #4a6da7;
-  --chart-5: #2a4a7f;
-  --sidebar: #1a1a1a;
-  --sidebar-foreground: #ffffff;
-  --sidebar-primary: #ed8936;
-  --sidebar-primary-foreground: #000000;
-  --sidebar-accent: #2a2a2a;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #333333;
-  --sidebar-ring: #ed8936;
-}
-
 @layer base {
-  * {
-    @apply border-border outline-ring/50;
-  }
-  body {
-    @apply bg-background text-foreground;
-  }
+  * { @apply border-border outline-ring/50; box-sizing: border-box; }
+  body { @apply bg-background text-foreground; margin: 0; font-family: "Segoe UI", Inter, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 16px; line-height: 1.6; }
+  button, input, select, textarea { font: inherit; }
+  button, summary, [role="button"] { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 3px solid #087f75; outline-offset: 3px; }
+  ::selection { background: #c8eae4; color: #15313c; }
 }
-
-/* Futuristic Animations */
-@keyframes glow-pulse {
-  0%, 100% {
-    opacity: 0.5;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@keyframes float {
-  0%, 100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-20px);
-  }
-}
-
-@keyframes shimmer {
-  0% {
-    background-position: -1000px 0;
-  }
-  100% {
-    background-position: 1000px 0;
-  }
-}
-
-.animate-glow {
-  animation: glow-pulse 3s ease-in-out infinite;
-}
-
-.animate-float {
-  animation: float 6s ease-in-out infinite;
-}
-
-.delay-1000 {
-  animation-delay: 1s;
-}
-
-/* Scrollbar styling for dark theme */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-::-webkit-scrollbar-track {
-  background: #0a0a0a;
-}
-
-::-webkit-scrollbar-thumb {
-  background: linear-gradient(to bottom, #06b6d4, #a855f7);
-  border-radius: 5px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(to bottom, #22d3ee, #c084fc);
+html { scroll-padding-top: 88px; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #f5f7f9; }
+::-webkit-scrollbar-thumb { background: #b9c9d1; border: 2px solid #f5f7f9; border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }

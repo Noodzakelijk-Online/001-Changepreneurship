@@ -1,0 +1,35 @@
+name: Feature request
+description: Suggest a product or developer experience improvement.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: "Do not include passwords, tokens, real founder/customer information, or other private data. Use synthetic examples."
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: What need or limitation would this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed approach
+      description: Describe a possible improvement and how you would know it works.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Expected user impact
+      description: Who benefits, and how would the change help?
+  - type: textarea
+    id: considerations
+    attributes:
+      label: Privacy, security, or operational considerations
+      description: Note relevant data, access, external service, deployment, and rollback effects.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

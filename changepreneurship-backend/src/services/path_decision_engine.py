@@ -29,8 +29,20 @@ Reroute message template (CEO Section 3.4):
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 import logging
+from src.services.capacity_thresholds import (
+    OVERLOAD_HOURS,
+    SUSTAINABLE_HOURS,
+    is_operational_overload,
+)
+from src.services.venture_priority_order import (
+    PRIORITY_SAFETY_LEGAL, PRIORITY_STABILITY, PRIORITY_CONTRADICTIONS,
+    PRIORITY_IDEA_CLARITY, PRIORITY_MARKET_EVIDENCE, PRIORITY_BUSINESS_MODEL,
+    PRIORITY_OPERATIONAL_CAPACITY, PRIORITY_SUPPORT_CAPABILITY,
+    PRIORITY_COMMUNICATION, PRIORITY_ACCELERATION, PRIORITY_DEFAULT,
+    get_routing_priority_order,
+)
 
-from src.models.mvp_infrastructure import FounderReadinessProfile
+from src.models.mvp_infrastructure import VentureReadinessSnapshot
 from src.services.contradiction_detector import (
     ContradictionDetector,
     CONTRADICTION_LEVEL_SOFT, CONTRADICTION_LEVEL_HARD,
@@ -39,6 +51,7 @@ from src.services.phase1_rule_engine import (
     LEVEL_HEALTHY, LEVEL_OK, LEVEL_WARNING,
     LEVEL_SOFT_BLOCK, LEVEL_HARD_BLOCK, LEVEL_HARD_STOP,
 )
+from src.services.overperformance_verification import score_overperformance_verification
 
 logger = logging.getLogger(__name__)
 
@@ -78,18 +91,6 @@ OVERPERFORMANCE_POLISHED = 'POLISHED_UNREALITY'
 OVERPERFORMANCE_BURNOUT = 'BURNOUT_PERFORMANCE'
 OVERPERFORMANCE_AI_INFLATE = 'AI_INFLATION'
 
-# Priority levels for routing (CEO Section 3.4)
-PRIORITY_SAFETY_LEGAL = 1
-PRIORITY_STABILITY = 2
-PRIORITY_CONTRADICTIONS = 3
-PRIORITY_IDEA_CLARITY = 4
-PRIORITY_MARKET_EVIDENCE = 5
-PRIORITY_BUSINESS_MODEL = 6
-PRIORITY_OPERATIONAL_CAPACITY = 7
-PRIORITY_ACCELERATION = 8
-PRIORITY_DEFAULT = 9
-
-
 @dataclass
 class PathDecision:
     route: str
@@ -127,7 +128,7 @@ class RerouteMessage:
 @dataclass
 class RoutingDecision:
     category: str                       # One of the 21 route constants
-    priority_level: int                 # 1-9 (which CEO priority triggered this)
+    priority_level: int                 # 1-11 (which canonical routing priority triggered this)
     allowed_actions: List[str]
     blocked_actions: List[dict]         # [{action, reason, unlock}]
     next_action: NextAction
@@ -161,7 +162,7 @@ class PathDecisionEngine:
     def __init__(self):
         self._contradiction_detector = ContradictionDetector()
 
-    def decide(self, profile: FounderReadinessProfile) -> PathDecision:
+    def decide(self, profile: VentureReadinessSnapshot) -> PathDecision:
         """Basic MVP readiness route used by the PR #6 infrastructure layer."""
         dimensions = {name: profile.get_dimension(name) for name in profile.DIMENSIONS}
 
@@ -544,7 +545,7 @@ class PathDecisionEngine:
         # PRIORITY 5: Market Evidence
         # -----------------------------------------------------------
         market_level = int(founder_profile.get('market_validity_level', 0))
-        if market_level >= LEVEL_HARD_BLOCK and current_phase >= 2:
+        if market_level >= LEVEL_SOFT_BLOCK and current_phase >= 2:
             return self._make_decision(
                 category=ROUTE_CUSTOMER_DISCOVERY,
                 priority_level=PRIORITY_MARKET_EVIDENCE,
@@ -572,6 +573,35 @@ class PathDecisionEngine:
             )
 
         # -----------------------------------------------------------
+        # PRIORITY 6: Business model coherence
+        # -----------------------------------------------------------
+        business_model_level = int(founder_profile.get('business_model_level') or 0)
+        if business_model_level >= LEVEL_HARD_BLOCK:
+            return self._make_decision(
+                category=ROUTE_VALIDATE,
+                priority_level=PRIORITY_BUSINESS_MODEL,
+                blocked_actions=[{
+                    'action': 'paid_or_scaled_execution',
+                    'reason': 'The current business model is not coherent enough to support costly execution.',
+                    'unlock': 'Clarify who pays, for what value, and how delivery remains feasible.',
+                }],
+                allowed_actions=['business_model_review', 'free_customer_research', 'assumption_testing'],
+                next_action=NextAction(
+                    type='BUSINESS_MODEL_REVIEW',
+                    description='Clarify how the venture creates, delivers, and captures value before scaling.',
+                    success_criteria='A specific customer, value proposition, revenue logic, and delivery path are documented.',
+                ),
+                is_reroute=True,
+                reroute_message=RerouteMessage(
+                    detected='Business model coherence is not yet established',
+                    why='Scaling an untested model can turn unresolved assumptions into avoidable costs.',
+                    blocked_action='paid or scaled execution',
+                    allowed_action='free research, model clarification, and assumption testing',
+                    unlock_condition='Document and test the key customer, value, revenue, and delivery assumptions.',
+                ),
+            )
+
+        # -----------------------------------------------------------
         # PRIORITY 7: Operational Capacity (overload detection)
         # -----------------------------------------------------------
         time_level = int(founder_profile.get('time_capacity_level', 0))
@@ -580,15 +610,11 @@ class PathDecisionEngine:
         # Fallback: derive from raw responses when profile not yet computed
         if not overload and time_level == LEVEL_HEALTHY:
             hours = int(responses.get('weekly_available_hours', 0))
-            burnout_signals = responses.get('burnout_signals', [])
             has_customers = (
                 responses.get('has_paying_customers')
                 or responses.get('paying_customers_exist')
             )
-            if hours >= 80:
-                overload = True
-            elif hours >= 60 and burnout_signals and has_customers:
-                overload = True
+            overload = is_operational_overload(hours, has_customers)
 
         if overload or time_level == LEVEL_HARD_BLOCK:
             return self._make_decision(
@@ -597,7 +623,10 @@ class PathDecisionEngine:
                 blocked_actions=[{
                     'action': 'new_market_expansion',
                     'reason': 'Adding scope while overloaded increases failure risk.',
-                    'unlock': 'Document 3 core processes and reduce weekly hours to under 50.',
+                    'unlock': (
+                        'Document 3 core processes and reduce weekly hours to under '
+                        f'{SUSTAINABLE_HOURS}.'
+                    ),
                 }],
                 allowed_actions=['process_documentation', 'delegation_planning', 'stabilisation'],
                 next_action=NextAction(
@@ -606,21 +635,96 @@ class PathDecisionEngine:
                         'Document your 3 most critical processes. '
                         'This is the fastest path to sustainable growth.'
                     ),
-                    success_criteria='3 processes documented, workload reduced to < 50h/week.',
+                    success_criteria=(
+                        '3 processes documented, workload reduced to '
+                        f'< {SUSTAINABLE_HOURS}h/week.'
+                    ),
                     estimated_time='2-4 weeks',
                 ),
                 is_reroute=True,
                 reroute_message=RerouteMessage(
-                    detected='Operational overload (60+ hours/week with existing customers)',
+                    detected=(
+                        f'Operational overload ({OVERLOAD_HOURS}+ hours/week '
+                        'with existing customers)'
+                    ),
                     why='Adding more scope to an overloaded operation accelerates failure, not growth.',
                     blocked_action='new product features, new market expansion, new hiring',
                     allowed_action='process documentation, delegation planning, systems design',
-                    unlock_condition='Weekly hours below 50 AND 3 core processes documented.',
+                    unlock_condition=(
+                        f'Weekly hours below {SUSTAINABLE_HOURS} AND '
+                        '3 core processes documented.'
+                    ),
                 ),
             )
 
         # -----------------------------------------------------------
-        # PRIORITY 8: Overperformance detection
+        # PRIORITY 8: Support and capability gaps
+        # -----------------------------------------------------------
+        dimensions = founder_profile.get('dimensions') or {}
+        support = dimensions.get('support_network') or dimensions.get('network_mentorship') or {}
+        support_status = str(support.get('status', '')).lower()
+        support_level = founder_profile.get('network_mentorship_level', support.get('level'))
+        support_needed = (
+            support_status in {'weak', 'critical'}
+            and (support.get('confidence') in {'medium', 'high'} or support.get('blocker_flag'))
+        ) or (
+            support_level is not None and int(support_level) >= 3
+        )
+        if support_needed:
+            return self._make_decision(
+                category=ROUTE_FIND_MENTOR,
+                priority_level=PRIORITY_SUPPORT_CAPABILITY,
+                blocked_actions=[{
+                    'action': 'high_commitment_execution',
+                    'reason': 'A relevant support or capability gap should be addressed before increasing commitment.',
+                    'unlock': 'Identify and consult an appropriate mentor, specialist, or experienced partner.',
+                }],
+                allowed_actions=['mentor_search_free', 'specialist_referral', 'free_research', 'planning'],
+                next_action=NextAction(
+                    type='FIND_MENTOR_OR_CAPABILITY',
+                    description='Find the right mentor or specialist to close the most important capability gap.',
+                    success_criteria='A suitable support person is identified and a feedback conversation is arranged.',
+                ),
+                is_reroute=True,
+                reroute_message=RerouteMessage(
+                    detected='A support or capability gap is slowing responsible progress',
+                    why='Targeted support can reduce blind spots without overwhelming the founder with more work.',
+                    blocked_action='high-commitment execution',
+                    allowed_action='free preparation, research, and support-seeking',
+                    unlock_condition='Get relevant feedback or document a practical plan for the missing capability.',
+                ),
+            )
+
+        # PRIORITY 9: Communication readiness (only when explicitly assessed)
+        communication = dimensions.get('communication_ability') or founder_profile.get('communication_ability') or {}
+        communication_status = str(communication.get('status', '')).lower() if isinstance(communication, dict) else ''
+        if communication_status in {'weak', 'critical'} and communication.get('confidence') in {'medium', 'high'}:
+            return self._make_decision(
+                category=ROUTE_CLARIFY,
+                priority_level=PRIORITY_COMMUNICATION,
+                blocked_actions=[{
+                    'action': 'external_pitch_or_high_stakes_outreach',
+                    'reason': 'Communication readiness needs support before high-stakes outreach.',
+                    'unlock': 'Practice a concise explanation and validate it in a low-stakes conversation.',
+                }],
+                allowed_actions=['communication_practice', 'low_stakes_conversations', 'written_preparation'],
+                next_action=NextAction(
+                    type='PRACTICE_VENTURE_COMMUNICATION',
+                    description='Practice explaining the venture simply before beginning high-stakes outreach.',
+                    success_criteria='Explain the problem, intended user, and value in a short practice conversation.',
+                ),
+                is_reroute=True,
+                reroute_message=RerouteMessage(
+                    detected='An assessed communication-readiness gap',
+                    why='A little practice can make feedback conversations clearer and less stressful.',
+                    blocked_action='high-stakes outreach',
+                    allowed_action='practice, written preparation, and low-stakes conversations',
+                    unlock_condition='Complete a practice conversation and review what was clear or confusing.',
+                ),
+            )
+
+        # -----------------------------------------------------------
+        # PRIORITY 10: Overperformance / responsible acceleration
         # -----------------------------------------------------------
         overperformance = self._detect_overperformance(session_data or {}, founder_profile)
         if overperformance and overperformance.signal_type == OVERPERFORMANCE_BURNOUT:
@@ -650,8 +754,59 @@ class PathDecisionEngine:
                 verification_tasks=overperformance.verification_tasks,
             )
 
+        if overperformance and overperformance.signal_type in {
+            OVERPERFORMANCE_POLISHED, OVERPERFORMANCE_AI_INFLATE,
+        }:
+            return self._make_decision(
+                category=ROUTE_REAL_WORLD_TASK,
+                priority_level=PRIORITY_ACCELERATION,
+                blocked_actions=[{
+                    'action': action,
+                    'reason': (
+                        'High self-reported readiness has not yet been verified '
+                        'through the weighted evidence check.'
+                    ),
+                    'unlock': 'Complete the overperformance verification route and preserve all existing hard gates.',
+                } for action in (
+                    'paid_product_development', 'hiring', 'loans', 'leases',
+                    'investor_outreach', 'public_launch',
+                    'external_ready_pitch_materials', 'regulated_activity', 'scaling',
+                )],
+                allowed_actions=[
+                    'low_cost_customer_validation',
+                    'internal_planning',
+                    'evidence_collection',
+                    'reflection_and_follow_up_questions',
+                ],
+                next_action=NextAction(
+                    type='VERIFY_OVERPERFORMANCE',
+                    description=(
+                        'Your assessment suggests unusually high readiness. '
+                        'We will verify the strongest claims before high-commitment steps, '
+                        'while keeping low-risk progress available.'
+                    ),
+                    success_criteria=(
+                        'Self-report, consistency, completed actions, external evidence, '
+                        'and reliability over time meet the verification standard.'
+                    ),
+                ),
+                is_reroute=True,
+                reroute_message=RerouteMessage(
+                    detected='High self-reported readiness needs verification',
+                    why=(
+                        'A high assessment score is promising, but it is not by itself '
+                        'proof of sustainable capability or external demand.'
+                    ),
+                    blocked_action='high-cost, external, regulated, or difficult-to-reverse commitments',
+                    allowed_action='low-cost validation, internal planning, and evidence collection',
+                    unlock_condition='Complete the missing verification checks; legal, financial, and phase gates still apply.',
+                ),
+                overperformance_signal=overperformance.signal_type,
+                verification_tasks=overperformance.verification_tasks,
+            )
+
         # -----------------------------------------------------------
-        # PRIORITY 9: Default routing (no blockers)
+        # PRIORITY 11: Default routing (no higher-priority concern)
         # -----------------------------------------------------------
         return self._default_routing(founder_profile, responses, current_phase, overperformance)
 
@@ -734,6 +889,9 @@ class PathDecisionEngine:
         time_to_complete_sec = int(session_data.get('completion_time_seconds', 999))
         stress_level = int(founder_profile.get('personal_stability_level', 0))
         hours = float(session_data.get('weekly_hours_reported', 20))
+        verification = score_overperformance_verification(
+            session_data.get('overperformance_components')
+        )
 
         # Fast completion + perfect score ΓåÆ polished or AI-inflated
         if time_to_complete_sec < 180 and overall == 0:
@@ -760,13 +918,44 @@ class PathDecisionEngine:
                 ],
             )
 
-        # Genuinely good profile
-        if overall == 0 and not burnout_signal and not overload_signal:
+        # High self-reported readiness is not genuine overperformance until
+        # every weighted component is present and external evidence is strong
+        # enough to corroborate the claims.
+        if overall <= 1 and not burnout_signal and not overload_signal:
+            if verification.is_verified:
+                return OverperformanceSignal(
+                    signal_type=OVERPERFORMANCE_GENUINE,
+                    confidence='HIGH',
+                    reasoning=(
+                        'High self-reported readiness is supported by consistency, '
+                        'behavior, external evidence, and longitudinal reliability.'
+                    ),
+                    verification_tasks=[],
+                )
+
+            user_facing_verification_tasks = {
+                'self_report_quality': 'Clarify one important answer with a specific example from your experience.',
+                'internal_consistency': 'Review whether your goals, available time and planned commitments fit together.',
+                'behavioral_completion': 'Complete one small practical step that moves the idea beyond planning.',
+                'external_evidence': 'Bring in confirmation from outside the platform, such as customer feedback, a commitment or a completed action.',
+                'longitudinal_reliability': 'Revisit your plan after some time and note what has stayed true or changed.',
+            }
+            tasks = [
+                user_facing_verification_tasks[component]
+                for component in verification.missing_components
+                if component in user_facing_verification_tasks
+            ]
+            if verification.is_complete and not verification.is_verified:
+                tasks.append(
+                    'Strengthen external evidence and review the weighted verification result before high-commitment actions.'
+                )
             return OverperformanceSignal(
-                signal_type=OVERPERFORMANCE_GENUINE,
-                confidence='MEDIUM',
-                reasoning='Solid profile across all dimensions.',
-                verification_tasks=[],
+                signal_type=OVERPERFORMANCE_POLISHED,
+                confidence='LOW' if not verification.is_complete else 'MEDIUM',
+                reasoning=(
+                    'High self-reported readiness is not yet supported by the complete weighted verification standard.'
+                ),
+                verification_tasks=tasks,
             )
 
         return None
@@ -837,14 +1026,4 @@ class PathDecisionEngine:
 
     def get_routing_priority_order(self) -> list:
         """Returns the CEO-defined priority order as a human-readable list."""
-        return [
-            (PRIORITY_SAFETY_LEGAL,        'Safety and legality'),
-            (PRIORITY_STABILITY,           'Personal and financial stability'),
-            (PRIORITY_CONTRADICTIONS,      'Contradictions and data quality'),
-            (PRIORITY_IDEA_CLARITY,        'Idea clarity'),
-            (PRIORITY_MARKET_EVIDENCE,     'Market evidence'),
-            (PRIORITY_BUSINESS_MODEL,      'Business model coherence'),
-            (PRIORITY_OPERATIONAL_CAPACITY,'Operational capacity'),
-            (PRIORITY_ACCELERATION,        'Acceleration opportunities'),
-            (PRIORITY_DEFAULT,             'Next normal question (default)'),
-        ]
+        return get_routing_priority_order()

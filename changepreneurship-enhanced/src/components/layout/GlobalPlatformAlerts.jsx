@@ -49,8 +49,14 @@ function buildAlerts(phases, blockers, pendingCount, stalePhases) {
     });
   });
 
-  // 2. Canonical phase-gate BLOCKED states
+  // 2. Actual phase blockers. Ordinary future prerequisite locks are already
+  // visible on the roadmap; they must not look like a crisis on first arrival.
   phases.forEach(p => {
+    const predecessor = phases.find(previous => previous.order === p.order - 1);
+    const ordinaryFutureLock = p.assessment_id == null && predecessor
+      && predecessor.status !== 'VALIDATED_COMPLETE'
+      && p.lock_reason === `Complete ${predecessor.name} first`;
+    if (ordinaryFutureLock) return;
     if (p.status === 'BLOCKED') {
       alerts.push({
         id: `phase_blocker_${p.id}`,
@@ -161,39 +167,39 @@ export default function GlobalPlatformAlerts() {
 
   const STYLES = {
     blocker: {
-      bar:    'bg-red-950/90 border-b border-red-500/30',
-      icon:   <AlertTriangle aria-hidden="true" className="h-4 w-4 text-red-400 shrink-0" />,
-      text:   'text-red-200',
-      btn:    'text-red-300 hover:text-red-100 border-red-500/30 hover:border-red-400/50',
+      bar:    'bg-red-50 border-b border-red-500/30',
+      icon:   <AlertTriangle aria-hidden="true" className="h-4 w-4 text-red-700 shrink-0" />,
+      text:   'text-red-700',
+      btn:    'text-red-700 hover:text-red-700 border-red-500/30 hover:border-red-400/50',
     },
     stale: {
-      bar:    'bg-slate-900/95 border-b border-slate-700/50',
-      icon:   <Clock aria-hidden="true" className="h-4 w-4 text-slate-400 shrink-0" />,
-      text:   'text-slate-300',
-      btn:    'text-slate-400 hover:text-slate-200 border-slate-600/50 hover:border-slate-500',
+      bar:    'bg-card border-b border-border',
+      icon:   <Clock aria-hidden="true" className="h-4 w-4 text-muted-foreground shrink-0" />,
+      text:   'text-foreground',
+      btn:    'text-muted-foreground hover:text-foreground border-border hover:border-border',
     },
     pending: {
-      bar:    'bg-indigo-950/80 border-b border-indigo-500/20',
-      icon:   <ClipboardList aria-hidden="true" className="h-4 w-4 text-indigo-400 shrink-0" />,
-      text:   'text-indigo-200',
-      btn:    'text-indigo-300 hover:text-indigo-100 border-indigo-500/30 hover:border-indigo-400/50',
+      bar:    'bg-accent border-b border-primary/20',
+      icon:   <ClipboardList aria-hidden="true" className="h-4 w-4 text-primary shrink-0" />,
+      text:   'text-primary',
+      btn:    'text-primary hover:text-primary border-primary/30 hover:border-primary/50',
     },
     contradiction: {
-      bar:    'bg-yellow-950/80 border-b border-yellow-500/20',
-      icon:   <Zap aria-hidden="true" className="h-4 w-4 text-yellow-400 shrink-0" />,
-      text:   'text-yellow-200',
-      btn:    'text-yellow-300 hover:text-yellow-100 border-yellow-500/30 hover:border-yellow-400/50',
+      bar:    'bg-yellow-50 border-b border-yellow-500/20',
+      icon:   <Zap aria-hidden="true" className="h-4 w-4 text-amber-800 shrink-0" />,
+      text:   'text-amber-800',
+      btn:    'text-amber-800 hover:text-amber-800 border-yellow-500/30 hover:border-yellow-400/50',
     },
   };
 
   const s = STYLES[top.type] || STYLES.stale;
 
   return (
-    <div className={`w-full pl-14 pr-4 py-2.5 md:px-4 flex items-center gap-3 ${s.bar} backdrop-blur-sm z-40`}>
+    <div className={`w-full px-4 py-2.5 flex flex-wrap items-center gap-3 ${s.bar} z-40`}>
       {s.icon}
       <p
         role={top.type === 'blocker' ? 'alert' : 'status'}
-        className={`flex-1 text-xs leading-snug ${s.text}`}
+        className={`flex-1 min-w-48 text-sm leading-snug ${s.text}`}
       >
         {top.message}
       </p>
@@ -210,14 +216,14 @@ export default function GlobalPlatformAlerts() {
         {top.dismissKey && (
           <button
             onClick={() => setDismissed(prev => new Set([...prev, top.dismissKey]))}
-            className="text-slate-600 hover:text-slate-400 transition-colors"
+            className="text-muted-foreground hover:text-muted-foreground transition-colors"
             aria-label="Dismiss"
           >
             <X aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         )}
         {visible.length > 1 && (
-          <span className="text-[10px] text-slate-600">+{visible.length - 1} more</span>
+          <span className="text-xs text-muted-foreground">+{visible.length - 1} more</span>
         )}
       </div>
     </div>

@@ -222,7 +222,8 @@ def _install_fake_stripe(monkeypatch, create):
     clients = []
 
     class FakeStripeClient:
-        def __init__(self, api_key):
+        def __init__(self, api_key, *, stripe_version):
+            assert stripe_version == "2026-02-25.clover"
             self.api_key = api_key
             clients.append(self)
 
@@ -249,7 +250,7 @@ def _install_fake_stripe(monkeypatch, create):
     return fake_stripe
 
 
-def _create_checkout(app, monkeypatch, *, credits=50, session_id="cs_1"):
+def _create_checkout(app, monkeypatch, *, credits=50, session_id="cs_1", legacy=False):
     captured = {}
 
     def create(**kwargs):
@@ -267,6 +268,11 @@ def _create_checkout(app, monkeypatch, *, credits=50, session_id="cs_1"):
             credits,
         )
         intent = CreditCheckoutIntent.query.one()
+        if legacy:
+            # Explicit fixture for a checkout created before cent-exact billing.
+            # Do not change the service's default for any other test.
+            intent.reversal_calculation_version = 'legacy_whole_credit'
+            db.session.commit()
         intent_data = {
             "checkout_key": intent.checkout_key,
             "user_id": intent.user_id,
@@ -1613,7 +1619,7 @@ def test_partial_refund_lifecycle_is_idempotent_and_success_is_permanent(
 
 
 @pytest.mark.parametrize("refund_amount", range(1, 10))
-def test_sub_credit_refund_never_over_revokes_or_deepens_liability(
+def test_legacy_sub_credit_refund_never_over_revokes_or_deepens_liability(
     app,
     client,
     monkeypatch,
@@ -1624,6 +1630,7 @@ def test_sub_credit_refund_never_over_revokes_or_deepens_liability(
         app,
         monkeypatch,
         credits=100,
+        legacy=True,
     )
     assert _post_event(client, monkeypatch, _paid_event(intent)).status_code == 200
     with app.app_context():
@@ -1666,7 +1673,7 @@ def test_sub_credit_refund_never_over_revokes_or_deepens_liability(
         assert checkout.reconciliation_required is False
 
 
-def test_cumulative_partial_refunds_revoke_only_at_full_credit_boundaries(
+def test_legacy_cumulative_partial_refunds_revoke_only_at_full_credit_boundaries(
     app,
     client,
     monkeypatch,
@@ -1676,6 +1683,7 @@ def test_cumulative_partial_refunds_revoke_only_at_full_credit_boundaries(
         app,
         monkeypatch,
         credits=100,
+        legacy=True,
     )
     assert _post_event(client, monkeypatch, _paid_event(intent)).status_code == 200
 
@@ -1726,7 +1734,7 @@ def test_cumulative_partial_refunds_revoke_only_at_full_credit_boundaries(
             assert CreditAccount.query.one().balance == 150 - expected_reversed
 
 
-def test_fractional_refund_hold_release_remains_nonblocking(
+def test_legacy_fractional_refund_hold_release_remains_nonblocking(
     app,
     client,
     monkeypatch,
@@ -1736,6 +1744,7 @@ def test_fractional_refund_hold_release_remains_nonblocking(
         app,
         monkeypatch,
         credits=100,
+        legacy=True,
     )
     assert _post_event(client, monkeypatch, _paid_event(intent)).status_code == 200
     pending = _post_event(
@@ -1782,7 +1791,7 @@ def test_fractional_refund_hold_release_remains_nonblocking(
         assert checkout.reconciliation_required is False
 
 
-def test_terminal_fractional_refund_does_not_block_new_checkout(
+def test_legacy_terminal_fractional_refund_does_not_block_new_checkout(
     app,
     client,
     monkeypatch,
@@ -1792,6 +1801,7 @@ def test_terminal_fractional_refund_does_not_block_new_checkout(
         app,
         monkeypatch,
         credits=100,
+        legacy=True,
     )
     assert _post_event(client, monkeypatch, _paid_event(intent)).status_code == 200
     fractional = _post_event(
@@ -1827,7 +1837,7 @@ def test_terminal_fractional_refund_does_not_block_new_checkout(
         assert current.status == CHECKOUT_STATUS_OPEN
 
 
-def test_terminal_fractional_refund_does_not_block_privacy_deletion(
+def test_legacy_terminal_fractional_refund_does_not_block_privacy_deletion(
     app,
     client,
     monkeypatch,
@@ -1837,6 +1847,7 @@ def test_terminal_fractional_refund_does_not_block_privacy_deletion(
         app,
         monkeypatch,
         credits=100,
+        legacy=True,
     )
     assert _post_event(client, monkeypatch, _paid_event(intent)).status_code == 200
     fractional = _post_event(
@@ -1866,7 +1877,7 @@ def test_terminal_fractional_refund_does_not_block_privacy_deletion(
         assert CreditLedgerEntry.query.count() == 0
 
 
-def test_fractional_hold_released_after_erasure_restores_settled_status(
+def test_legacy_fractional_hold_released_after_erasure_restores_settled_status(
     app,
     client,
     monkeypatch,
@@ -1876,6 +1887,7 @@ def test_fractional_hold_released_after_erasure_restores_settled_status(
         app,
         monkeypatch,
         credits=100,
+        legacy=True,
     )
     assert _post_event(client, monkeypatch, _paid_event(intent)).status_code == 200
     pending = _post_event(
@@ -1923,7 +1935,7 @@ def test_fractional_hold_released_after_erasure_restores_settled_status(
         assert CreditLedgerEntry.query.count() == 0
 
 
-def test_fractional_refunds_after_erasure_do_not_create_false_liability(
+def test_legacy_fractional_refunds_after_erasure_do_not_create_false_liability(
     app,
     client,
     monkeypatch,
@@ -1933,6 +1945,7 @@ def test_fractional_refunds_after_erasure_do_not_create_false_liability(
         app,
         monkeypatch,
         credits=100,
+        legacy=True,
     )
     assert _post_event(client, monkeypatch, _paid_event(intent)).status_code == 200
     deleted = _post_delete(client, monkeypatch)
@@ -2055,7 +2068,7 @@ def test_full_refund_creates_negative_liability_when_credits_were_spent(
         assert info == {
             "error": "INSUFFICIENT_CREDITS",
             "balance": -30,
-            "required": 1,
+        "required": "0.025",
         }
 
 
@@ -2222,7 +2235,7 @@ def test_unmapped_refund_is_retryable_then_reconciles_after_completion(
     assert after_mapping.json["reversed_credits"] == 10
 
 
-def test_refund_with_purchase_metadata_can_arrive_before_completion(
+def test_legacy_refund_with_purchase_metadata_can_arrive_before_completion(
     app,
     client,
     monkeypatch,
@@ -2232,6 +2245,7 @@ def test_refund_with_purchase_metadata_can_arrive_before_completion(
         app,
         monkeypatch,
         credits=100,
+        legacy=True,
     )
     with app.app_context():
         durable_intent = CreditCheckoutIntent.query.one()

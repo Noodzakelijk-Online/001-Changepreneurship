@@ -15,7 +15,9 @@ from secrets import token_hex
 from sqlalchemy import and_, or_
 
 from src.models.assessment import db, lock_user_rows_for_update
+from src.models.data_consent_log import CATEGORY_OUTCOME_FOLLOWUP, get_user_consent_status
 from src.models.notification import NotificationReminder
+from src.models.venture_outcomes import FollowUpRecord
 from src.services.owner_audit_service import record_owner_event
 from src.services.notification_service import NotificationService
 from src.utils.redis_client import get_redis_client
@@ -84,6 +86,9 @@ class NotificationReminderWorker:
             return "idle"
 
         try:
+            reminder = self._authorize_claimed_delivery(reminder, token)
+            if reminder is None:
+                return "cancelled"
             NotificationService.emit(
                 reminder.user_id,
                 kind="REMINDER",
@@ -114,6 +119,60 @@ class NotificationReminderWorker:
                 type(exc).__name__,
             )
             return "persistence_failed"
+
+    @staticmethod
+    def _authorize_claimed_delivery(
+        claimed_reminder: NotificationReminder,
+        token: str,
+    ) -> NotificationReminder | None:
+        """Hold the owner lock through outcome-consent recheck and notification emit."""
+        if (claimed_reminder.data or {}).get("purpose") != "OUTCOME_FOLLOWUP":
+            return claimed_reminder
+        reminder = NotificationReminderWorker._lock_claimed_reminder(
+            claimed_reminder.id, token
+        )
+        if reminder is None:
+            db.session.rollback()
+            return None
+        reminder_data = reminder.data or {}
+        if reminder_data.get("purpose") != "OUTCOME_FOLLOWUP":
+            # The owner lock acquired above remains held for the caller's emit.
+            return reminder
+
+        follow_up_id = reminder_data.get("follow_up_id")
+        follow_up = None
+        if isinstance(follow_up_id, int) and not isinstance(follow_up_id, bool):
+            follow_up = FollowUpRecord.query.filter_by(
+                id=follow_up_id,
+                user_id=reminder.user_id,
+            ).with_for_update().first()
+        consent = get_user_consent_status(reminder.user_id, for_update=True)
+        if (
+            follow_up is None
+            or follow_up.status not in {"SCHEDULED", "DUE"}
+            or not consent.get(CATEGORY_OUTCOME_FOLLOWUP, False)
+        ):
+            reminder.status = "CANCELLED"
+            reminder.claim_token = None
+            reminder.claimed_at = None
+            reminder.cancelled_at = datetime.utcnow()
+            reminder.updated_at = datetime.utcnow()
+            if follow_up and follow_up.status in {"SCHEDULED", "DUE"}:
+                follow_up.status = "CANCELLED"
+            record_owner_event(
+                user_id=reminder.user_id,
+                event_type="reminder.cancelled",
+                resource_type="notification_reminder",
+                resource_id=reminder.id,
+                actor_kind="WORKER",
+                metadata={"status": "CANCELLED"},
+            )
+            db.session.commit()
+            return None
+        # Keep this transaction open: NotificationService.emit commits the
+        # notification while holding this same user-row lock, serializing it
+        # against any concurrent consent revocation.
+        return reminder
 
     @staticmethod
     def _claim_due(now: datetime) -> tuple[NotificationReminder | None, str | None]:
@@ -218,6 +277,19 @@ class NotificationReminderWorker:
         else:
             reminder.status = "DELIVERED"
             result = "delivered"
+        reminder_data = reminder.data or {}
+        if reminder_data.get("purpose") == "OUTCOME_FOLLOWUP":
+            follow_up_id = reminder_data.get("follow_up_id")
+            if isinstance(follow_up_id, int) and not isinstance(follow_up_id, bool):
+                follow_up = FollowUpRecord.query.filter_by(
+                    id=follow_up_id,
+                    user_id=reminder.user_id,
+                    status="SCHEDULED",
+                ).with_for_update().first()
+                if follow_up is not None:
+                    follow_up.status = "DUE"
+                    follow_up.sent_at = now
+                    follow_up.attempt_count += 1
         record_owner_event(
             user_id=reminder.user_id,
             event_type="reminder.delivery_recorded",

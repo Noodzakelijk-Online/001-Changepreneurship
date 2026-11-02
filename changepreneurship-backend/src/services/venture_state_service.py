@@ -14,7 +14,8 @@ POST /api/v1/venture/state/refresh force-recomputes and caches.
 Architecture:
   compute(user_id) → VentureStateSnapshot (DB cache) → returned as dict
 
-Dependencies (read-only, never writes except to VentureStateSnapshot):
+Dependencies (read-only; persistence is limited to the cache and derived
+cross-phase invalidation audit events):
   Assessment, AssessmentResponse, VentureRecord,
   FounderReadinessProfile, MarketValidityReport, BusinessPillarsBlueprint,
   ConceptTestResult, VentureEnvironment, PrototypeTestResult,
@@ -33,8 +34,13 @@ from src.models.assessment import (
     lock_user_rows_for_update,
 )
 from src.models.user_action import UserAction, BlockerEvent
+from src.services.venture_priority_order import priority_for_dimension
 from src.models.venture_record import VentureRecord, EVIDENCE_STRENGTH_ORDER
-from src.models.ecosystem import VentureStateSnapshot, EvidenceLedgerEntry
+from src.models.ecosystem import (
+    EvidenceLedgerEntry,
+    PhaseInvalidationLog,
+    VentureStateSnapshot,
+)
 logger = logging.getLogger(__name__)
 
 POST_JOURNEY_FALLBACK_LINK = {'url': '/post-journey'}
@@ -175,7 +181,7 @@ class VentureStateService:
         deliverables = self._get_deliverable_statuses(user_id, venture_id)
 
         # Venture mode
-        venture_mode = self._determine_venture_mode(phase_gates, blockers)
+        venture_mode = self._determine_venture_mode(phase_gates, blockers, user_id, venture_id)
 
         # Next required action
         next_action = self._compute_next_action(
@@ -278,7 +284,7 @@ class VentureStateService:
 
         # T7: Enrich deliverables with stale_reasons and state version
         enriched_deliverables = self._enrich_deliverables(
-            deliverables, phase_gates, evidence_summary, source_version
+            deliverables, phase_gates, evidence_summary, source_version, user_id
         )
 
         not_ready_for = self._compute_not_ready_for(
@@ -779,9 +785,10 @@ class VentureStateService:
         try:
             from src.models.market_research import MarketValidityReport
             q = MarketValidityReport.query.filter_by(user_id=user_id)
-            if venture_id:
-                q = q.filter_by(venture_id=venture_id)
-            rec = q.order_by(MarketValidityReport.generated_at.desc()).first()
+            # No active venture does not make archived ventures current. Only
+            # legacy records explicitly unassigned to a venture may remain.
+            q = q.filter_by(venture_id=venture_id)
+            rec = q.order_by(MarketValidityReport.generated_at.desc(), MarketValidityReport.id.desc()).first()
             deliverables['phase_3'] = self._deliverable_dict(rec, 'MarketValidityReport')
         except Exception:
             deliverables['phase_3'] = self._no_deliverable()
@@ -790,9 +797,8 @@ class VentureStateService:
         try:
             from src.models.business_pillars import BusinessPillarsBlueprint
             q = BusinessPillarsBlueprint.query.filter_by(user_id=user_id)
-            if venture_id:
-                q = q.filter_by(venture_id=venture_id)
-            rec = q.order_by(BusinessPillarsBlueprint.generated_at.desc()).first()
+            q = q.filter_by(venture_id=venture_id)
+            rec = q.order_by(BusinessPillarsBlueprint.generated_at.desc(), BusinessPillarsBlueprint.id.desc()).first()
             deliverables['phase_4'] = self._deliverable_dict(rec, 'BusinessPillarsBlueprint')
         except Exception:
             deliverables['phase_4'] = self._no_deliverable()
@@ -801,9 +807,8 @@ class VentureStateService:
         try:
             from src.models.concept_testing import ConceptTestResult
             q = ConceptTestResult.query.filter_by(user_id=user_id)
-            if venture_id:
-                q = q.filter_by(venture_id=venture_id)
-            rec = q.order_by(ConceptTestResult.generated_at.desc()).first()
+            q = q.filter_by(venture_id=venture_id)
+            rec = q.order_by(ConceptTestResult.generated_at.desc(), ConceptTestResult.id.desc()).first()
             deliverables['phase_5'] = self._deliverable_dict(rec, 'ConceptTestResult')
         except Exception:
             deliverables['phase_5'] = self._no_deliverable()
@@ -812,9 +817,8 @@ class VentureStateService:
         try:
             from src.models.business_development import VentureEnvironment
             q = VentureEnvironment.query.filter_by(user_id=user_id)
-            if venture_id:
-                q = q.filter_by(venture_id=venture_id)
-            rec = q.order_by(VentureEnvironment.generated_at.desc()).first()
+            q = q.filter_by(venture_id=venture_id)
+            rec = q.order_by(VentureEnvironment.generated_at.desc(), VentureEnvironment.id.desc()).first()
             deliverables['phase_6'] = self._deliverable_dict(rec, 'VentureEnvironment')
         except Exception:
             deliverables['phase_6'] = self._no_deliverable()
@@ -823,9 +827,8 @@ class VentureStateService:
         try:
             from src.models.prototype_testing import PrototypeTestResult
             q = PrototypeTestResult.query.filter_by(user_id=user_id)
-            if venture_id:
-                q = q.filter_by(venture_id=venture_id)
-            rec = q.order_by(PrototypeTestResult.generated_at.desc()).first()
+            q = q.filter_by(venture_id=venture_id)
+            rec = q.order_by(PrototypeTestResult.generated_at.desc(), PrototypeTestResult.id.desc()).first()
             deliverables['phase_7'] = self._deliverable_dict(rec, 'PrototypeTestResult')
         except Exception:
             deliverables['phase_7'] = self._no_deliverable()
@@ -859,6 +862,7 @@ class VentureStateService:
         phase_gates: Dict[str, Any],
         evidence_summary: Dict[str, Any],
         source_version: Dict[str, Any],
+        user_id: int,
     ) -> Dict[str, Any]:
         """
         T7: Enrich each deliverable with stale metadata so the frontend
@@ -878,6 +882,28 @@ class VentureStateService:
             'phase_6': 'business_development',
             'phase_7': 'business_prototype_testing',
         }
+
+        # Keep the dashboard's venture-state snapshot aligned with the
+        # deliverables API: a validated, approved document is not externally
+        # ready until the professional-review check has passed. Fail closed
+        # when that check cannot be completed.
+        review_available = False
+        review_blocked = False
+        try:
+            from src.services.professional_review_service import ProfessionalReviewService
+
+            review_result = ProfessionalReviewService().detect_for_user(user_id)
+            review_available = True
+            review_blocked = bool(review_result.get('is_regulated'))
+        except Exception as exc:
+            logger.error(
+                '[VentureState] professional-review status check failed user_id=%s error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
+
+        from src.services.deliverable_enrichment_service import normalize_deliverable_status
+
         enriched = {}
         for dk, dv in deliverables.items():
             entry = dict(dv)
@@ -887,10 +913,13 @@ class VentureStateService:
 
             stale_reasons = []
             if dv.get('exists'):
-                # If phase regressed from VALIDATED_COMPLETE, deliverable is stale
-                if dv.get('status') == 'APPROVED' and gate_status == 'DRAFT_COMPLETE':
+                # A previously approved artifact is no longer current when its
+                # own gate regresses or an upstream prerequisite becomes blocked.
+                if dv.get('status') == 'APPROVED' and gate_status in {
+                    'DRAFT_COMPLETE', 'BLOCKED'
+                }:
                     stale_reasons.append(
-                        f'Phase gate regressed to DRAFT_COMPLETE — deliverable generated from older validated state.'
+                        f'Phase gate is {gate_status} — deliverable is not supported by the current validated state.'
                     )
                     entry['status'] = 'STALE'
                 if dv.get('invalidated_at'):
@@ -905,7 +934,22 @@ class VentureStateService:
                     )
             entry['stale_reasons'] = stale_reasons
             entry['current_state_version'] = source_version.get('inputs_hash')
-            entry['effective_status'] = entry.get('status') or 'MISSING'
+            status = normalize_deliverable_status(entry.get('status'))
+            external_candidate = (
+                status == 'APPROVED'
+                and gate_status == 'VALIDATED_COMPLETE'
+            )
+            external_ready = external_candidate and review_available and not review_blocked
+            if external_ready:
+                status = 'EXTERNAL_READY'
+            elif external_candidate and review_blocked:
+                status = 'BLOCKED'
+            elif external_candidate and not review_available:
+                status = 'NEEDS_REVIEW'
+
+            entry['effective_status'] = status
+            entry['external_ready'] = external_ready
+            entry['professional_review_blocked'] = review_blocked or not review_available
             enriched[dk] = entry
         return enriched
 
@@ -914,31 +958,55 @@ class VentureStateService:
     # ------------------------------------------------------------------
 
     def _determine_venture_mode(
-        self, phase_gates: Dict[str, Any], blockers: List[Dict[str, Any]]
+        self,
+        phase_gates: Dict[str, Any],
+        blockers: List[Dict[str, Any]],
+        user_id: int,
+        venture_id: Optional[int],
     ) -> str:
         """
         CONTINUE | PAUSE | PIVOT | STOP | SCALE
-        Determined by Phase 5/7 decisions and active hard blockers.
+        Determined by the Phase 7 decision and active hard blockers.
         """
         # HARD_STOP blocker → PAUSE immediately
         hard_stop = any(b['level'] >= 5 for b in blockers)
         if hard_stop:
             return 'PAUSE'
 
-        # Phase 7 result
+        # Phase 7 result. A reviewed report's decision, not phase completion
+        # alone, determines whether the venture should scale.
         phase7 = phase_gates.get('business_prototype_testing', {})
-        # T4-fix: SCALE only after Phase 7 VALIDATED_COMPLETE.
-        # DRAFT_COMPLETE = form done but evidence/validation pending — still CONTINUE.
         if phase7.get('status') == 'VALIDATED_COMPLETE':
-            return 'SCALE'
-
-        # Phase 5 pivot/stop signal (check ConceptTestResult.decision)
-        try:
-            from src.models.concept_testing import ConceptTestResult
-            # Get the most recent result — we can't easily filter by user here
-            # without venture_id, so rely on the deliverables dict instead.
-        except Exception:
-            pass
+            try:
+                from src.models.prototype_testing import PrototypeTestResult
+                result = None
+                if venture_id is not None:
+                    result = (
+                        PrototypeTestResult.query
+                        .filter_by(user_id=user_id, venture_id=venture_id)
+                        .order_by(PrototypeTestResult.generated_at.desc())
+                        .first()
+                    )
+                decision_modes = {
+                    'SCALE_CAREFULLY': 'SCALE',
+                    'PIVOT': 'PIVOT',
+                    'PAUSE': 'PAUSE',
+                    'STOP': 'STOP',
+                    'FIX_OPERATIONS': 'CONTINUE',
+                    'REVISE_PRICING': 'CONTINUE',
+                    'REVISE_CUSTOMER': 'CONTINUE',
+                    'REVISE_PRODUCT': 'CONTINUE',
+                    'SEEK_FUNDING': 'CONTINUE',
+                    'REMAIN_STABLE': 'CONTINUE',
+                }
+                if (result and result.invalidated_at is None
+                        and result.deliverable_status == 'APPROVED'):
+                    return decision_modes.get(result.decision, 'CONTINUE')
+            except Exception as exc:
+                logger.warning(
+                    '[VentureState] phase 7 decision lookup failed '
+                    'user_id=%d error_type=%s', user_id, type(exc).__name__
+                )
 
         return 'CONTINUE'
 
@@ -1195,7 +1263,11 @@ class VentureStateService:
           requires_approval, source, blocks, unlocks
         plus legacy fields (priority, phase, message) for backwards compat.
 
-        CEO Priority order:
+        Shared routing priorities resolve which concern takes precedence among
+        simultaneous blockers. The phase-gate order below remains a separate
+        workflow rule: a priority tier does not declare a phase complete.
+
+        Workflow order:
           1. HARD_STOP blocker
           2. HARD_BLOCK blocker
           3. Missing evidence blocking a gate
@@ -1239,7 +1311,13 @@ class VentureStateService:
             }
 
         # Priority 1-2: Hard blockers
-        hard = [b for b in blockers if b['level'] >= 4]
+        hard = sorted(
+            (b for b in blockers if b['level'] >= 4),
+            key=lambda blocker: (
+                priority_for_dimension(blocker.get('dimension') or blocker.get('type')),
+                -blocker['level'],
+            ),
+        )
         if hard:
             b = hard[0]
             blocker_type = b.get('type', 'UNKNOWN')
@@ -1507,9 +1585,40 @@ class VentureStateService:
     # ------------------------------------------------------------------
 
     def _persist_snapshot(self, user_id: int, state: Dict[str, Any]) -> None:
-        """Upsert VentureStateSnapshot for this user."""
+        """Upsert state and append evidence-backed cross-phase invalidations."""
+        previous_state = {}
         try:
             snapshot = VentureStateSnapshot.query.filter_by(user_id=user_id).first()
+            previous_state = (snapshot.snapshot_data or {}) if snapshot else {}
+            invalidations = self._detect_cross_phase_invalidations(
+                previous_state,
+                state,
+            )
+            for invalidation in invalidations:
+                db.session.add(PhaseInvalidationLog(
+                    user_id=user_id,
+                    venture_id=state.get('venture_id'),
+                    source_phase=invalidation['source_phase'],
+                    target_phase=invalidation['target_phase'],
+                    target_table=invalidation['target_table'],
+                    reason=invalidation['reason'],
+                ))
+            if invalidations:
+                db.session.flush()
+
+            recent_invalidations = (
+                PhaseInvalidationLog.query
+                .filter_by(user_id=user_id, venture_id=state.get('venture_id'))
+                .order_by(
+                    PhaseInvalidationLog.invalidated_at.desc(),
+                    PhaseInvalidationLog.id.desc(),
+                )
+                .limit(50)
+                .all()
+            )
+            state['invalidated_items'] = [
+                entry.to_dict() for entry in recent_invalidations
+            ]
             if snapshot is None:
                 snapshot = VentureStateSnapshot(user_id=user_id)
                 db.session.add(snapshot)
@@ -1518,7 +1627,7 @@ class VentureStateService:
             snapshot.snapshot_data = state
             snapshot.blockers = state.get('blockers', [])
             snapshot.stale_items = state.get('stale_evidence', [])
-            snapshot.invalidated_items = []  # Sprint E4 will populate this
+            snapshot.invalidated_items = state['invalidated_items']
             snapshot.next_action = state.get('next_required_action')
             snapshot.computed_at = datetime.utcnow()
 
@@ -1531,6 +1640,77 @@ class VentureStateService:
                 type(exc).__name__,
             )
             db.session.rollback()
+            # This is a best-effort cache write. Do not return newly derived
+            # invalidation events as persisted truth when their transaction
+            # failed; retain only the prior committed summary, if available.
+            state['invalidated_items'] = previous_state.get('invalidated_items', [])
+
+    @staticmethod
+    def _detect_cross_phase_invalidations(
+        previous_state: Dict[str, Any],
+        current_state: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
+        """Describe only observed upstream gate regressions that stale prior outputs.
+
+        State computation is read-only with respect to product artifacts. This
+        comparison records the transition, but does not mutate deliverables or
+        infer a source change from a single snapshot with no prior baseline.
+        """
+        old_gates = previous_state.get('phase_gates') or {}
+        new_gates = current_state.get('phase_gates') or {}
+        old_deliverables = previous_state.get('deliverables') or {}
+        new_deliverables = current_state.get('deliverables') or {}
+
+        source_regressions = []
+        for phase in range(1, 7):
+            phase_id = next(
+                (item['id'] for item in PHASES if item['order'] == phase),
+                None,
+            )
+            old_status = (old_gates.get(phase_id) or {}).get('status')
+            new_status = (new_gates.get(phase_id) or {}).get('status')
+            if old_status == 'VALIDATED_COMPLETE' and new_status in {
+                'DRAFT_COMPLETE', 'BLOCKED', 'STALE'
+            }:
+                source_regressions.append((phase, new_status))
+
+        if not source_regressions:
+            return []
+
+        invalidations = []
+        for target_phase in range(2, 8):
+            key = f'phase_{target_phase}'
+            previous = old_deliverables.get(key) or {}
+            current = new_deliverables.get(key) or {}
+            if not previous.get('exists') or not current.get('exists'):
+                continue
+            previous_status = str(
+                previous.get('effective_status') or previous.get('status') or ''
+            ).upper()
+            current_status = str(
+                current.get('effective_status') or current.get('status') or ''
+            ).upper()
+            was_approved = previous_status in {'APPROVED', 'EXTERNAL_READY'}
+            is_stale = current_status in {'OUTDATED', 'STALE', 'BLOCKED'}
+            if not was_approved or not is_stale or not current.get('stale_reasons'):
+                continue
+            source_phase, source_status = min(
+                (item for item in source_regressions if item[0] < target_phase),
+                default=(None, None),
+            )
+            if source_phase is None:
+                continue
+            invalidations.append({
+                'source_phase': source_phase,
+                'target_phase': target_phase,
+                'target_table': current.get('model') or previous.get('model'),
+                'reason': (
+                    f'Phase {source_phase} gate regressed from VALIDATED_COMPLETE '
+                    f'to {source_status}; the phase {target_phase} deliverable '
+                    'is no longer supported by the current validated state.'
+                ),
+            })
+        return invalidations
 
     def _is_fresh(self, snapshot: VentureStateSnapshot) -> bool:
         if snapshot.computed_at is None:
@@ -1609,6 +1789,7 @@ class VentureStateService:
             'deliverables': {},
             'blockers': [],
             'stale_evidence': [],
+            'invalidated_items': [],
             'missing_evidence': [],
             'evidence_summary': {
                 'total': 0, 'strong_count': 0, 'by_strength': {},

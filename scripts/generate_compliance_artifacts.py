@@ -220,6 +220,20 @@ def _parse_inline_profiles(value: str, service: str) -> list[str]:
     return sorted(set(parsed))
 
 
+def _canonical_language_base(root: Path, context: str, language: str) -> str:
+    """Bind release provenance to its application Dockerfile, not test tooling.
+
+    A glibc Node stage in Playwright must be scanned, but cannot stand in for
+    the frontend's Alpine dependency inventory. Ambiguous application bases
+    fail closed rather than selecting the first global image match.
+    """
+    images = _dockerfile_source_images(root / context / "Dockerfile", root)
+    bases = sorted({image["reference"] for image in images if image["reference"].startswith(f"{language}:")})
+    if len(bases) != 1:
+        raise ComplianceError(f"Canonical {context} must declare exactly one {language} base image")
+    return bases[0]
+
+
 def _compose_services(path: Path) -> dict[str, dict[str, Any]]:
     """Read the small Compose subset needed for a fail-closed image inventory."""
 
@@ -513,10 +527,17 @@ def _container_image_inventory(
             }
         )
 
+    source_role_counts = Counter(_source_role(reference) for reference in source_occurrences)
     source_images = [
         {
             "kind": "source",
-            "role": _source_role(reference),
+            # Distinct variants of one repository (e.g. Alpine runtime and
+            # glibc test-toolchain Node) each need their own scan receipts.
+            "role": (
+                _source_role(reference)
+                if source_role_counts[_source_role(reference)] == 1
+                else f"{_source_role(reference)}-{hashlib.sha256(reference.encode()).hexdigest()[:16]}"
+            ),
             "reference": reference,
             "scan_status": "required",
             "source_occurrences": sorted(
@@ -1454,9 +1475,9 @@ def _self_test() -> None:
         "platform": "linux",
         "architecture": "x86_64",
         "libc": {"name": "musl", "version": "1.2.6"},
-        "os_release": {"id": "alpine", "version_id": "3.24.1"},
-        "python_version": "3.12.13",
-        "base_image": "python:3.12-alpine@sha256:" + "1" * 64,
+        "os_release": {"id": "alpine", "version_id": "3.24.2"},
+        "python_version": "3.15.0",
+        "base_image": "python:3.15-alpine@sha256:" + "1" * 64,
         "container_image": "changepreneurship-backend:release-test",
         "container_image_id": "sha256:" + "2" * 64,
         "release_platform": _release_platform_metadata("linux/amd64"),
@@ -1478,7 +1499,7 @@ def _self_test() -> None:
         "expected_node_base": node_runtime["base_image"],
         "expected_python_runtime": python_runtime["container_image"],
         "expected_node_runtime": node_runtime["container_image"],
-        "expected_python_version_prefix": "3.12.",
+        "expected_python_version_prefix": "3.15.",
         "expected_node_version": "v26.12.0",
         "expected_pnpm_version": "12.13.0",
         "expected_release_platform": "linux/amd64",
@@ -1561,7 +1582,7 @@ def main() -> int:
     parser.add_argument(
         "--constraints",
         type=Path,
-        default=root / "changepreneurship-backend" / "constraints-py312.txt",
+        default=root / "changepreneurship-backend" / "constraints-py315.txt",
     )
     parser.add_argument(
         "--policy",
@@ -1661,7 +1682,7 @@ def main() -> int:
     input_hashes = {
         "frontend-package-json": _sha256(frontend / "package.json"),
         "frontend-pnpm-lock": _sha256(frontend / "pnpm-lock.yaml"),
-        "backend-constraints-py312": _sha256(constraints),
+        "backend-constraints-py315": _sha256(constraints),
         "backend-requirements": _sha256(requirements),
         "compliance-generator": _sha256(Path(__file__).resolve()),
         "license-policy": _sha256(policy_path),
@@ -1676,23 +1697,17 @@ def main() -> int:
         for image in container_inventory["images"]
         if image["kind"] == "source"
     }
-    python_bases = sorted(
-        reference for reference in source_images if reference.startswith("python:")
-    )
-    node_bases = sorted(
-        reference for reference in source_images if reference.startswith("node:")
-    )
-    if len(python_bases) != 1 or len(node_bases) != 1:
-        raise ComplianceError(
-            "Canonical inventory must contain exactly one Python and one Node base image"
-        )
+    python_base = _canonical_language_base(root, "changepreneurship-backend", "python")
+    node_base = _canonical_language_base(root, "changepreneurship-enhanced", "node")
+    if python_base not in source_images or node_base not in source_images:
+        raise ComplianceError("Canonical language bases are missing from the required image scan plan")
     python_version_match = re.search(
         r"(?:^|/)python:([0-9]+\.[0-9]+)-alpine@",
-        python_bases[0],
+        python_base,
     )
     node_version_match = re.search(
         r"(?:^|/)node:([0-9]+\.[0-9]+\.[0-9]+)-alpine@",
-        node_bases[0],
+        node_base,
     )
     package_manager = str(_load_json(frontend / "package.json").get("packageManager", ""))
     pnpm_version_match = re.fullmatch(r"pnpm@([^+\s]+)(?:\+.*)?", package_manager)
@@ -1707,7 +1722,7 @@ def main() -> int:
     )
     expected_node_runtime = f"changepreneurship-frontend-build:{release_tag}"
     python_runtime = _python_runtime_provenance(
-        base_image=python_bases[0] if args.require_alpine_runtime else "",
+        base_image=python_base if args.require_alpine_runtime else "",
         container_image=os.environ.get("COMPLIANCE_RUNTIME_IMAGE", ""),
         container_image_id=os.environ.get("COMPLIANCE_RUNTIME_IMAGE_ID", ""),
         release_platform=args.release_platform,
@@ -1731,8 +1746,8 @@ def main() -> int:
         _validate_alpine_runtime(
             python_runtime,
             node_runtime,
-            expected_python_base=python_bases[0],
-            expected_node_base=node_bases[0],
+            expected_python_base=python_base,
+            expected_node_base=node_base,
             expected_python_runtime=expected_python_runtime,
             expected_node_runtime=expected_node_runtime,
             expected_python_version_prefix=f"{python_version_match.group(1)}.",

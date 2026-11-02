@@ -255,6 +255,63 @@ def test_pdf_font_mapping_expansion_is_bounded_before_large_string_allocation():
             )
 
 
+def test_pdf_operand_widths_preserve_pypdf_semantics_for_text_and_named_encodings():
+    from src.services.resume_analysis_service import _text_extractor
+
+    matrix = [1, 0, 0, 1, 0, 0]
+    font = SimpleNamespace(
+        encoding='utf-8',
+        character_map={},
+        space_char=' ',
+        space_width=3.5,
+        get_text_width=lambda character: float(ord(character)),
+    )
+    dictionary_font = SimpleNamespace(
+        encoding={1: 'é'},
+        character_map={},
+        space_char=' ',
+        space_width=3.5,
+        get_text_width=lambda character: float(ord(character)),
+    )
+    with _bounded_pdf_decode_context(100, max_text_chars=100):
+        get_text_operands = _text_extractor.get_text_operands
+        encoded = get_text_operands([ByteStringObject('é '.encode())], matrix, matrix, font, (0,))
+        literal = get_text_operands(['A '], matrix, matrix, font, (0,))
+        dictionary_encoded = get_text_operands([ByteStringObject(b'\x01 ')], matrix, matrix, dictionary_font, (0,))
+        dictionary_fallback = get_text_operands([ByteStringObject(b'\x80')], matrix, matrix, dictionary_font, (0,))
+
+    assert encoded == ('é ', False, float(ord('é')) + 3.5)
+    assert literal == ('A ', True, float(ord('A')) + 3.5)
+    assert dictionary_encoded == ('é ', False, 4.5)
+    assert dictionary_fallback == ('\u0080', False, 128.0)
+
+    oversized_dictionary_font = SimpleNamespace(
+        encoding={1: 'X' * 17},
+        character_map={},
+        space_char=' ',
+        space_width=3.5,
+        get_text_width=lambda character: float(ord(character)),
+    )
+    with _bounded_pdf_decode_context(100, max_text_chars=16):
+        with pytest.raises(ResumeFileTooLarge, match='Extracted resume text exceeds'):
+            _text_extractor.get_text_operands(
+                [ByteStringObject(b'\x01')], matrix, matrix, oversized_dictionary_font, (0,)
+            )
+
+
+def test_pdf_mixed_direction_text_preserves_completed_run_semantics():
+    from src.services.resume_analysis_service import _text_extractor
+
+    matrix = [1, 0, 0, 1, 0, 0]
+    font = SimpleNamespace(character_map={})
+    with _bounded_pdf_decode_context(100, max_text_chars=100):
+        result = _text_extractor.get_display_str(
+            '', matrix, matrix, None, font, 'ab\u05d0\u05d1cd', 12, False, None
+        )
+
+    assert result == ('cd', False, 'ab\u05d1\u05d0')
+
+
 def test_pdf_ascii85_decode_accepts_standard_pdf_framing():
     assert _bounded_ascii85_decode(b'87cURD]j7BEbo80~>', 100) == b'Hello world!'
 

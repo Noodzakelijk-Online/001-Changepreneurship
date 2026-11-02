@@ -25,7 +25,35 @@ export const SESSION_INVALIDATED_EVENT = 'cp:session-invalidated';
 
 // Use sessionStorage for the auth token (cleared on tab close; not readable
 // across origins). userData is kept in memory only — never written to storage.
-const _storage = typeof window !== 'undefined' ? window.sessionStorage : null;
+let _storage = null;
+try { _storage = typeof window !== 'undefined' ? window.sessionStorage : null; } catch (_) {}
+
+function disableTokenStorage() {
+  const failedStorage = _storage;
+  // Stay in memory mode for this module lifetime. Reattaching later could
+  // restore a token whose replacement/removal failed. Remove only our key,
+  // best effort; never clear unrelated storage or move tokens to localStorage.
+  _storage = null;
+  try { failedStorage?.removeItem(SESSION_TOKEN_KEY); } catch (_) {}
+}
+
+function readStoredToken(fallback = null) {
+  if (!_storage) return fallback;
+  try { return _storage.getItem(SESSION_TOKEN_KEY); } catch (_) {
+    disableTokenStorage();
+    return fallback;
+  }
+}
+
+function writeStoredToken(token) {
+  if (!_storage) return;
+  try {
+    if (token) _storage.setItem(SESSION_TOKEN_KEY, token);
+    else _storage.removeItem(SESSION_TOKEN_KEY);
+  } catch (_) {
+    disableTokenStorage();
+  }
+}
 
 function mergeRequestHeaders(defaultHeaders, callerHeaders) {
   const merged = { ...defaultHeaders };
@@ -54,11 +82,12 @@ class ApiService {
       try { window.localStorage.removeItem(SESSION_TOKEN_KEY); } catch (_) {}
       try { window.localStorage.removeItem(USER_DATA_KEY); } catch (_) {}
 
-      this.sessionToken = _storage ? _storage.getItem(SESSION_TOKEN_KEY) : null;
+      this.sessionToken = readStoredToken();
     } else {
       this.sessionToken = null;
     }
     this.sessionGeneration = 0;
+    this.verificationSequence = 0;
     this.userData = null; // kept in memory only
   }
 
@@ -86,12 +115,17 @@ class ApiService {
     return headers;
   }
 
-  async handleResponse(response, requestSession = this.captureSession()) {
+  async handleResponse(response, requestSession = this.captureSession(), requestMethod = 'GET') {
     let data = null;
-    try {
-      data = await response.json();
-    } catch {
-      // ignore parse errors
+    let unreadableBody = false;
+    const bodyless = [204, 205, 304].includes(response.status)
+      || (typeof requestMethod === 'string' && requestMethod.toUpperCase() === 'HEAD');
+    if (!bodyless) {
+      try {
+        data = await response.json();
+      } catch {
+        unreadableBody = true;
+      }
     }
 
     // Flatten standard API responses that wrap payloads in a `data` property
@@ -165,6 +199,17 @@ class ApiService {
       }
       return failure;
     }
+    if (unreadableBody) {
+      // The server may already have committed a mutation. Do not acknowledge
+      // unreadable JSON, claim rollback, retry, or expose parser/body details.
+      return {
+        success: false,
+        status: response.status,
+        code: 'INVALID_RESPONSE',
+        outcomeUnconfirmed: true,
+        error: 'The server response could not be confirmed. Check the result before retrying.',
+      };
+    }
     return { success: true, data: resultData };
   }
 
@@ -180,37 +225,33 @@ class ApiService {
           callerHeaders,
         ),
       });
-      return await this.handleResponse(response, requestSession);
+      return await this.handleResponse(response, requestSession, requestOptions.method);
     } catch (error) {
       return { success: false, error: error.message };
     }
   }
 
   setSession(sessionToken, userData, expiresAt) {
+    if (!sessionToken) {
+      this.clearSession();
+      return;
+    }
     if (sessionToken !== this.sessionToken) {
       this.sessionGeneration += 1;
     }
     this.sessionToken = sessionToken;
     this.userData = userData ? { ...userData, expiresAt } : null;
-    if (_storage) {
-      if (sessionToken) {
-        _storage.setItem(SESSION_TOKEN_KEY, sessionToken);
-      } else {
-        this.clearSession();
-      }
-    }
+    writeStoredToken(sessionToken);
   }
 
   clearSession() {
-    const storedToken = _storage ? _storage.getItem(SESSION_TOKEN_KEY) : null;
+    const storedToken = readStoredToken(this.sessionToken);
     if (this.sessionToken !== null || storedToken !== null) {
       this.sessionGeneration += 1;
     }
     this.sessionToken = null;
     this.userData = null;
-    if (_storage) {
-      _storage.removeItem(SESSION_TOKEN_KEY);
-    }
+    writeStoredToken(null);
   }
 
   invalidateSession(
@@ -235,8 +276,7 @@ class ApiService {
   }
 
   syncSessionFromStorage() {
-    if (!_storage) return this.sessionToken;
-    const storedToken = _storage.getItem(SESSION_TOKEN_KEY);
+    const storedToken = readStoredToken(this.sessionToken);
     if (storedToken !== this.sessionToken) {
       this.sessionToken = storedToken;
       this.userData = null;
@@ -263,59 +303,75 @@ class ApiService {
     return !!(this.sessionToken && !this.isSessionExpired());
   }
 
-  async register(userData) {
-    const result = await this.request('/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(userData),
-    });
-    if (result.success && result.data?.session_token)
-      this.setSession(result.data.session_token, result.data.user, result.data.expires_at);
-    return result;
-  }
-
-  async login(credentials) {
-    const result = await this.request('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify(credentials),
-    });
+  acceptAuthenticationResponse(result, initiatingSession) {
     if (result.success && result.data?.session_token) {
-      this.setSession(
-        result.data.session_token,
-        result.data.user,
-        result.data.expires_at
-      );
+      if (!this.isSessionCurrent(initiatingSession)) return { success: false, stale: true };
+      this.setSession(result.data.session_token, result.data.user, result.data.expires_at);
+      // Local provenance for consumers after their own await. Never persisted
+      // or sent to the server; returned auth data already contains this token.
+      return { ...result, authSession: Object.freeze(this.captureSession()) };
     }
     return result;
   }
 
+  async register(userData) {
+    const initiatingSession = this.captureSession();
+    const result = await this.request('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(userData),
+    });
+    return this.acceptAuthenticationResponse(result, initiatingSession);
+  }
+
+  async login(credentials) {
+    const initiatingSession = this.captureSession();
+    const result = await this.request('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    });
+    return this.acceptAuthenticationResponse(result, initiatingSession);
+  }
+
   async logout() {
+    const logoutSession = this.captureSession();
     try {
       await this.request('/auth/logout', { method: 'POST' });
     } catch {
       // ignore network errors during logout
     } finally {
-      this.clearSession();
+      // A delayed logout belongs only to the session that initiated it.
+      // Token + generation also protects a cleared/recreated identical token.
+      if (this.isSessionCurrent(logoutSession)) this.clearSession();
     }
     return { message: "Logout successful" };
   }
 
   async verifySession() {
-    this.syncSessionFromStorage();
-    if (!this.sessionToken)
+    const verificationSequence = ++this.verificationSequence;
+    const verificationSession = this.captureSession();
+    if (!verificationSession.token)
       return { success: false, error: "No authentication token", status: 401 };
     if (this.isSessionExpired()) {
-      this.invalidateSession("Session expired");
+      if (!this.invalidateSession("Session expired", verificationSession)) {
+        return { success: false, stale: true };
+      }
       return { success: false, error: "Session expired", status: 401 };
     }
     const result = await this.request('/auth/verify');
-    if (result.success && result.data?.user)
+    // Same-token retries also have an order: an older result cannot replace
+    // a newer verification's profile or availability outcome. Current-token
+    // 401 invalidation still runs in the common response handler.
+    if (verificationSequence !== this.verificationSequence) return { success: false, stale: true };
+    if (result.success && result.data?.user) {
+      if (!this.isSessionCurrent(verificationSession)) return { success: false, stale: true };
       this.setSession(
-        this.sessionToken,
+        verificationSession.token,
         result.data.user,
         result.data?.session?.expires_at
           || result.data?.session?.expiresAt
           || this.userData?.expiresAt
       );
+    }
     return result;
   }
 
@@ -327,6 +383,7 @@ class ApiService {
     });
 
     if (res.status === 404) {
+      if (!this.isSessionCurrent(requestSession)) return { success: false, stale: true, status: 404 };
       return { success: true, data: { user: null, profile: null } };
     }
 
@@ -460,12 +517,17 @@ class ApiService {
    * @param {boolean} refresh - Force AI regeneration (bypass Redis cache)
    * @returns {Promise<{success: boolean, report: Object}>}
    */
-  async getInsightsReport(refresh = false) {
+  async getInsightsReport(refresh = false, approvalToken = null) {
     const requestSession = this.captureSession();
+    const body = { refresh };
+    if (approvalToken) {
+      body.approved = true;
+      body.approval_token = approvalToken;
+    }
     const res = await fetch(`${API_BASE_URL}/ai/insights-report`, {
       method: 'POST',
       headers: this.getHeaders(requestSession),
-      body: JSON.stringify({ refresh }),
+      body: JSON.stringify(body),
     });
     return this.handleResponse(res, requestSession);
   }

@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from threading import Event
 from time import monotonic, sleep, time
 from types import SimpleNamespace
@@ -9,9 +10,10 @@ from flask import Flask
 from sqlalchemy import text
 
 from src.models.assessment import User, db
-from src.models.credits import CreditLedgerEntry
+from src.models.credits import CATEGORY_AI_REASONING, CreditAccount, CreditLedgerEntry
 from src.models.data_consent_log import (
     CATEGORY_AI_PROCESSING,
+    CATEGORY_SENSITIVE,
     has_consent,
     record_consent,
 )
@@ -21,7 +23,13 @@ from src.services import credit_service
 from src.services.data_privacy_service import DataPrivacyService
 from src.services.insights_report_service import InsightsPrompt, InsightsReportService
 from src.services.personal_cache_service import PersonalCacheState
+from tests.concurrency_probe import (
+    ConcurrencyBoundaryHoldExpired,
+    hold_concurrency_boundary,
+    wait_for_concurrency_boundary,
+)
 from tests.postgres_runtime import require_disposable_postgres_runtime_url
+from src.utils.exact_amount import exact_amount
 
 
 @pytest.fixture
@@ -68,8 +76,103 @@ def _seed_user(app, tracked_user_ids):
         db.session.flush()
         tracked_user_ids.append(user.id)
         record_consent(user.id, CATEGORY_AI_PROCESSING, True)
+        record_consent(user.id, CATEGORY_SENSITIVE, True)
         db.session.commit()
         return user.id
+
+
+@pytest.mark.parametrize(
+    ("identity_change", "age_seconds", "expected_error"),
+    (
+        pytest.param(None, 0, "ACTION_IN_PROGRESS", id="same-fresh"),
+        pytest.param(None, 181, "ACTION_MANUAL_RECONCILIATION_REQUIRED", id="same-stale"),
+        pytest.param("prompt", 0, "ACTION_MANUAL_RECONCILIATION_REQUIRED", id="changed-prompt"),
+        pytest.param("model", 0, "ACTION_MANUAL_RECONCILIATION_REQUIRED", id="changed-model"),
+    ),
+)
+def test_postgres_ai_raw_reservation_survives_dispatch_rollback_and_new_connection(
+    postgres_ai_app,
+    identity_change,
+    age_seconds,
+    expected_error,
+):
+    """Retain committed billing state; this does not simulate a live AI child."""
+    app, tracked_user_ids = postgres_ai_app
+    user_id = _seed_user(app, tracked_user_ids)
+
+    def identity():
+        # Real request fingerprinting, with synthetic data and no SDK call.
+        service = InsightsReportService()
+        service.configured_provider = "groq"
+        service.groq_model = "synthetic-model"
+        return service
+
+    prompt = InsightsPrompt("synthetic system", "synthetic assessment A")
+    service = identity()
+    attempt_key = ai_routes._insights_attempt_key(service, user_id, prompt)
+    charge_args = dict(
+        user_id=user_id,
+        action_type="ai_insights_report",
+        category=CATEGORY_AI_REASONING,
+        actual_cost_eur=0.40,
+        input_tokens=10,
+        output_tokens=10,
+        provider="groq",
+        model=service.groq_model,
+        attempt_key=attempt_key,
+    )
+    with app.app_context():
+        reservation_session = db.session()
+        starting = credit_service.get_balance(user_id)
+        allowed, receipt = credit_service.charge(**charge_args)
+        assert allowed is True
+        entry_id = receipt["entry"]["id"]
+        entry = db.session.get(CreditLedgerEntry, entry_id)
+        billed_credits = entry.billed_credits
+        if age_seconds:
+            entry.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=age_seconds)
+            db.session.commit()
+        assert ai_routes._lock_metered_ai_dispatch(user_id) is None
+        previous_pid = db.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        # Model an aborted post-reservation transaction without refunding or
+        # resolving its already committed raw attempt marker.
+        entry.output_tokens = 999
+        db.session.flush()
+        db.session.rollback()
+
+    for _ in range(2):
+        with app.app_context():
+            # Close the old pool as well as the scoped session: retries must
+            # consult PostgreSQL, not a previous ORM identity map/connection.
+            db.engine.dispose()
+            assert db.session() is not reservation_session
+            current_pid = db.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
+            assert current_pid != previous_pid
+            previous_pid = current_pid
+            retry_service = identity()
+            retry_prompt = prompt
+            if identity_change == "prompt":
+                retry_prompt = InsightsPrompt("synthetic system", "synthetic assessment B")
+            elif identity_change == "model":
+                retry_service.groq_model = "synthetic-other-model"
+            retry_key = ai_routes._insights_attempt_key(retry_service, user_id, retry_prompt)
+            assert (retry_key == attempt_key) is (identity_change is None)
+            allowed, rejection = credit_service.charge(**{
+                **charge_args, "attempt_key": retry_key, "model": retry_service.groq_model,
+            })
+            assert allowed is False
+            assert rejection["error"] == expected_error
+            assert rejection["pending_entry_id"] == entry_id
+            assert "entry" not in rejection
+            entry = CreditLedgerEntry.query.filter_by(user_id=user_id).one()
+            assert (entry.id, entry.status, entry.description, entry.refunded_at) == (
+                entry_id, "CHARGED", attempt_key, None,
+            )
+            assert entry.output_tokens == 10
+            assert entry.billed_credits == billed_credits
+            account = CreditAccount.query.filter_by(user_id=user_id).one()
+            assert account.balance == exact_amount(starting["balance"]) - billed_credits
+            assert account.monthly_spend == exact_amount(starting["monthly_spend"]) + billed_credits
 
 
 def _configure_live_report(monkeypatch, user_id, provider_call):
@@ -148,11 +251,11 @@ def _configure_live_report(monkeypatch, user_id, provider_call):
     monkeypatch.setattr(ai_routes, "_insights_confidence", lambda _data: {})
 
 
-def _request_report(app):
+def _request_report_once(app, body):
     with app.test_request_context(
         "/api/ai/insights-report",
         method="POST",
-        json={},
+        json=body,
     ):
         try:
             result = ai_routes.get_insights_report.__wrapped__()
@@ -163,6 +266,27 @@ def _request_report(app):
             return status, response.get_json()
         finally:
             db.session.remove()
+
+
+def _request_report(app):
+    # Reach the real dispatch boundary through the current cost-approval
+    # protocol. A quote is not permission to call the provider or charge.
+    status, preview = _request_report_once(app, {})
+    assert status == 428, preview
+    assert preview["error_code"] == "AI_USAGE_APPROVAL_REQUIRED"
+    assert preview["credits_charged"] is False
+    token = preview["quote"]["approval_token"]
+    assert token
+    return _request_report_once(app, {
+        "approved": True,
+        "approval_token": token,
+    })
+
+
+def _wait_for_report_boundary(boundary, requesting):
+    wait_for_concurrency_boundary(
+        boundary, requesting, name="ai_report_dispatch", timeout=10,
+    )
 
 
 def _set_application_name(application_name):
@@ -237,7 +361,7 @@ def test_postgres_ai_revocation_before_final_boundary_refunds_without_provider(
 
     with ThreadPoolExecutor(max_workers=1) as executor:
         requesting = executor.submit(_request_report, app)
-        assert boundary_waiting.wait(timeout=10)
+        _wait_for_report_boundary(boundary_waiting, requesting)
         with app.app_context():
             record_consent(user_id, CATEGORY_AI_PROCESSING, False)
             db.session.commit()
@@ -264,11 +388,18 @@ def test_postgres_ai_account_deletion_before_final_boundary_skips_provider(
     provider_calls = []
     boundary_waiting = Event()
     release_boundary = Event()
+    boundary_hold_expired = Event()
     original_boundary = ai_routes._lock_metered_ai_dispatch
 
     def pause_before_boundary(boundary_user_id):
         boundary_waiting.set()
-        assert release_boundary.wait(timeout=10)
+        try:
+            hold_concurrency_boundary(
+                release_boundary, name="ai_pre_dispatch_deletion", timeout=10,
+            )
+        except ConcurrencyBoundaryHoldExpired:
+            boundary_hold_expired.set()
+            raise
         return original_boundary(boundary_user_id)
 
     _configure_live_report(
@@ -284,14 +415,23 @@ def test_postgres_ai_account_deletion_before_final_boundary_skips_provider(
 
     with ThreadPoolExecutor(max_workers=1) as executor:
         requesting = executor.submit(_request_report, app)
-        assert boundary_waiting.wait(timeout=10)
-        with app.app_context():
-            receipt = DataPrivacyService().delete_account(user_id, str(uuid4()))
-            db.session.remove()
-        assert receipt["is_complete"] is True
-        release_boundary.set()
+        try:
+            _wait_for_report_boundary(boundary_waiting, requesting)
+            with app.app_context():
+                try:
+                    receipt = DataPrivacyService().delete_account(user_id, str(uuid4()))
+                finally:
+                    db.session.remove()
+            assert receipt["is_complete"] is True
+        finally:
+            # Release before executor.__exit__ waits, including assertion and
+            # deletion failures. Do not renew either existing wait budget.
+            release_boundary.set()
         status, payload = requesting.result(timeout=20)
 
+    assert not boundary_hold_expired.is_set(), (
+        "ai_pre_dispatch_deletion: injected ten-second hold expired"
+    )
     assert status == 401
     assert payload["error_code"] == "ACCOUNT_UNAVAILABLE"
     assert payload["credits_charged"] is False
@@ -489,7 +629,7 @@ def test_postgres_ai_final_boundary_serializes_revocation_and_deletion(
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         requesting = executor.submit(_request_report, app)
-        assert provider_entered.wait(timeout=10)
+        _wait_for_report_boundary(provider_entered, requesting)
         mutating = executor.submit(mutate)
         assert mutation_started.wait(timeout=10)
         _assert_database_lock_wait(app, application_name)
@@ -565,7 +705,7 @@ def test_postgres_ai_post_probe_disclosure_holds_erasure_fence_until_return(
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         requesting = executor.submit(_request_report, app)
-        assert probe_complete.wait(timeout=10)
+        _wait_for_report_boundary(probe_complete, requesting)
         deleting = executor.submit(delete_account)
         try:
             _assert_database_lock_wait(app, deletion_name)

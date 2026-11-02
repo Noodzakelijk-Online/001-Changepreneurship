@@ -7,11 +7,16 @@ from enum import Enum
 import hashlib
 import json
 import time
+from datetime import UTC, timedelta
+from uuid import uuid4
 from threading import Event, Thread
 
 from flask import Blueprint, current_app, jsonify, request
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.exceptions import BadRequest
 from src.services.ai_consensus import AIConsensusService
+from src.services.ai_execution_errors import AIExecutionUncertain
+from src.services.insights_report_identity import snapshot_insights_report
 from src.services.insights_report_service import (
     InsightsContextUnavailableError,
     InsightsReportService,
@@ -34,17 +39,21 @@ from src.models.credits import (
     AI_INSIGHTS_ATTEMPT_PREFIX,
     AI_INSIGHTS_CREDIT_DESCRIPTION,
     CATEGORY_AI_REASONING,
+    CREDIT_VALUE_EUR,
     CreditLedgerEntry,
     STATUS_REFUNDED,
 )
 from src.services.token_pricing import configured as token_pricing_configured, cost_eur, quote
+from src.services.mvp_policies import SpendingCapService
 from src.models.data_consent_log import (
     CATEGORY_AI_PROCESSING,
+    CATEGORY_SENSITIVE,
     get_user_consent_status,
     has_consent,
 )
 from src.utils.limiter import limiter, authenticated_user_or_ip
 from src.utils.operator_safety_stop import AI_PROVIDER, is_capability_stopped
+from src.utils.exact_amount import exact_amount, public_amount
 import logging
 
 logger = logging.getLogger(__name__)
@@ -57,6 +66,7 @@ INSIGHTS_REPORT_GENERATION_LOCK_TTL = InsightsReportService.GENERATION_LOCK_TTL
 # headers, separators, and assistant priming beyond the UTF-8 content bound.
 INSIGHTS_REPORT_CHAT_FRAMING_TOKEN_BOUND = 256
 INSIGHTS_ATTEMPT_PUBLICATION_LEASE_MAX_SECONDS = 600
+INSIGHTS_QUOTE_MAX_AGE_SECONDS = 600
 
 
 @contextmanager
@@ -88,67 +98,94 @@ def _insights_generation_boundary(service, user_id, prompt):
         yield None
         return
 
-    extend = getattr(lock, 'extend', None)
-    if not callable(extend):
-        try:
-            lock.release()
-        except Exception:
-            pass
-        yield None
-        return
-
-    renewal_stop = Event()
-    renewal_failed = Event()
-    renewal_interval = max(
-        0.05,
-        min(float(service.GENERATION_LOCK_TTL) / 3, 30.0),
-    )
-
-    def renew_ownership():
-        if renewal_failed.is_set():
-            return False
-        try:
-            renewed = extend(
-                service.GENERATION_LOCK_TTL,
-                replace_ttl=True,
-            )
-        except Exception as exc:
-            renewal_failed.set()
-            logger.error(
-                "[InsightsReport] generation lock renewal failed "
-                "error_type=%s",
-                type(exc).__name__,
-            )
-            return False
-        if not renewed:
-            renewal_failed.set()
-            logger.error("[InsightsReport] generation lock renewal failed")
-            return False
-        return True
-
-    def renew_lock():
-        while not renewal_stop.wait(renewal_interval):
-            if not renew_ownership():
-                return
-
-    renewal_thread = Thread(
-        target=renew_lock,
-        name='insights-generation-lock-renewal',
-        daemon=True,
-    )
-    renewal_thread.start()
-
+    renewal_stop = None
+    renewal_thread = None
+    renewal_started = False
+    boundary_error = None
     try:
+        extend = getattr(lock, 'extend', None)
+        if not callable(extend):
+            yield None
+            return
+
+        renewal_stop = Event()
+        renewal_failed = Event()
+        renewal_interval = max(
+            0.05,
+            min(float(service.GENERATION_LOCK_TTL) / 3, 30.0),
+        )
+
+        def renew_ownership():
+            if renewal_failed.is_set():
+                return False
+            try:
+                renewed = extend(
+                    service.GENERATION_LOCK_TTL,
+                    replace_ttl=True,
+                )
+            except Exception as exc:
+                renewal_failed.set()
+                logger.error(
+                    "[InsightsReport] generation lock renewal failed "
+                    "error_type=%s",
+                    type(exc).__name__,
+                )
+                return False
+            if not renewed:
+                renewal_failed.set()
+                logger.error("[InsightsReport] generation lock renewal failed")
+                return False
+            return True
+
+        def renew_lock():
+            while not renewal_stop.wait(renewal_interval):
+                if not renew_ownership():
+                    return
+
+        renewal_thread = Thread(
+            target=renew_lock,
+            name='insights-generation-lock-renewal',
+            daemon=True,
+        )
+        renewal_thread.start()
+        renewal_started = True
         yield renew_ownership
+    except BaseException as exc:
+        boundary_error = exc
+        raise
     finally:
-        renewal_stop.set()
-        renewal_thread.join(timeout=1)
+        cleanup_error = None
         try:
-            lock.release()
-        except Exception as exc:
+            try:
+                if renewal_stop is not None:
+                    renewal_stop.set()
+            except Exception as exc:
+                cleanup_error = exc
+            finally:
+                try:
+                    if renewal_started:
+                        renewal_thread.join(timeout=1)
+                except Exception as exc:
+                    if cleanup_error is None:
+                        cleanup_error = exc
+        finally:
+            # Ownership cleanup covers failed setup and interrupted stop/join.
+            try:
+                lock.release()
+            except Exception as exc:
+                logger.error(
+                    "[InsightsReport] generation lock release failed error_type=%s",
+                    type(exc).__name__,
+                )
+        if cleanup_error is not None:
             logger.error(
-                "[InsightsReport] generation lock release failed error_type=%s",
-                type(exc).__name__,
+                "[InsightsReport] generation renewal cleanup failed error_type=%s",
+                type(cleanup_error).__name__,
+            )
+            if boundary_error is None:
+                raise cleanup_error
+            boundary_error.add_note(
+                "Generation renewal cleanup failed: " + type(cleanup_error).__name__
             )
 
 
@@ -180,6 +217,8 @@ class _InsightsPublicationLeaseHeartbeat:
         attempt_key: str,
         result_digest: str,
         lease_seconds: int,
+        *,
+        execution_claim=None,
     ):
         self._app = current_app._get_current_object()
         self._entry_id = entry_id
@@ -187,6 +226,7 @@ class _InsightsPublicationLeaseHeartbeat:
         self._attempt_key = attempt_key
         self._result_digest = result_digest
         self._lease_seconds = lease_seconds
+        self._execution_claim = execution_claim
         self._renewal_interval = max(
             0.25,
             min(float(lease_seconds) / 3, 30.0),
@@ -214,6 +254,7 @@ class _InsightsPublicationLeaseHeartbeat:
                             self._attempt_key,
                             self._result_digest,
                             self._lease_seconds,
+                            **_execution_claim_arguments(self._execution_claim),
                         )
                     )
                 finally:
@@ -293,25 +334,199 @@ def _insights_attempt_key(service, user_id, prompt) -> str:
 
 def _insights_report_digest(report: dict) -> str:
     """Fingerprint exactly the provider report that may be cached for reuse."""
-    if not isinstance(report, dict):
-        raise ValueError('Insights report must be a JSON object')
-    cache_report = {
-        key: value
-        for key, value in report.items()
-        if key not in {
-            '_metering',
-            '_usage_unverifiable',
-            '_from_cache',
-        }
-    }
-    encoded = json.dumps(
-        cache_report,
-        ensure_ascii=False,
-        separators=(',', ':'),
-        sort_keys=True,
-        allow_nan=False,
+    return snapshot_insights_report(report)[1]
+
+
+def _insights_approval_serializer():
+    return URLSafeTimedSerializer(
+        current_app.config['SECRET_KEY'],
+        salt='changepreneurship-ai-insights-approval-v1',
     )
-    return hashlib.sha256(encoded.encode('utf-8')).hexdigest()
+
+
+def _insights_cost_quote(user_id, attempt_key, force_refresh, service, usage_quote, *, issue_approval=True):
+    """Build the server-authoritative quote and bind it to this exact report."""
+    markup_multiplier = credit_service.markup_multiplier_for_user(user_id)
+    credits = credit_service.estimate_credits(
+        usage_quote['actual_cost_eur'],
+        user_id=user_id,
+        markup_multiplier=markup_multiplier,
+    )
+    billed_price_eur = credits * exact_amount(CREDIT_VALUE_EUR)
+    cap_check = SpendingCapService().check_per_action_cap(
+        user_id=user_id,
+        venture_id=None,
+        billed_price=billed_price_eur,
+    )
+    cap = cap_check.get('cap') or {}
+    cap_currency = cap.get('currency', 'EUR')
+    cap_is_supported = cap_currency == 'EUR'
+    cap_can_be_approved = bool(cap_check.get('requires_approval'))
+    cap_blocked = bool(
+        not cap_is_supported
+        or cap_check.get('reason') == 'Stored per-action cap is invalid.'
+        or (not cap_check.get('allowed') and not cap_can_be_approved)
+    )
+    balance = credit_service.get_balance(user_id)
+    monthly_cap = balance.get('monthly_cap')
+    numeric_balance = exact_amount(balance.get('balance', 0))
+    monthly_spend = exact_amount(balance.get('monthly_spend', 0))
+    monthly_remaining = (
+        max(0, exact_amount(monthly_cap) - monthly_spend)
+        if monthly_cap is not None
+        else None
+    )
+    balance_sufficient = numeric_balance >= credits
+    monthly_sufficient = (
+        monthly_remaining is None or monthly_remaining >= credits
+    )
+    payload = {
+        'version': 2,
+        'approval_id': str(uuid4()) if issue_approval else None,
+        'user_id': user_id,
+        'attempt_key': attempt_key,
+        'refresh': force_refresh,
+        'provider': 'groq',
+        'model': service.groq_model,
+        'input_tokens': usage_quote['input_tokens'],
+        'output_tokens': usage_quote['output_tokens'],
+        'actual_cost_eur': public_amount(usage_quote['actual_cost_eur']),
+        'billed_credits': public_amount(credits),
+        'markup_multiplier': markup_multiplier,
+        'per_action_cap_id': cap.get('id'),
+        'per_action_cap_amount': cap.get('amount'),
+        'per_action_cap_currency': cap_currency,
+        'per_action_cap_requires_approval': cap_can_be_approved,
+    }
+    approval_token = _insights_approval_serializer().dumps(payload) if issue_approval else None
+    return {
+        'approval_token': approval_token,
+        'refresh': force_refresh,
+        'expires_in_seconds': INSIGHTS_QUOTE_MAX_AGE_SECONDS,
+        'currency': 'EUR',
+        'max_billed_credits': public_amount(credits),
+        'markup_multiplier': markup_multiplier,
+        'max_billed_price_eur': public_amount(billed_price_eur),
+        'max_actual_cost_eur': public_amount(usage_quote['actual_cost_eur']),
+        'input_token_bound': usage_quote['input_tokens'],
+        'output_token_bound': usage_quote['output_tokens'],
+        'credit_balance': balance.get('balance'),
+        'monthly_cap': monthly_cap,
+        'monthly_spend': balance.get('monthly_spend'),
+        'monthly_cap_remaining': public_amount(monthly_remaining),
+        'sufficient_credits': balance_sufficient,
+        'within_monthly_cap': monthly_sufficient,
+        'per_action_cap': cap if cap else None,
+        'per_action_cap_exceeded': not cap_check.get('allowed', False),
+        'requires_per_action_cap_approval': cap_can_be_approved,
+        'blocked_by_per_action_cap': cap_blocked,
+    }
+
+
+def _insights_approval_is_valid(
+    approval_token,
+    *,
+    user_id,
+    attempt_key,
+    force_refresh,
+    service,
+    usage_quote,
+    cost_quote,
+):
+    if not isinstance(approval_token, str) or not approval_token:
+        return False
+    try:
+        approved = _insights_approval_serializer().loads(
+            approval_token,
+            max_age=INSIGHTS_QUOTE_MAX_AGE_SECONDS,
+        )
+    except BadSignature:
+        return False
+    from src.services.insights_approval import approval_fingerprint
+    try:
+        if not isinstance(approved, dict):
+            return False
+        approval_fingerprint(approved.get('approval_id'))
+    except (ValueError, TypeError, AttributeError):
+        return False
+    expected = {
+        'version': 2,
+        'approval_id': approved['approval_id'],
+        'user_id': user_id,
+        'attempt_key': attempt_key,
+        'refresh': force_refresh,
+        'provider': 'groq',
+        'model': service.groq_model,
+        'input_tokens': usage_quote['input_tokens'],
+        'output_tokens': usage_quote['output_tokens'],
+        'actual_cost_eur': public_amount(usage_quote['actual_cost_eur']),
+        'billed_credits': cost_quote['max_billed_credits'],
+        'markup_multiplier': cost_quote['markup_multiplier'],
+        'per_action_cap_id': (
+            cost_quote['per_action_cap'].get('id')
+            if cost_quote['per_action_cap']
+            else None
+        ),
+        'per_action_cap_amount': (
+            cost_quote['per_action_cap'].get('amount')
+            if cost_quote['per_action_cap']
+            else None
+        ),
+        'per_action_cap_currency': (
+            cost_quote['per_action_cap'].get('currency', 'EUR')
+            if cost_quote['per_action_cap']
+            else 'EUR'
+        ),
+        'per_action_cap_requires_approval': (
+            cost_quote['requires_per_action_cap_approval']
+        ),
+    }
+    return approved == expected
+
+
+def _insights_approval_binding(approval_token, **expected):
+    """Only a verified exact quote can become a private reservation binding."""
+    if not _insights_approval_is_valid(approval_token, **expected):
+        return None
+    from src.services.insights_approval import InsightsApprovalBinding, approval_fingerprint
+    approved, issued_at = _insights_approval_serializer().loads(approval_token,
+        max_age=INSIGHTS_QUOTE_MAX_AGE_SECONDS, return_timestamp=True)
+    return InsightsApprovalBinding(
+        user_id=approved['user_id'], attempt_key=approved['attempt_key'],
+        fingerprint=approval_fingerprint(approved['approval_id']),
+        expires_at=issued_at.astimezone(UTC) + timedelta(seconds=INSIGHTS_QUOTE_MAX_AGE_SECONDS),
+        actual_cost_eur=exact_amount(approved['actual_cost_eur']),
+        billed_credits=exact_amount(approved['billed_credits']),
+        input_tokens=approved['input_tokens'], output_tokens=approved['output_tokens'],
+        provider=approved['provider'], model=approved['model'],
+        markup_multiplier=exact_amount(approved['markup_multiplier']))
+
+
+def _insights_approval_rejected(error_code):
+    return jsonify(success=False, error='This approval cannot authorize another AI request. Review its status before requesting a new estimate.',
+        error_code=error_code, retryable=False), 409
+
+
+def _insights_approval_was_consumed(user_id, approval_token):
+    """Read-only replay denial before any legacy compensation/cache recovery.
+
+    Signature/owner/UUID are sufficient only to DENY a consumed identity. This
+    never validates a new approval, extends expiry or recreates execution claims.
+    Even an expired, genuinely signed consumed token cannot trigger recovery.
+    """
+    if not isinstance(approval_token, str) or not approval_token:
+        return False
+    from src.services.insights_approval import approval_fingerprint
+    try:
+        payload = _insights_approval_serializer().loads(approval_token)
+        if (not isinstance(payload, dict) or payload.get('version') != 2
+                or payload.get('user_id') != user_id):
+            return False
+        fingerprint = approval_fingerprint(payload.get('approval_id'))
+    except (BadSignature, ValueError, TypeError, AttributeError):
+        return False
+    return db.session.query(CreditLedgerEntry.id).filter_by(
+        approval_fingerprint=fingerprint).first() is not None
 
 
 def _generate_insights_report(
@@ -332,40 +547,63 @@ def _generate_insights_report(
     return service.generate_report(user_id, assessment_data, **kwargs)
 
 
-def _refund_reserved_charge(entry_id: int, user_id: int) -> bool:
+def _execution_claim_arguments(execution_claim) -> dict:
+    """Keep a trusted executor value out of reports and legacy API call shapes.
+
+    None retains the claimless legacy policy; it cannot authorize a registered
+    record. An explicit wrong/stale value is passed through, never discarded
+    or replaced by a claimless retry.
+    """
+    return {} if execution_claim is None else {'execution_claim': execution_claim}
+
+
+def _refund_reserved_charge(entry_id: int, user_id: int, *, execution_claim=None) -> bool:
+    authority = _execution_claim_arguments(execution_claim)
     return (
-        credit_service.refund(entry_id, user_id)
-        or credit_service.is_refund_confirmed(entry_id, user_id)
+        credit_service.refund(entry_id, user_id, **authority)
+        or credit_service.is_refund_confirmed(entry_id, user_id, **authority)
     )
 
 
-def _lock_metered_ai_dispatch(user_id: int) -> str | None:
-    """Lock and recheck the owner immediately before a live provider call.
-
-    Consent writes and account deletion take the same stable User row lock.
-    The caller keeps this transaction open through provider dispatch and the
-    final credit settlement/refund.
-    """
+def _lock_ai_data_access(
+    user_id: int,
+    *,
+    require_ai_processing: bool = False,
+) -> str | None:
+    """Serialize sensitive-context reads with consent revocation and erasure."""
     lock_user_erasure_fences([user_id])
     consent = get_user_consent_status(user_id, for_update=True)
     locked_user = db.session.get(User, user_id, populate_existing=True)
     if locked_user is None or locked_user.password_hash == 'DELETED':
         return 'ACCOUNT_UNAVAILABLE'
-    if not consent.get(CATEGORY_AI_PROCESSING, False):
+    if require_ai_processing and not consent.get(CATEGORY_AI_PROCESSING, False):
         return 'AI_PROCESSING_CONSENT_REQUIRED'
+    if not consent.get(CATEGORY_SENSITIVE, False):
+        return 'SENSITIVE_DATA_CONSENT_REQUIRED'
     return None
 
 
-def _refund_after_dispatch_failure(entry_id: int, user_id: int) -> bool:
+def _lock_metered_ai_dispatch(user_id: int) -> str | None:
+    """Lock and recheck consent immediately before a live provider call.
+
+    The caller keeps the owner lock through provider dispatch and final credit
+    settlement/refund, so consent revocation cannot race the provider call.
+    """
+    return _lock_ai_data_access(user_id, require_ai_processing=True)
+
+
+def _refund_after_dispatch_failure(entry_id: int, user_id: int, *, execution_claim=None) -> bool:
     """Refund while retaining, or after safely reacquiring, the owner lock."""
     try:
-        return _refund_reserved_charge(entry_id, user_id)
+        return _refund_reserved_charge(entry_id, user_id,
+            **_execution_claim_arguments(execution_claim))
     except Exception:
         # A failed database statement can invalidate the transaction. Reacquire
         # the stable owner boundary before trying the refund in a fresh one.
         db.session.rollback()
         _lock_metered_ai_dispatch(user_id)
-        return _refund_reserved_charge(entry_id, user_id)
+        return _refund_reserved_charge(entry_id, user_id,
+            **_execution_claim_arguments(execution_claim))
 
 
 class _SettledCompensationOutcome(str, Enum):
@@ -379,6 +617,8 @@ class _SettledCompensationOutcome(str, Enum):
 def _locked_settled_compensation_state(
     entry_id: int,
     user_id: int,
+    *,
+    execution_claim=None,
 ) -> _SettledCompensationOutcome | None:
     """Inspect one settled charge under the canonical erasure lock order."""
     lock_user_erasure_fences([user_id])
@@ -386,12 +626,16 @@ def _locked_settled_compensation_state(
     locked_owner = locked_owners[0] if locked_owners else None
     entry = (
         CreditLedgerEntry.query
+        .populate_existing()
         .filter_by(id=entry_id, user_id=user_id)
         .first()
     )
     if locked_owner is not None and locked_owner.password_hash == 'DELETED':
         if entry is None:
             return _SettledCompensationOutcome.ERASED
+        return _SettledCompensationOutcome.UNRESOLVED
+    if not credit_service.registered_execution_allows_transition(entry_id, user_id,
+            **_execution_claim_arguments(execution_claim)):
         return _SettledCompensationOutcome.UNRESOLVED
     if entry is not None and entry.status == STATUS_REFUNDED:
         return _SettledCompensationOutcome.REFUNDED
@@ -407,6 +651,8 @@ def _locked_settled_compensation_state(
 def _compensate_settled_attempt(
     entry_id: int,
     user_id: int,
+    *,
+    execution_claim=None,
 ) -> _SettledCompensationOutcome:
     """Refund a hidden settlement or prove erasure already discharged it."""
     user_id = int(user_id)
@@ -415,10 +661,12 @@ def _compensate_settled_attempt(
         # acquiring the advisory fence. The only safe order is advisory -> User
         # -> account/ledger rows, matching account deletion.
         db.session.rollback()
-        initial_state = _locked_settled_compensation_state(entry_id, user_id)
+        initial_state = _locked_settled_compensation_state(entry_id, user_id,
+            **_execution_claim_arguments(execution_claim))
         if initial_state is not None:
             return initial_state
-        if _refund_after_dispatch_failure(entry_id, user_id):
+        if _refund_after_dispatch_failure(entry_id, user_id,
+                **_execution_claim_arguments(execution_claim)):
             return _SettledCompensationOutcome.REFUNDED
     except Exception as exc:
         logger.error(
@@ -432,7 +680,8 @@ def _compensate_settled_attempt(
         # statement. Re-establish one clean, advisory-first snapshot before a
         # manual billing alarm is allowed.
         db.session.rollback()
-        final_state = _locked_settled_compensation_state(entry_id, user_id)
+        final_state = _locked_settled_compensation_state(entry_id, user_id,
+            **_execution_claim_arguments(execution_claim))
         return final_state or _SettledCompensationOutcome.UNRESOLVED
     except Exception as exc:
         logger.error(
@@ -448,6 +697,8 @@ def _relinquish_settled_attempt(
     user_id: int,
     attempt_key: str,
     result_digest: str,
+    *,
+    execution_claim=None,
 ) -> bool:
     """Release a stopped publisher's lease after compensation could not run."""
     try:
@@ -456,6 +707,7 @@ def _relinquish_settled_attempt(
             user_id,
             attempt_key,
             result_digest,
+            **_execution_claim_arguments(execution_claim),
         )
     except Exception as exc:
         logger.error(
@@ -467,7 +719,7 @@ def _relinquish_settled_attempt(
         return False
 
 
-def _refunded_usage_receipt(entry_id: int, user_id: int) -> dict | None:
+def _refunded_usage_receipt(entry_id: int, user_id: int, *, execution_claim=None) -> dict | None:
     entry = (
         CreditLedgerEntry.query
         .filter_by(id=entry_id, user_id=user_id)
@@ -476,6 +728,10 @@ def _refunded_usage_receipt(entry_id: int, user_id: int) -> dict | None:
     if entry is None:
         return None
     db.session.refresh(entry)
+    if (entry.status != STATUS_REFUNDED
+            or not credit_service.registered_execution_allows_transition(entry_id, user_id,
+                **_execution_claim_arguments(execution_claim))):
+        return None
     receipt = entry.to_dict()
     receipt['description'] = AI_INSIGHTS_CREDIT_DESCRIPTION
     receipt.pop('reconciliation_result_digest', None)
@@ -498,6 +754,18 @@ def _manual_billing_reconciliation_failure():
         'success': False,
         'error': 'An earlier AI credit reservation requires reconciliation.',
         'error_code': 'BILLING_RECONCILIATION_REQUIRED',
+        'retryable': False,
+        'reconciliation_required': True,
+    }), 503
+
+
+def _insights_execution_unconfirmed():
+    """Payload-free response: no DB refresh, refund or invented stop evidence."""
+    return jsonify({
+        'success': False,
+        'error': 'AI execution could not be confirmed. The reservation requires reconciliation before retrying.',
+        'error_code': 'AI_EXECUTION_UNCONFIRMED',
+        'execution_status': 'pending',
         'retryable': False,
         'reconciliation_required': True,
     }), 503
@@ -650,6 +918,19 @@ def _final_insights_privacy_boundary_available(service, user_id: int) -> bool:
             "account is unavailable"
         )
         return False
+    try:
+        consent = get_user_consent_status(user_id)
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] final consent probe failed error_type=%s",
+            type(exc).__name__,
+        )
+        return False
+    if not consent.get(CATEGORY_SENSITIVE, False):
+        logger.info(
+            "[InsightsReport] success disclosure blocked because sensitive-data consent is inactive"
+        )
+        return False
     probe = getattr(service, 'probe_personal_cache_state', None)
     if not callable(probe):
         logger.error(
@@ -769,11 +1050,17 @@ def get_insights_report():
           report: { entrepreneur, venture, alignment, readiness, consensus, ... }
         }
     """
+    from src.services.insights_owned_auth import owned_early_response
+    early = owned_early_response()
+    if early is not None:
+        return early
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
 
-    if request.method == 'GET':
+    # Flask also dispatches implicit HEAD requests to this GET-enabled route.
+    # Only POST may enter consent, preparation, generation or billing work.
+    if request.method != 'POST':
         response = jsonify({
             'success': False,
             'error': 'Use POST to generate AI insights',
@@ -781,13 +1068,48 @@ def get_insights_report():
         response.headers['Allow'] = 'POST'
         return response, 405
 
-    # CEO §12.3: explicit AI_PROCESSING consent required before sending
-    # assessment data to the LLM provider.
-    if not has_consent(user.id, CATEGORY_AI_PROCESSING):
+    # Serialize the first sensitive-data read with consent revocation. A later
+    # metered dispatch repeats this lock/check after reservation and before the
+    # provider call.
+    try:
+        read_block = _lock_ai_data_access(
+            user.id,
+            require_ai_processing=True,
+        )
+    except Exception as exc:
+        db.session.rollback()
+        logger.error(
+            "[InsightsReport] initial consent boundary failed error_type=%s",
+            type(exc).__name__,
+        )
         return jsonify({
             'success': False,
-            'error': 'AI_PROCESSING consent is required before generating AI insights',
-            'consent_required': [CATEGORY_AI_PROCESSING],
+            'error': 'AI insights are temporarily unavailable.',
+            'error_code': 'AI_CONSENT_STATE_UNAVAILABLE',
+            'retryable': True,
+            'credits_charged': False,
+        }), 503
+    if read_block == 'ACCOUNT_UNAVAILABLE':
+        return jsonify({
+            'success': False,
+            'error': 'The account is no longer available.',
+            'error_code': read_block,
+            'retryable': False,
+            'credits_charged': False,
+        }), 401
+    if read_block:
+        category = (
+            CATEGORY_SENSITIVE
+            if read_block == 'SENSITIVE_DATA_CONSENT_REQUIRED'
+            else CATEGORY_AI_PROCESSING
+        )
+        return jsonify({
+            'success': False,
+            'error': f'{category} consent is required before generating AI insights',
+            'error_code': read_block,
+            'consent_required': [category],
+            'retryable': False,
+            'credits_charged': False,
         }), 403
 
     charge_entry_id = None
@@ -823,6 +1145,27 @@ def get_insights_report():
                 'success': False,
                 'error': 'refresh must be a boolean',
             }), 400
+        approved = data.get('approved', False)
+        if not isinstance(approved, bool):
+            return jsonify({
+                'success': False,
+                'error': 'approved must be a boolean',
+            }), 400
+        approval_token = data.get('approval_token')
+        if approval_token is not None and not isinstance(approval_token, str):
+            return jsonify({
+                'success': False,
+                'error': 'approval_token must be a string',
+            }), 400
+        if approved and _insights_approval_was_consumed(user.id, approval_token):
+            db.session.rollback()
+            return _insights_approval_rejected('AI_APPROVAL_ALREADY_USED')
+        from src.services.insights_http_runtime import _is_pending_transport
+        if _is_pending_transport(current_app):
+            # Only the fixed owned worker can install the private invocation.
+            # Never fall through to legacy generation/recovery, even on error.
+            from src.services.insights_owned_operation import run_owned_approved
+            return run_owned_approved(user.id, data)
         service = InsightsReportService()
         assessment_data = collect_assessment_data(user.id)
         ai_confidence = _insights_confidence(assessment_data)
@@ -876,6 +1219,9 @@ def get_insights_report():
                 'ai_insights_report',
                 attempt_key,
             )
+        except credit_service.UnresolvedAIExecution:
+            _rollback_failed_reconciliation_lookup()
+            return _manual_billing_reconciliation_failure()
         except Exception as exc:
             logger.error(
                 "[InsightsReport] attempt reconciliation lookup failed "
@@ -1012,6 +1358,9 @@ def get_insights_report():
                             attempt_key,
                         )
                     )
+                except credit_service.UnresolvedAIExecution:
+                    _rollback_failed_reconciliation_lookup()
+                    return _manual_billing_reconciliation_failure()
                 except Exception as exc:
                     logger.error(
                         "[InsightsReport] locked reconciliation lookup failed "
@@ -1176,7 +1525,56 @@ def get_insights_report():
                         INSIGHTS_REPORT_MAX_OUTPUT_TOKENS,
                         framing_tokens=INSIGHTS_REPORT_CHAT_FRAMING_TOKEN_BOUND,
                     )
+                    cost_quote = _insights_cost_quote(
+                        user.id,
+                        attempt_key,
+                        force_refresh,
+                        service,
+                        usage_quote,
+                        issue_approval=False,
+                    )
+                    if cost_quote['blocked_by_per_action_cap']:
+                        return jsonify({
+                            'success': False,
+                            'approval_required': False,
+                            'error': 'The configured per-action spending cap blocks this report.',
+                            'error_code': 'PER_ACTION_SPENDING_CAP_BLOCKED',
+                            'quote': {
+                                key: value
+                                for key, value in cost_quote.items()
+                                if key != 'approval_token'
+                            },
+                            'credits_charged': False,
+                        }), 403
+                    if (
+                        approved is not True
+                        or not _insights_approval_is_valid(
+                            approval_token,
+                            user_id=user.id,
+                            attempt_key=attempt_key,
+                            force_refresh=force_refresh,
+                            service=service,
+                            usage_quote=usage_quote,
+                            cost_quote=cost_quote,
+                        )
+                    ):
+                        cost_quote = _insights_cost_quote(user.id, attempt_key,
+                            force_refresh, service, usage_quote)
+                        return jsonify({
+                            'success': False,
+                            'approval_required': True,
+                            'error': 'Review and approve the estimated usage before generating this report.',
+                            'error_code': 'AI_USAGE_APPROVAL_REQUIRED',
+                            'quote': cost_quote,
+                            'credits_charged': False,
+                        }), 428
+                    approval_binding = _insights_approval_binding(approval_token,
+                        user_id=user.id, attempt_key=attempt_key, force_refresh=force_refresh,
+                        service=service, usage_quote=usage_quote, cost_quote=cost_quote)
+                    if approval_binding is None:
+                        return _insights_approval_rejected('AI_APPROVAL_INVALID')
                     charge_request = {
+                        'insights_approval': approval_binding,
                         'user_id': user.id,
                         'action_type': 'ai_insights_report',
                         'category': CATEGORY_AI_REASONING,
@@ -1187,6 +1585,7 @@ def get_insights_report():
                         'provider': 'groq',
                         'model': service.groq_model,
                         'attempt_key': attempt_key,
+                        'markup_multiplier': cost_quote['markup_multiplier'],
                     }
                     allowed, info = credit_service.charge(**charge_request)
                     if (
@@ -1212,6 +1611,8 @@ def get_insights_report():
                             return _insights_personal_data_unavailable()
                         allowed, info = credit_service.charge(**charge_request)
                     if not allowed:
+                        if info.get('error') in ('AI_APPROVAL_ALREADY_USED', 'AI_APPROVAL_INVALID'):
+                            return _insights_approval_rejected(info['error'])
                         if info.get('error') == 'ACTION_IN_PROGRESS':
                             return jsonify({
                                 'success': False,
@@ -1275,9 +1676,17 @@ def get_insights_report():
                             }), 401
                         return jsonify({
                             'success': False,
-                            'error': 'AI_PROCESSING consent is required before generating AI insights',
+                            'error': (
+                                'SENSITIVE_DATA consent is required before generating AI insights'
+                                if dispatch_block == 'SENSITIVE_DATA_CONSENT_REQUIRED'
+                                else 'AI_PROCESSING consent is required before generating AI insights'
+                            ),
                             'error_code': dispatch_block,
-                            'consent_required': [CATEGORY_AI_PROCESSING],
+                            'consent_required': [
+                                CATEGORY_SENSITIVE
+                                if dispatch_block == 'SENSITIVE_DATA_CONSENT_REQUIRED'
+                                else CATEGORY_AI_PROCESSING
+                            ],
                             'retryable': False,
                             'credits_charged': False,
                         }), 403
@@ -1507,9 +1916,15 @@ def get_insights_report():
                                     user.id,
                                     prepared_prompt,
                                 )
+                                verified_cache_digest = (
+                                    _insights_report_digest(cached_after_publication)
+                                    if verification_available and cached_after_publication is not None
+                                    else None
+                                )
                             except Exception as exc:
                                 verification_available = False
                                 cached_after_publication = None
+                                verified_cache_digest = None
                                 logger.error(
                                     "[InsightsReport] cache publication "
                                     "verification raised error_type=%s",
@@ -1517,7 +1932,10 @@ def get_insights_report():
                                 )
                             publication_confirmed = bool(
                                 verification_available
-                                and cached_after_publication == report
+                                # Python equality accepts 0 == 0.0 == -0.0.
+                                # Only the immutable digest recorded at
+                                # settlement can confirm this publication.
+                                and verified_cache_digest == settled_result_digest
                             )
                             if publication_confirmed:
                                 logger.info(
@@ -1651,6 +2069,18 @@ def get_insights_report():
             success_response,
         )
 
+    except AIExecutionUncertain:
+        # The executor owns native cleanup and durable uncertainty. Do not
+        # reach either the fallback refund or the generic compensation path,
+        # read expired ORM user state, or disclose arbitrary exception text.
+        logger.warning('[InsightsReport] execution status unconfirmed')
+        if publication_lease_heartbeat is not None:
+            try:
+                publication_lease_heartbeat.stop()
+            except Exception:
+                logger.error('[InsightsReport] pending execution lease cleanup unconfirmed')
+            publication_lease_heartbeat = None
+        return _insights_execution_unconfirmed()
     except InsightsContextUnavailableError as exc:
         logger.error(
             "[InsightsReport] request blocked before dispatch because "
@@ -1772,6 +2202,33 @@ def get_ai_context():
     user, session, error, code = verify_session_token()
     if error:
         return jsonify(error), code
+
+    try:
+        read_block = _lock_ai_data_access(user.id)
+    except Exception as exc:
+        db.session.rollback()
+        logger.error(
+            "[AIContext] consent boundary failed error_type=%s",
+            type(exc).__name__,
+        )
+        return jsonify({
+            'success': False,
+            'error': 'AI context is temporarily unavailable.',
+            'error_code': 'AI_CONSENT_STATE_UNAVAILABLE',
+            'retryable': True,
+        }), 503
+    if read_block == 'ACCOUNT_UNAVAILABLE':
+        return jsonify({
+            'success': False,
+            'error': 'The account is no longer available.',
+            'error_code': read_block,
+        }), 401
+    if read_block:
+        return jsonify({
+            'success': False,
+            'error': 'SENSITIVE_DATA consent is required to read founder AI context',
+            'consent_required': [CATEGORY_SENSITIVE],
+        }), 403
 
     from src.services.ai_context_builder import ai_context_builder
     ctx = ai_context_builder.build_venture_context(user.id)

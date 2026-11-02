@@ -45,6 +45,7 @@ _PILLAR_RESPONSE_QUESTIONS = {
     'market_positioning': ('unique-selling-proposition',),
     'operations': ('key-resources', 'key-partnerships', 'business-model-canvas'),
     'success_metrics': ('launch-timeline',),
+    'strategic_risks': ('risk-register',),
 }
 
 
@@ -240,8 +241,15 @@ def update_pillars():
     if errors:
         return jsonify({'errors': errors}), 400
 
+    source_changed = current_pillars != (record.pillars or {})
     record.pillars = current_pillars
     record.updated_at = datetime.utcnow()
+    if source_changed:
+        from src.services.phase6_business_dev_service import Phase6BusinessDevService
+        Phase6BusinessDevService.mark_generated_documents_stale(
+            user.id,
+            venture.id if venture else None,
+        )
 
     # Auto-complete if all 10 pillars filled
     filled = sum(1 for k in PILLAR_KEYS if current_pillars.get(k, '').strip())
@@ -370,6 +378,7 @@ def submit_phase4():
         is_blocked = not blueprint_data.get('ready_for_concept_testing', False)
         create_phase_action(
             user_id=user.id, phase_num=4,
+            extra_data={'venture_id': venture.id} if venture else {},
             is_blocked=is_blocked,
             score=coherence_score,
             db=db,

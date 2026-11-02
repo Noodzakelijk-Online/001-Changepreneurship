@@ -39,8 +39,10 @@ dashboards, evidence, or founder workflows.
 - Keep founder-facing UX plain and actionable. Do not expose private framework
   routing, MBA catalogue internals, or hidden scoring mechanics unless a route
   is explicitly admin/internal.
-- Validate changes against `changepreneurship-backend/canonical_state_contract.md`
-  and `docs/GOAL_COMPLETION_MATRIX.md` when state shape changes.
+- Validate state-shape changes against
+  `changepreneurship-backend/canonical_state_contract.md` and the current
+  [`docs/CEO_SPEC_AUDIT_2026-10-19.md`](docs/CEO_SPEC_AUDIT_2026-10-19.md).
+  `docs/GOAL_COMPLETION_MATRIX.md` is a historical archive, not current status.
 - Prefer durable records, evidence trails, timestamps, and explicit state
   transitions over derived-only UI state.
 

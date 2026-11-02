@@ -1,7 +1,7 @@
 """Transparent attributable-usage billing endpoints.
 
 The commercial model is deliberately not subscription tiers: resource-consuming
-actions are priced at actual provider cost x 2.5 and each charge has a receipt.
+actions use the account's server-approved usage multiplier and each charge has a receipt.
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import logging
 
 from flask import Blueprint, jsonify, request
 
-from src.models.credits import CREDIT_VALUE_EUR, MARKUP_MULTIPLIER
+from src.models.credits import CREDIT_VALUE_EUR
 from src.services import credit_service
 from src.services.stripe_checkout_service import (
     StripeCheckoutConflictError,
@@ -33,12 +33,16 @@ _CREDIT_VALIDATION_ERRORS = frozenset({
 
 
 def _usage_payload(user_id: int) -> dict:
+    markup_multiplier = credit_service.markup_multiplier_for_user(user_id)
     return {
         "billing_model": "attributable_usage",
         "pricing": {
-            "actual_cost_markup": MARKUP_MULTIPLIER,
+            "actual_cost_markup": markup_multiplier,
             "credit_value_eur": CREDIT_VALUE_EUR,
-            "statement": "Attributable provider cost is multiplied by 2.5. Cached and zero-cost actions are not charged.",
+            "statement": (
+                f"Attributable provider cost is multiplied by {markup_multiplier:g}. "
+                "Cached and zero-cost actions are not charged."
+            ),
         },
         "account": credit_service.get_balance(user_id),
         "usage": credit_service.get_history(user_id, limit=50),

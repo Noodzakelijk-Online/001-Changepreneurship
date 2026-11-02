@@ -1,0 +1,9 @@
+FROM cp-builder-verify:20261020 AS node
+FROM changepreneurship-py315-weasy-validation:task
+USER root
+RUN apk add --no-cache git=2.54.0-r0 docker-cli=29.8.2-r1 docker-cli-compose=5.1.4-r2 postgresql16-client=16.15-r0 libstdc++ build-base
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY changepreneurship-backend/requirements.txt changepreneurship-backend/requirements-test.txt changepreneurship-backend/constraints-py315.txt /gate-deps/
+RUN python -m pip install -r /gate-deps/requirements.txt -r /gate-deps/requirements-test.txt -c /gate-deps/constraints-py315.txt && python -m pip check
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 FLASK_SKIP_DOTENV=1
+WORKDIR /workspace/changepreneurship-backend

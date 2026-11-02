@@ -20,7 +20,8 @@ What is logged:
 import hashlib
 import json
 import logging
-from datetime import datetime
+from bisect import insort
+from datetime import datetime, timezone
 from typing import Optional
 
 from src.models.assessment import db
@@ -243,6 +244,85 @@ class AuditLogService:
             }
             for a in actions
         ]
+
+    def get_user_action_events_since(
+        self, user_id: int, since: datetime, limit: int = 20
+    ) -> list:
+        """Return a safe summary of action audit events newer than ``since``.
+
+        Audit trails are JSON arrays stored on UserAction. Only event names and
+        timestamps are returned here; event payloads can contain founder text
+        and are deliberately not exposed by the dashboard summary.
+        """
+        safe_event_names = {
+            'PROPOSED', 'APPROVED', 'REJECTED', 'QUEUED', 'EXECUTING',
+            'EXECUTED', 'OUTCOME_RECORDED', 'MANUAL_SEND_REQUIRED',
+            'REVIEWED', 'ACTION_STATE_CHANGE', 'APPROVAL', 'REJECTION',
+            'EXTERNAL_ACTION',
+        }
+        labels = {
+            'PROPOSED': 'An action was added for review',
+            'APPROVED': 'An action was approved',
+            'REJECTED': 'An action was declined',
+            'QUEUED': 'An approved action was queued',
+            'EXECUTING': 'An action started',
+            'EXECUTED': 'An action was completed',
+            'OUTCOME_RECORDED': 'An action outcome was recorded',
+            'MANUAL_SEND_REQUIRED': 'An action is ready for your manual step',
+            'REVIEWED': 'An action was reviewed',
+            'ACTION_STATE_CHANGE': 'An action status changed',
+            'APPROVAL': 'An action was approved',
+            'REJECTION': 'An action was declined',
+            'EXTERNAL_ACTION': 'An external action was recorded',
+        }
+
+        actions = (
+            UserAction.query
+            .filter_by(user_id=user_id)
+            # Audit entries may be appended long after the action was proposed,
+            # so filtering by proposed_at (or an arbitrary recent-row cap) can
+            # silently hide events from the requested session window. The JSON
+            # trail is not queryable by event timestamp across our DB dialects;
+            # stream this owner's rows and filter the entries below instead.
+            .order_by(UserAction.id.asc())
+            .yield_per(200)
+        )
+        newest_events = []
+        for action in actions:
+            for entry_index, entry in enumerate(action.audit_trail or []):
+                if not isinstance(entry, dict):
+                    continue
+                event_name = str(entry.get('event') or entry.get('event_type') or '')
+                if event_name not in safe_event_names:
+                    continue
+                raw_timestamp = entry.get('at') or entry.get('timestamp')
+                if not isinstance(raw_timestamp, str):
+                    continue
+                try:
+                    event_at = datetime.fromisoformat(raw_timestamp.replace('Z', '+00:00'))
+                    if event_at.tzinfo is not None:
+                        event_at = event_at.astimezone(timezone.utc).replace(tzinfo=None)
+                except ValueError:
+                    continue
+                if event_at < since:
+                    continue
+                event = {
+                    'event': event_name,
+                    'title': labels[event_name],
+                    'action_id': action.id,
+                    'action_type': action.action_type,
+                    'at': event_at.isoformat(),
+                }
+                # The response is capped at 50; keep only the newest events as
+                # we stream so memory use does not grow with a user's history.
+                insort(newest_events, (event_at, action.id, entry_index, event))
+                if len(newest_events) > 50:
+                    newest_events.pop(0)
+
+        return [
+            event
+            for _event_at, _action_id, _entry_index, event in reversed(newest_events)
+        ][:max(1, min(int(limit), 50))]
 
     # ------------------------------------------------------------------
     def _append_to_action(self, action_id, entry: dict):

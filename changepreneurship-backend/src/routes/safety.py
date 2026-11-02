@@ -24,13 +24,14 @@ Endpoints:
 """
 from datetime import datetime
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, make_response, request
 from sqlalchemy import or_
 
 from src.models.assessment import db
 from src.models.data_consent_log import (
     ALL_CATEGORIES,
     CATEGORY_ACCOUNT_CONN,
+    CATEGORY_OUTCOME_FOLLOWUP,
     CATEGORY_DESCRIPTIONS,
     LEGAL_BASIS_CONSENT,
     LEGAL_BASIS_CONTRACT,
@@ -51,13 +52,15 @@ from src.models.external_connection import (
     STATUS_REVOKED,
     ExternalConnection,
 )
+from src.models.notification import NotificationReminder
 from src.models.venture import STATUS_ACTIVE as VENTURE_ACTIVE
 from src.models.venture import Venture
+from src.models.venture_outcomes import FollowUpRecord
 from src.services.email_smtp_executor import (
     validate_smtp_destination_with_deadline,
     validate_smtp_mailbox,
 )
-from src.utils.auth import verify_session_token
+from src.utils.auth import get_session_token, verify_session_token
 from src.utils.pagination import page_args, paginate_query
 
 safety_bp = Blueprint('safety', __name__)
@@ -70,13 +73,35 @@ safety_bp = Blueprint('safety', __name__)
 @safety_bp.route('/consent/status', methods=['GET'])
 def get_consent_status():
     """Return current consent state for all categories."""
-    user, _session, error, code = verify_session_token()
+    user, selected, error, code = verify_session_token()
     if error:
-        return jsonify({'error': error}), code
-    user_id = user.id
-    status = get_user_consent_status(user_id)
-    return jsonify({
+        response = make_response(jsonify({'error': error}), code)
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
+    user_id, session_id, token = user.id, selected.id, get_session_token()
+    from src.services.privacy_execution_status import PrivacyStatusUnauthorized, read_privacy_state
+    try:
+        db.session.rollback()
+        snapshot = read_privacy_state(user_id, session_id, token, include_consent=True)
+    except PrivacyStatusUnauthorized:
+        response = make_response(jsonify(error='Session is no longer valid',
+            error_code='PRIVACY_STATUS_UNAUTHORIZED'), 401)
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            # Cleanup uncertainty must remain an unavailable status, not clear.
+            pass
+        response = make_response(jsonify(error='Privacy status could not be confirmed',
+            error_code='PRIVACY_STATUS_UNAVAILABLE', retryable=True), 503)
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
+    status = snapshot['consent']
+    response = make_response(jsonify({
         'user_id': user_id,
+        'execution': snapshot['execution'],
         'consent': {
             cat: {
                 'granted':     status[cat],
@@ -86,7 +111,9 @@ def get_consent_status():
             }
             for cat in ALL_CATEGORIES
         }
-    }), 200
+    }), 200)
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 
 @safety_bp.route('/consent/grant', methods=['POST'])
@@ -159,6 +186,25 @@ def revoke_consent():
         record_consent(user_id, cat, given=False,
                        legal_basis=LEGAL_BASIS_CONSENT,
                        context={'source': 'revoke_request'})
+        if cat == CATEGORY_OUTCOME_FOLLOWUP:
+            # Revoke and stop future in-product prompts in the same transaction.
+            # Submitted responses are retained according to the normal retention
+            # policy and are not silently rewritten by a consent change.
+            FollowUpRecord.query.filter(
+                FollowUpRecord.user_id == user_id,
+                FollowUpRecord.status.in_(['SCHEDULED', 'DUE']),
+            ).update({'status': 'CANCELLED'}, synchronize_session=False)
+            NotificationReminder.query.filter(
+                NotificationReminder.user_id == user_id,
+                NotificationReminder.status.in_(['SCHEDULED', 'PROCESSING']),
+                NotificationReminder.data['purpose'].as_string() == 'OUTCOME_FOLLOWUP',
+            ).update({
+                'status': 'CANCELLED',
+                'claim_token': None,
+                'claimed_at': None,
+                'cancelled_at': datetime.utcnow(),
+                'updated_at': datetime.utcnow(),
+            }, synchronize_session=False)
         revoked.append(cat)
 
     if errors and not revoked:

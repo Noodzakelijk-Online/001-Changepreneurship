@@ -18,6 +18,8 @@ _EVENT_RESOURCES = {
     "assessment.invalidated": "assessment",
     "assessment.response_saved": "assessment",
     "assessment.started": "assessment",
+    "venture.outcome_snapshot.created": "exit_snapshot_record",
+    "venture.outcome_followup.completed": "venture_outcome_follow_up",
     "credit.purchase_adjusted": "credit_checkout_intent",
     "credit.purchase_credited": "credit_checkout_intent",
     "notification.created": "notification",

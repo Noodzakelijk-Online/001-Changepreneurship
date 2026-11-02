@@ -1,20 +1,24 @@
 services:
   # PostgreSQL Database
   postgres:
-    image: postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+    image: postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
     container_name: changepreneurship-db
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-changepreneurship}
       POSTGRES_USER: ${POSTGRES_USER:-admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      PGDATA: /var/lib/postgresql/data/pgdata
+      PGDATA: /var/lib/postgresql/18/docker
+      ALLOW_EMPTY_POSTGRES18_TARGET: ${ALLOW_EMPTY_POSTGRES18_TARGET:-0}
+    entrypoint: ["/bin/sh", "/scripts/postgres18-volume-preflight.sh"]
+    command: ["postgres"]
     ports:
       - "127.0.0.1:5432:5432"  # localhost only — access via SSH tunnel
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
+      - ./scripts/postgres18-volume-preflight.sh:/scripts/postgres18-volume-preflight.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" && { test ! -f /var/lib/postgresql/data/pgdata/PG_VERSION || test -f \"$$PGDATA/.changepreneurship-postgres18-migration-complete\"; }"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -41,7 +45,7 @@ services:
   # Production upload scanner. Its image health check waits for clamd to load
   # signatures before services that depend on clean scans are started.
   clamav:
-    image: clamav/clamav:1.4-debian13-slim@sha256:50296b62b23764b474be18310521f64a720524d69334ea5236aab5fac44ff993
+    image: clamav/clamav:1.5.4-debian13-slim@sha256:d7ede3cefeaf3b8a72ebcdee849d13f504bbca3f3b3cfade5bc7b6ee06a4f62c
     container_name: changepreneurship-clamav
     restart: unless-stopped
     volumes:
@@ -87,6 +91,8 @@ services:
       # fail that request safely instead of guessing a price.
       LLM_INPUT_EUR_PER_M_TOKEN: ${LLM_INPUT_EUR_PER_M_TOKEN:-}
       LLM_OUTPUT_EUR_PER_M_TOKEN: ${LLM_OUTPUT_EUR_PER_M_TOKEN:-}
+      MAO_REPORT_USER_IDS: ${MAO_REPORT_USER_IDS:-}
+      LONGITUDINAL_OUTCOME_REPORT_USER_IDS: ${LONGITUDINAL_OUTCOME_REPORT_USER_IDS:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://changepreneurship.duckdns.org}
@@ -197,7 +203,7 @@ services:
   # fixtures can never be written to the application database by accident.
   e2e-config-guard:
     profiles: ["e2e"]
-    image: alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+    image: alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
     restart: "no"
     environment:
       E2E_POSTGRES_PASSWORD: ${E2E_POSTGRES_PASSWORD}
@@ -221,15 +227,15 @@ services:
 
   postgres-e2e:
     profiles: ["e2e"]
-    image: postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+    image: postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
     restart: "no"
     environment:
       POSTGRES_DB: changepreneurship_e2e
       POSTGRES_USER: e2e
       POSTGRES_PASSWORD: ${E2E_POSTGRES_PASSWORD}
-      PGDATA: /var/lib/postgresql/data/pgdata
+      PGDATA: /var/lib/postgresql/18/docker
     volumes:
-      - e2e_postgres_data:/var/lib/postgresql/data
+      - e2e_postgres18_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U e2e -d changepreneurship_e2e"]
       interval: 5s
@@ -390,7 +396,7 @@ services:
 
   # Caddy — reverse proxy + automatic SSL (Let's Encrypt)
   caddy:
-    image: caddy:2-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f
+    image: caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f
     container_name: changepreneurship-caddy
     restart: unless-stopped
     ports:
@@ -451,6 +457,9 @@ services:
       BASE_URL: http://frontend-e2e
       PLAYWRIGHT_ARTIFACT_DIR: /app/playwright-report
       PLAYWRIGHT_TEST_RESULTS_DIR: /app/test-results
+      # This service only targets the disposable, internal E2E stack.
+      CP_FIRST_VALUE_QA_DISPOSABLE: "true"
+      CP_BUILDER_MODULE_QA_DISPOSABLE: "true"
       CI: "true"
     volumes:
       - ./playwright/tests:/app/tests:ro
@@ -480,12 +489,15 @@ networks:
   e2e-network:
     driver: bridge
     internal: true
+    ipam:
+      config:
+        - subnet: ${E2E_NETWORK_SUBNET:-10.253.189.0/24}
 
 volumes:
   postgres_data:
   redis_data:
   clamav_data:
-  e2e_postgres_data:
+  e2e_postgres18_data:
   e2e_redis_data:
   backend_logs:
   caddy_data:

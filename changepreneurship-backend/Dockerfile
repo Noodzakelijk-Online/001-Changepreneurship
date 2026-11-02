@@ -1,32 +1,53 @@
 # Resolve the locked runtime wheel set separately so build tooling and test
 # dependencies cannot leak into the production image.
-FROM python:3.12-alpine@sha256:6d43704baacd1bfbe7c295d7f13079d5d8104ed33568873133f8fc69980419df AS wheels
+FROM python:3.15-alpine@sha256:2699b90f4d562a22e2dd076c82f964032f64814204bff36d271a54ba4cc2c7e2 AS wheels
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1
 
 WORKDIR /build
-COPY requirements.txt constraints-py312.txt ./
-RUN python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt && \
+COPY requirements.txt constraints-py315.txt ./
+RUN apk add --no-cache build-base python3-dev && \
+    python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt && \
+    python -m pip wheel \
+        --no-deps \
+        --wheel-dir /wheels \
+        brotli==1.2.0 \
+        -c constraints-py315.txt && \
     python -m pip wheel \
         --only-binary=:all: \
         --wheel-dir /wheels \
-        -r requirements.txt \
-        -c constraints-py312.txt
+        --find-links=/wheels \
+        pip==26.2.1 -r requirements.txt \
+        -c constraints-py315.txt
 
-FROM python:3.12-alpine@sha256:6d43704baacd1bfbe7c295d7f13079d5d8104ed33568873133f8fc69980419df AS app-runtime
+FROM python:3.15-alpine@sha256:2699b90f4d562a22e2dd076c82f964032f64814204bff36d271a54ba4cc2c7e2 AS app-runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+# WeasyPrint renders the server-side phase PDF exports. Keep the native text
+# shaping and font libraries in the runtime image, not the build-only wheel stage.
+RUN apk add --no-cache \
+    font-dejavu \
+    zlib=1.3.2-r1 \
+    so:libgobject-2.0.so.0 \
+    so:libpango-1.0.so.0 \
+    so:libharfbuzz.so.0 \
+    so:libharfbuzz-subset.so.0 \
+    so:libfontconfig.so.1 \
+    so:libpangoft2-1.0.so.0
+
 WORKDIR /app
 
-COPY requirements.txt constraints-py312.txt ./
+COPY requirements.txt constraints-py315.txt ./
 COPY --from=wheels /wheels /wheels
 RUN PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels \
-    python -m pip install -r requirements.txt -c constraints-py312.txt && \
+    python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt && \
+    PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels \
+    python -m pip install -r requirements.txt -c constraints-py315.txt && \
     rm -rf /wheels
 
 # Create non-root user for security

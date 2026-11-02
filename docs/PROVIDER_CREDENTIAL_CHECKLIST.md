@@ -7,7 +7,7 @@ configuration presence and the provider-approved test process only.
 | --- | --- | --- |
 | Groq | `GROQ_API_KEY`, model, input/output EUR-per-million-token rates | Complete the authorized non-production procedure and all activation criteria in the [provider runbook](PROVIDER_VERIFICATION_RUNBOOK.md). |
 | OpenAI | `OPENAI_API_KEY` or `LLM_API_KEY`, model, token rates | Configuration inventory only; this is not an approved live product path. |
-| Azure OpenAI | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, model, token rates | Configuration inventory only; this is not an approved live product path. |
+| Azure OpenAI | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, explicit `AZURE_OPENAI_API_VERSION` (or `OPENAI_API_VERSION`), model, token rates | Configuration inventory only; this is not an approved live product path. |
 | Anthropic | `ANTHROPIC_API_KEY` or `LLM_API_KEY`, model, token rates | Configuration inventory only; this is not an approved live product path. |
 | Gemini / Mistral | Provider key, model, token rates | Configuration inventory only; this is not an approved live product path. |
 | Stripe | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `PUBLIC_BASE_URL` | Complete the authorized test-mode procedure and all activation criteria in the [Stripe runbook](STRIPE_VERIFICATION_RUNBOOK.md); one signed receipt alone is insufficient. |

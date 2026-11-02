@@ -247,8 +247,6 @@ class Phase2IdeaService:
         target = r.get('target_user_description', r.get('target_user', ''))
         problem = r.get('problem_description', r.get('problem_defined', ''))
         value = r.get('value_prop', r.get('value_proposition', ''))
-        use_case = r.get('first_use_case', '')
-
         # Problem statement template
         problem_statement = (
             problem
@@ -256,11 +254,13 @@ class Phase2IdeaService:
             else f'[Target users] struggle with [problem]. Current solutions fail because [gap].'
         )
 
-        # Target user hypothesis template
+        # Keep the target-user hypothesis faithful to the answer. `first_use_case`
+        # may be a full observation sentence (not a verb phrase), so appending it
+        # as "who needs to ..." creates malformed, misleading founder-facing copy.
         target_user_hypothesis = (
-            f'{target} who needs to {use_case or "solve the defined problem"}.'
+            target
             if target
-            else 'Target user not yet defined ΓÇö interview 5 people who match your hypothesis.'
+            else 'Target user not yet defined — interview 5 people who match your hypothesis.'
         )
 
         # Value proposition template

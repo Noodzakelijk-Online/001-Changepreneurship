@@ -4,12 +4,16 @@ Tests for the Venture Credits ledger (Sprint 2).
 Covers the CEO §8.1 non-negotiable: a metered action must be blocked — not
 silently allowed and billed later — if it would exceed balance or monthly cap.
 """
+from datetime import datetime
+
 import pytest
+from fractions import Fraction
 from sqlalchemy.orm import Query
 
 from src.models.assessment import db, User
 from src.models.credits import CreditAccount, CreditLedgerEntry, billed_credits_for
 from src.services import credit_service
+from src.services import token_pricing
 
 
 def _make_user(email="credituser@example.com"):
@@ -35,12 +39,12 @@ def test_billed_credits_for_zero_cost_is_zero():
 @pytest.mark.parametrize(
     ("actual_cost_eur", "expected"),
     [
-        ("0.019999", 1),
-        ("0.020000", 1),
-        ("0.020001", 1),
+        ("0.019999", Fraction('0.499975')),
+        ("0.020000", Fraction('0.5')),
+        ("0.020001", Fraction('0.500025')),
     ],
 )
-def test_every_positive_cost_around_the_old_rounding_gap_costs_a_credit(
+def test_every_positive_cost_is_metered_without_a_whole_credit_minimum(
     actual_cost_eur,
     expected,
 ):
@@ -78,6 +82,35 @@ def test_invalid_cost_does_not_create_or_mutate_a_credit_account(app):
 
 
 # ── Account lifecycle ────────────────────────────────────────────────────────
+
+def test_token_price_rounding_survives_reservation_settlement_and_refund(app, monkeypatch):
+    monkeypatch.setenv(token_pricing.INPUT_RATE_ENV, '4.6')
+    monkeypatch.setenv(token_pricing.OUTPUT_RATE_ENV, '1')
+    with app.app_context():
+        user = _make_user('decimal-token-settlement@example.com')
+        db.session.commit()
+        quoted = token_pricing.quote('x' * 200_000, 0)
+        allowed, info = credit_service.charge(
+            user_id=user.id, action_type='decimal_quoted_ai', category='AI_REASONING',
+            **quoted,
+        )
+        assert allowed is True
+        assert info['entry']['billed_credits'] == 23
+        entry_id = info['entry']['id']
+
+        for _ in range(2):
+            receipt = credit_service.settle_quote(
+                entry_id, user.id, token_pricing.cost_eur(100_000, 0), 100_000, 0,
+            )
+            assert receipt['billed_credits'] == '11.5'
+            assert receipt['actual_cost_eur'] == 0.46
+            assert receipt['balance_after'] == '38.5'
+            assert credit_service.get_or_create_account(user.id).monthly_spend == Fraction('11.5')
+
+        assert credit_service.refund(entry_id, user.id) is True
+        assert credit_service.refund(entry_id, user.id) is False
+        assert credit_service.get_or_create_account(user.id).balance == 50
+        assert credit_service.get_or_create_account(user.id).monthly_spend == 0
 
 def test_new_account_seeds_a_one_time_introduction_without_a_tier_cap(app):
     with app.app_context():
@@ -241,6 +274,123 @@ def test_legacy_tier_cap_is_retired_without_minting_more_credits(app):
         assert refreshed.monthly_cap is None
 
 
+def test_user_selected_legacy_sized_cap_survives_legacy_cap_cleanup(app):
+    with app.app_context():
+        user = _make_user("user-monthly-cap@example.com")
+        db.session.commit()
+
+        updated = credit_service.set_monthly_cap(user.id, 300)
+        assert updated["monthly_cap"] == 300
+        assert updated["monthly_cap_user_set"] is True
+
+        account = credit_service.get_or_create_account(user.id)
+        assert account.monthly_cap == 300
+        assert account.monthly_cap_user_set is True
+
+
+def test_user_set_monthly_cap_blocks_paid_usage_without_partial_charge(app):
+    with app.app_context():
+        user = _make_user("user-monthly-cap-enforced@example.com")
+        db.session.commit()
+        account = credit_service.get_or_create_account(user.id)
+        account.balance = 1000
+        account.monthly_spend = 15
+        db.session.commit()
+
+        credit_service.set_monthly_cap(user.id, 20)
+        allowed, info = credit_service.charge(
+            user_id=user.id,
+            action_type="user_capped_action",
+            category="RESEARCH",
+            actual_cost_eur=0.40,
+        )
+
+        assert allowed is False
+        assert info["error"] == "MONTHLY_CAP_REACHED"
+        unchanged = credit_service.get_or_create_account(user.id)
+        assert unchanged.monthly_cap == 20
+        assert unchanged.monthly_spend == 15
+        assert unchanged.balance == 1000
+        assert CreditLedgerEntry.query.filter_by(user_id=user.id).count() == 0
+
+
+def test_monthly_cycle_rollover_recounts_only_charged_entries_in_current_month(app):
+    with app.app_context():
+        user = _make_user("monthly-cycle-rollover@example.com")
+        db.session.commit()
+        account = credit_service.get_or_create_account(user.id, for_update=True)
+        account.cycle_started_at = datetime(2026, 9, 1)
+        db.session.add_all([
+            CreditLedgerEntry(
+                user_id=user.id,
+                account_id=account.id,
+                action_type="october_charge",
+                category="RESEARCH",
+                billed_credits=7,
+                balance_after=43,
+                status="CHARGED",
+                created_at=datetime(2026, 10, 4),
+            ),
+            CreditLedgerEntry(
+                user_id=user.id,
+                account_id=account.id,
+                action_type="october_refund",
+                category="RESEARCH",
+                billed_credits=11,
+                balance_after=32,
+                status="REFUNDED",
+                created_at=datetime(2026, 10, 5),
+            ),
+        ])
+        db.session.flush()
+
+        credit_service._roll_monthly_cycle(account, now=datetime(2026, 10, 16))
+
+        assert account.cycle_started_at == datetime(2026, 10, 1)
+        assert account.monthly_spend == 7
+
+
+def test_refund_from_previous_month_does_not_reduce_current_month_spend(app):
+    with app.app_context():
+        user = _make_user("previous-month-refund@example.com")
+        db.session.commit()
+        account = credit_service.get_or_create_account(user.id, for_update=True)
+        account.balance = 50
+        account.monthly_cap = 100
+        account.cycle_started_at = datetime(2026, 9, 1)
+        db.session.commit()
+
+        previous_month_charge = CreditLedgerEntry(
+            user_id=user.id,
+            account_id=account.id,
+            action_type="september_charge",
+            category="RESEARCH",
+            billed_credits=15,
+            balance_after=35,
+            status="CHARGED",
+            created_at=datetime(2026, 9, 12),
+        )
+        current_month_charge = CreditLedgerEntry(
+            user_id=user.id,
+            account_id=account.id,
+            action_type="october_charge",
+            category="RESEARCH",
+            billed_credits=5,
+            balance_after=30,
+            status="CHARGED",
+            created_at=datetime(2026, 10, 2),
+        )
+        db.session.add_all([previous_month_charge, current_month_charge])
+        db.session.commit()
+
+        assert credit_service.refund(previous_month_charge.id, user.id) is True
+
+        refreshed = CreditAccount.query.filter_by(user_id=user.id).one()
+        assert refreshed.cycle_started_at == datetime(2026, 10, 1)
+        assert refreshed.monthly_spend == 5
+        assert refreshed.balance == 65
+
+
 def test_charge_with_zero_actual_cost_never_blocks_and_charges_nothing(app):
     """CEO §8.1 'no incurred cost means no passed-on cost' (19980-19983)."""
     with app.app_context():
@@ -324,7 +474,7 @@ def test_settle_quote_returns_unused_credits_and_records_actual_tokens(app):
         assert credit_service.get_or_create_account(user.id).balance == 45
 
 
-def test_settle_quote_keeps_a_minimum_credit_for_positive_provider_cost(app):
+def test_settle_quote_keeps_the_exact_fractional_credit_for_positive_cost(app):
     with app.app_context():
         user = _make_user("tiny-settlement@example.com")
         db.session.commit()
@@ -346,8 +496,8 @@ def test_settle_quote_keeps_a_minimum_credit_for_positive_provider_cost(app):
             output_tokens=1,
         )
 
-        assert receipt["billed_credits"] == 1
-        assert credit_service.get_or_create_account(user.id).balance == 49
+        assert receipt["billed_credits"] == '0.025'
+        assert credit_service.get_or_create_account(user.id).balance == Fraction('49.975')
 
 
 @pytest.mark.parametrize(

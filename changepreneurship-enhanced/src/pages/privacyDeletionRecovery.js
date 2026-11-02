@@ -155,6 +155,7 @@ export function buildDeletionRecovery(
     recoveryRetryNotBefore = null,
     retryClassification = null,
     retryNotBefore = null,
+    executionPending = null,
     now = Date.now(),
   } = {},
 ) {
@@ -243,6 +244,37 @@ export function buildDeletionRecovery(
   }
 
   if (
+    code === 'ai_execution_stop_pending'
+    || code === 'ai_execution_reconciliation_pending'
+    || ['ai_execution_stop_pending', 'ai_execution_reconciliation_pending'].includes(executionPending)
+  ) {
+    const pending = ['ai_execution_stop_pending', 'ai_execution_reconciliation_pending'].includes(code)
+      ? code : executionPending
+    const messageKey = code === pending
+      ? pending === 'ai_execution_stop_pending' ? 'privacy.deletion.execution.stop' : 'privacy.deletion.execution.outcome'
+      : 'privacy.deletion.execution.earlier'
+    return {
+      kind: 'ai_execution_pending',
+      executionPending: pending,
+      title: 'Account deletion is waiting for AI execution checks',
+      titleKey: 'privacy.deletion.execution.title',
+      message: code === pending
+        ? 'Account deletion is not complete. Local execution or its provider/credit outcome is still unresolved.'
+        : 'An earlier deletion request was paused for AI execution checks. Its current status has not been confirmed.',
+      messageKey,
+      nextAction: 'Review the authenticated AI execution status. Do not submit account deletion again. If the blocker clears, contact support before continuing the same protected operation.',
+      nextActionKey: 'privacy.deletion.execution.next',
+      safeToRetry: false,
+      preserveOperationId: true,
+      canCheckStatus: true,
+      requiresManualAction: true,
+      actionHref: '/consent-settings',
+      actionLabel: 'Review AI execution status',
+      actionLabelKey: 'privacy.deletion.execution.action',
+    }
+  }
+
+  if (
     code === 'deletion_incomplete_cache_fenced'
     || code === 'deletion_cache_boundary_unconfirmed'
     || persistedRetryClassification
@@ -278,7 +310,7 @@ export function buildDeletionRecovery(
     return {
       kind: 'ambiguous_network',
       title: 'Deletion status could not be confirmed',
-      message: 'The connection ended before the server response arrived. The deletion may already have completed.',
+      message: 'A complete deletion receipt is not available. The deletion may already have completed; its status is not confirmed.',
       nextAction: 'The app checked the durable recovery receipt automatically, but it is not available yet. Wait briefly, then check status again. Do not resubmit account deletion.',
       safeToRetry: false,
       requiresManualAction: false,

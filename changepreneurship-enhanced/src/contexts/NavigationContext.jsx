@@ -22,7 +22,8 @@ export const NavigationProvider = ({ children }) => {
 
   useEffect(() => {
     if (!structure.length) return;
-    const raw = localStorage.getItem('lastLocation');
+    let raw = null;
+    try { raw = localStorage.getItem('lastLocation'); } catch (_) {}
     let target = {};
     if (raw) {
       try {
@@ -53,15 +54,15 @@ export const NavigationProvider = ({ children }) => {
       question: path.question,
       code: toCode(path),
     };
-    localStorage.setItem('lastLocation', JSON.stringify(payload));
+    try { localStorage.setItem('lastLocation', JSON.stringify(payload)); } catch (_) {}
   }, [path, structure]);
 
   useEffect(() => {
     if (Object.keys(progress).length === 0) {
-      localStorage.removeItem('questionProgress');
+      try { localStorage.removeItem('questionProgress'); } catch (_) {}
       return;
     }
-    localStorage.setItem('questionProgress', JSON.stringify(progress));
+    try { localStorage.setItem('questionProgress', JSON.stringify(progress)); } catch (_) {}
   }, [progress]);
 
   const navigateTo = (next) => {

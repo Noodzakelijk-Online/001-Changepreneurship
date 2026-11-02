@@ -5,15 +5,11 @@ import sys
 import importlib
 import pkgutil
 import click
-from http import HTTPStatus
-from urllib.parse import urlsplit
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from flask import Flask, jsonify, request
-from flask_cors import CORS
 from flask_migrate import Migrate
 from sqlalchemy import and_, func, inspect, or_, text
-from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from src.models.assessment import db
@@ -33,8 +29,13 @@ from src.models.sandbox_execution_log import SandboxExecutionLog  # noqa: F401 P
 from src.models.sandbox_receipt import SandboxReceipt  # noqa: F401 P2-2
 from src.models.email_send_log import EmailSendLog  # noqa: F401 Sprint 3
 from src.utils.api_auth_contract import anonymous_access_reason
-from src.utils.auth import get_session_token
-from src.utils.limiter import limiter
+from src.utils.api_policy import (
+    audit_log,  # compatibility alias; hook implementation remains shared
+    canonicalize_allowed_origin as _canonicalize_allowed_origin,
+    configure_api_policy,
+)
+from src.utils.limiter import init_limiter, limiter
+from src.utils.database_engine_options import database_engine_options
 from src.utils.operator_safety_stop import operator_safety_stop_status
 from src.utils.production_config import is_production_environment, validate_production_environment
 from src.utils.redis_client import get_redis_client
@@ -63,8 +64,10 @@ from src.routes.venture_profile import venture_profile_bp
 from src.routes.account import account_bp
 from src.routes.routing import routing_bp
 from src.routes.actions import actions_bp
+from src.routes.commitment_gate import commitment_gate_bp
 from src.routes.progress import progress_bp
 from src.routes.safety import safety_bp
+from src.routes.venture_outcomes import venture_outcomes_bp
 from src.routes.venture_state import venture_state_bp  # Sprint E2
 from src.routes.evidence import evidence_bp  # Sprint E3
 from src.routes.deliverables import deliverables_bp  # Sprint P2
@@ -80,10 +83,14 @@ from src.routes.metrics import metrics_bp  # P7-1
 from src.routes.billing import billing_bp  # TASK-17
 from src.routes.venture_builder import venture_builder_bp
 from src.routes.credits import credits_bp  # Sprint 2 — Venture Credits ledger
+from src.routes.project_resources import project_resources_bp
+from src.routes.institutional_verification import institutional_verification_bp
 from src.routes.professional_review import professional_review_bp  # S8-2
 from src.routes.privacy import privacy_bp  # S11-1
 from src.routes.mvp_infrastructure import mvp_bp
 from src.routes.mvp_logic import mvp_logic_bp
+from src.routes.mvp_success_metrics import prevented_harm_bp
+from src.routes.mentor_sources import mentor_sources_bp
 from src.routes.notifications import notifications_bp
 from src.routes.review_queue import review_queue_bp
 from src.routes.workspaces import workspaces_bp
@@ -128,6 +135,21 @@ app.config["SECRET_KEY"] = _secret_key
 # already requires ENCRYPTION_KEY to remain stable and recoverable.
 app.config["INVITATION_LOOKUP_KEY"] = os.getenv("ENCRYPTION_KEY") or _secret_key
 app.config["RATELIMIT_ENABLED"] = os.getenv("RATELIMIT_ENABLED", "true").lower() not in ("0", "false", "no")
+_reviewer_ids_raw = os.getenv("INSTITUTIONAL_VERIFICATION_REVIEWER_USER_IDS", "").strip()
+try:
+    _reviewer_ids = frozenset(
+        int(value.strip()) for value in _reviewer_ids_raw.split(",")
+        if value.strip()
+    )
+except ValueError as exc:
+    raise RuntimeError(
+        "INSTITUTIONAL_VERIFICATION_REVIEWER_USER_IDS must be comma-separated positive user IDs"
+    ) from exc
+if any(user_id <= 0 for user_id in _reviewer_ids):
+    raise RuntimeError(
+        "INSTITUTIONAL_VERIFICATION_REVIEWER_USER_IDS must contain only positive user IDs"
+    )
+app.config["INSTITUTIONAL_VERIFICATION_REVIEWER_USER_IDS"] = _reviewer_ids
 app.config["UPLOAD_MALWARE_SCANNER"] = os.getenv("UPLOAD_MALWARE_SCANNER", "disabled").strip().lower()
 app.config["UPLOAD_MALWARE_SCANNER_HOST"] = os.getenv("UPLOAD_MALWARE_SCANNER_HOST", "").strip()
 app.config["UPLOAD_MALWARE_SCANNER_PORT"] = os.getenv("UPLOAD_MALWARE_SCANNER_PORT", "3310").strip()
@@ -138,18 +160,6 @@ if _flask_env == "production":
     DEFAULT_ORIGINS = ""  # in production, ALLOWED_ORIGINS must be explicitly set
 else:
     DEFAULT_ORIGINS = "http://localhost:5173,http://localhost:5174,http://localhost:5175"
-def _canonicalize_allowed_origin(value):
-    """Match the serialization browsers use for the Origin header.
-
-    An origin never contains a path, so browsers serialize the site root
-    without a trailing slash. Production validation permits the equivalent
-    root URL form (``https://example.test/``); normalize it before passing the
-    allowlist to Flask-CORS and the CSRF origin check.
-    """
-    value = value.strip()
-    return value[:-1] if value.endswith("/") else value
-
-
 origins = [
     _canonicalize_allowed_origin(o)
     for o in os.getenv("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",")
@@ -161,158 +171,7 @@ if _flask_env == "production" and not origins:
 
 print(f"[Startup] CORS ALLOWED_ORIGINS => {origins}")
 
-CORS(
-    app,
-    resources={
-        r"/api/*": {
-            "origins": origins,
-            "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            "allow_headers": [
-                "Content-Type",
-                "Authorization",
-                "Idempotency-Key",
-            ],
-            "supports_credentials": True,
-        }
-    },
-)
-
-
-@app.after_request
-def set_security_headers(response):
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-XSS-Protection"] = "1; mode=block"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    # This process is API-only; the catch-all returns JSON 404s and the SPA is
-    # served by the separate frontend/reverse-proxy deployment.
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
-    )
-    response.headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=()"
-    if is_production_environment():
-        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-    return response
-
-
-def _default_error_message(status_code):
-    try:
-        return HTTPStatus(status_code).phrase
-    except ValueError:
-        return 'Request failed'
-
-
-def _is_api_path(path):
-    return path == '/api' or path.startswith('/api/')
-
-
-@app.after_request
-def normalize_api_error_envelope(response):
-    """Add the shared contract to JSON API errors without changing legacy fields."""
-    if not _is_api_path(request.path) or response.status_code < 400 or not response.is_json:
-        return response
-
-    payload = response.get_json(silent=True)
-    normalized = dict(payload) if isinstance(payload, dict) else {'data': payload}
-    error = normalized.get('error')
-    if not isinstance(error, str) or not error.strip():
-        error = next(
-            (
-                normalized[field]
-                for field in ('message', 'detail')
-                if isinstance(normalized.get(field), str) and normalized[field].strip()
-            ),
-            _default_error_message(response.status_code),
-        )
-    normalized['success'] = False
-    normalized['error'] = error
-    if response.status_code == 429:
-        raw_retry_after = response.headers.get('Retry-After')
-        try:
-            retry_after_seconds = int(raw_retry_after)
-        except (TypeError, ValueError):
-            retry_after_seconds = 60
-        retry_after_seconds = max(1, min(retry_after_seconds, 86_400))
-        normalized['code'] = 'RATE_LIMITED'
-        normalized['retry_after_seconds'] = retry_after_seconds
-        response.headers['Retry-After'] = str(retry_after_seconds)
-    response.set_data(app.json.dumps(normalized) + '\n')
-    return response
-
-
-@app.errorhandler(HTTPException)
-def handle_api_http_error(error):
-    if not _is_api_path(request.path):
-        return error
-    return jsonify({'error': error.description or error.name}), error.code or 500
-
-
-@app.errorhandler(Exception)
-def handle_unexpected_error(error):
-    app.logger.error(
-        'Unhandled exception for %s %s error_type=%s',
-        request.method,
-        request.path,
-        type(error).__name__,
-    )
-    return jsonify({'error': 'Internal server error'}), 500
-
-
-_SENSITIVE_PATHS = ('/api/auth/', '/api/users')
-
-
-@app.before_request
-def enforce_anonymous_api_boundary():
-    """Reject anonymous registered API requests before route-specific work."""
-    if app.testing and not app.config.get(
-        'ENFORCE_ANONYMOUS_API_BOUNDARY_IN_TESTS',
-        False,
-    ):
-        return
-    if (
-        not _is_api_path(request.path)
-        or request.endpoint is None
-        or request.method == 'OPTIONS'
-        or anonymous_access_reason(request.endpoint, testing=app.testing)
-    ):
-        return
-    if not get_session_token():
-        return jsonify({'error': 'No session token provided'}), 401
-
-
-@app.before_request
-def audit_log():
-    """Log all requests to sensitive auth/user endpoints."""
-    if request.path.startswith(_SENSITIVE_PATHS):
-        token_present = bool(request.headers.get('Authorization') or request.cookies.get('session_token'))
-        app.logger.info(
-            f"[AUDIT] {request.method} {request.path} "
-            f"ip={request.remote_addr} token={'present' if token_present else 'none'}"
-        )
-
-
-@app.before_request
-def csrf_origin_check():
-    """In production, reject state-changing requests from unexpected origins."""
-    if not is_production_environment():
-        return
-    if request.method in ('GET', 'HEAD', 'OPTIONS'):
-        return
-    allowed = set(origins)  # `origins` already defined above in CORS config
-    origin = request.headers.get('Origin')
-    if not origin and (referer := request.headers.get('Referer')):
-        parsed = urlsplit(referer)
-        origin = f'{parsed.scheme}://{parsed.netloc}'
-    # Bearer-token clients are not susceptible to browser cookie CSRF. A
-    # cookie-authenticated state change, however, must prove its browser
-    # origin instead of relying on SameSite as the only boundary.
-    using_cookie_auth = bool(request.cookies.get('session_token')) and not request.headers.get('Authorization')
-    if using_cookie_auth and not origin:
-        app.logger.warning('[CSRF] Blocked cookie-authenticated request without Origin or Referer')
-        return jsonify({'error': 'Forbidden'}), 403
-    if origin and origin not in allowed:
-        app.logger.warning(f"[CSRF] Blocked request from origin: {origin}")
-        return jsonify({'error': 'Forbidden'}), 403
+configure_api_policy(app, allowed_origins=origins)
 
 # Register blueprints
 app.register_blueprint(user_bp, url_prefix="/api")
@@ -340,8 +199,10 @@ app.register_blueprint(venture_profile_bp, url_prefix="/api/v1")
 app.register_blueprint(account_bp, url_prefix="/api/v1")
 app.register_blueprint(routing_bp, url_prefix="/api/v1")
 app.register_blueprint(actions_bp, url_prefix="/api/v1")
+app.register_blueprint(commitment_gate_bp, url_prefix="/api/v1")
 app.register_blueprint(progress_bp, url_prefix="/api/v1")
 app.register_blueprint(safety_bp, url_prefix="/api/v1")
+app.register_blueprint(venture_outcomes_bp, url_prefix="/api/v1")
 app.register_blueprint(venture_state_bp, url_prefix="/api/v1")  # Sprint E2
 app.register_blueprint(evidence_bp, url_prefix="/api/v1")  # Sprint E3
 app.register_blueprint(deliverables_bp, url_prefix="/api/v1")  # Sprint P2
@@ -357,10 +218,14 @@ app.register_blueprint(metrics_bp, url_prefix="/api/v1")  # P7-1
 app.register_blueprint(professional_review_bp, url_prefix="/api/v1")  # S8-2
 app.register_blueprint(privacy_bp, url_prefix="/api/v1")  # S11-1
 app.register_blueprint(billing_bp, url_prefix="/api/v1")  # TASK-17
+app.register_blueprint(project_resources_bp, url_prefix="/api/v1")
 app.register_blueprint(venture_builder_bp, url_prefix="/api/v1")
 app.register_blueprint(credits_bp, url_prefix="/api/v1")  # Sprint 2 — Venture Credits ledger
+app.register_blueprint(institutional_verification_bp, url_prefix="/api/v1")
 app.register_blueprint(mvp_bp, url_prefix="/api/mvp")
 app.register_blueprint(mvp_logic_bp, url_prefix="/api/mvp/logic")
+app.register_blueprint(prevented_harm_bp, url_prefix="/api/v1")
+app.register_blueprint(mentor_sources_bp, url_prefix="/api/mvp/mentor-sources")
 app.register_blueprint(notifications_bp, url_prefix="/api/v1")
 app.register_blueprint(review_queue_bp, url_prefix="/api/v1")
 app.register_blueprint(workspaces_bp, url_prefix="/api/v1")
@@ -382,15 +247,12 @@ else:
     app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{db_path}"
 
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
-    "pool_size": 10,
-    "pool_recycle": 300,
-    "pool_pre_ping": True,
-    "max_overflow": 5,
-}
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = database_engine_options(
+    app.config["SQLALCHEMY_DATABASE_URI"]
+)
 db.init_app(app)
 migrate = Migrate(app, db)
-limiter.init_app(app)
+init_limiter(app)
 
 
 @app.cli.command('doctor')
@@ -685,6 +547,63 @@ def backfill_stripe_purchase_identities_command(apply: bool, confirm: str):
             'legacy Stripe purchase identity reconciliation required; '
             'run the explicitly confirmed backfill before release'
         )
+    click.echo('status: ok')
+
+
+@app.cli.command('migrate-legacy-mvp-actions')
+@click.option(
+    '--apply',
+    is_flag=True,
+    help='Persist one validated batch of historical MVP actions.',
+)
+@click.option(
+    '--confirm',
+    default='',
+    help='Required with --apply: MIGRATE_LEGACY_MVP_ACTIONS',
+)
+@click.option(
+    '--batch-size',
+    type=click.IntRange(1, 1000),
+    default=100,
+    show_default=True,
+)
+def migrate_legacy_mvp_actions_command(apply: bool, confirm: str, batch_size: int):
+    """Dry-run or migrate one bounded, idempotent legacy-action batch."""
+    if apply and confirm != 'MIGRATE_LEGACY_MVP_ACTIONS':
+        raise click.UsageError(
+            '--apply requires --confirm MIGRATE_LEGACY_MVP_ACTIONS'
+        )
+
+    from src.services.legacy_action_migration import backfill_legacy_actions
+
+    try:
+        result = backfill_legacy_actions(apply=apply, limit=batch_size)
+    except Exception as exc:
+        db.session.rollback()
+        app.logger.error(
+            'Legacy MVP action migration batch failed error_type=%s',
+            type(exc).__name__,
+        )
+        raise click.ClickException(
+            f'legacy action batch failed ({type(exc).__name__}); no batch changes were committed'
+        ) from None
+
+    click.echo(f"scanned: {result['scanned']}")
+    click.echo(f"eligible: {result['eligible']}")
+    click.echo(f"migrated: {result['migrated']}")
+    click.echo(f"invalid_records: {len(result['errors'])}")
+    for error in result['errors']:
+        click.echo(
+            f"invalid_legacy_action_id: {error['legacy_action_id']} "
+            f"reason: {error['error_code']}"
+        )
+    click.echo(f"mode: {'apply' if apply else 'dry-run'}")
+    if result['errors']:
+        raise click.ClickException(
+            'no records in this batch were migrated; correct or explicitly quarantine invalid source rows first'
+        )
+    if result['scanned'] == batch_size:
+        click.echo('more_records_may_remain: rerun the command to process the next batch')
     click.echo('status: ok')
 
 

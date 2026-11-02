@@ -31,8 +31,8 @@ const AssessmentOnboarding = ({ onStart, onSkip }) => {
       content: (
         <div className="space-y-4">
           <div className="text-center">
-            <div className="mx-auto w-20 h-20 bg-gradient-to-br from-orange-500 to-red-500 rounded-full flex items-center justify-center mb-4">
-              <Heart className="h-10 w-10 text-white" />
+            <div className="mx-auto w-20 h-20 bg-primary   rounded-full flex items-center justify-center mb-4">
+              <Heart className="h-10 w-10 text-foreground" />
             </div>
             <h2 className="text-2xl font-bold mb-2">Ready to Transform Your Future?</h2>
             <p className="text-muted-foreground">
@@ -108,8 +108,8 @@ const AssessmentOnboarding = ({ onStart, onSkip }) => {
       content: (
         <div className="space-y-6">
           <div className="text-center">
-            <div className="mx-auto w-16 h-16 bg-gradient-to-br from-orange-500 to-yellow-500 rounded-full flex items-center justify-center mb-4">
-              <Zap className="h-8 w-8 text-white" />
+            <div className="mx-auto w-16 h-16 bg-primary   rounded-full flex items-center justify-center mb-4">
+              <Zap className="h-8 w-8 text-foreground" />
             </div>
             <h3 className="text-xl font-semibold mb-2">Smart Data Integration</h3>
             <p className="text-muted-foreground">
@@ -119,33 +119,33 @@ const AssessmentOnboarding = ({ onStart, onSkip }) => {
           
           <div className="grid grid-cols-2 gap-4">
             <div className="p-4 border rounded-lg">
-              <Clock className="h-6 w-6 text-green-600 mb-2" />
+              <Clock className="h-6 w-6 text-green-700 mb-2" />
               <div className="font-medium">Save Time</div>
               <div className="text-sm text-muted-foreground">Reduce from 2+ hours to 30-45 minutes</div>
             </div>
             <div className="p-4 border rounded-lg">
-              <Target className="h-6 w-6 text-blue-600 mb-2" />
+              <Target className="h-6 w-6 text-primary mb-2" />
               <div className="font-medium">Better Accuracy</div>
               <div className="text-sm text-muted-foreground">More precise insights from real data</div>
             </div>
             <div className="p-4 border rounded-lg">
-              <Shield className="h-6 w-6 text-purple-600 mb-2" />
+              <Shield className="h-6 w-6 text-primary mb-2" />
               <div className="font-medium">Secure & Private</div>
               <div className="text-sm text-muted-foreground">Your data stays protected</div>
             </div>
             <div className="p-4 border rounded-lg">
-              <CheckCircle className="h-6 w-6 text-orange-600 mb-2" />
+              <CheckCircle className="h-6 w-6 text-primary mb-2" />
               <div className="font-medium">Optional</div>
               <div className="text-sm text-muted-foreground">You can skip and fill manually</div>
             </div>
           </div>
           
-          <div className="bg-orange-50 dark:bg-orange-950/20 p-4 rounded-lg border border-orange-200 dark:border-orange-800">
+          <div className="bg-accent dark:bg-accent p-4 rounded-lg border border-primary dark:border-primary">
             <div className="flex items-start gap-3">
-              <Lightbulb className="h-5 w-5 text-orange-600 flex-shrink-0 mt-0.5" />
+              <Lightbulb className="h-5 w-5 text-primary flex-shrink-0 mt-0.5" />
               <div>
-                <div className="font-medium text-orange-800 dark:text-orange-200">Pro Tip</div>
-                <div className="text-sm text-orange-700 dark:text-orange-300">
+                <div className="font-medium text-primary dark:text-primary">Pro Tip</div>
+                <div className="text-sm text-primary dark:text-primary">
                   You'll see data connection options at the start of the assessment. Even connecting 1-2 sources can save significant time!
                 </div>
               </div>

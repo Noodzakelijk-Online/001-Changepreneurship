@@ -44,6 +44,9 @@ CATEGORY_BENCHMARK     = 'BENCHMARK_SHARING'
 CATEGORY_OUTREACH      = 'EXTERNAL_OUTREACH'
 CATEGORY_ACCOUNT_CONN  = 'ACCOUNT_CONNECTION'
 CATEGORY_SENSITIVE     = 'SENSITIVE_DATA'
+CATEGORY_OUTCOME_FOLLOWUP = 'LONGITUDINAL_OUTCOME_FOLLOWUP'
+CATEGORY_OUTCOME_AGGREGATE = 'OUTCOME_AGGREGATE_SHARING'
+CATEGORY_OUTCOME_INSOLVENCY = 'OUTCOME_INSOLVENCY_REPORTING'
 
 ALL_CATEGORIES = {
     CATEGORY_ASSESSMENT,
@@ -52,6 +55,9 @@ ALL_CATEGORIES = {
     CATEGORY_OUTREACH,
     CATEGORY_ACCOUNT_CONN,
     CATEGORY_SENSITIVE,
+    CATEGORY_OUTCOME_FOLLOWUP,
+    CATEGORY_OUTCOME_AGGREGATE,
+    CATEGORY_OUTCOME_INSOLVENCY,
 }
 
 # Human-readable descriptions shown to user
@@ -62,6 +68,9 @@ CATEGORY_DESCRIPTIONS = {
     CATEGORY_OUTREACH:      'Platform sending messages on your behalf through connected accounts',
     CATEGORY_ACCOUNT_CONN:  'Connecting and using your external accounts (email, MicroMentor, etc.)',
     CATEGORY_SENSITIVE:     'Processing sensitive information: financial situation, personal stress, health signals',
+    CATEGORY_OUTCOME_FOLLOWUP: 'Optional in-product follow-up about venture outcomes. No email reminders or external data connections.',
+    CATEGORY_OUTCOME_AGGREGATE: 'Optional use of outcome responses in aggregate impact reporting, separately from personal follow-up.',
+    CATEGORY_OUTCOME_INSOLVENCY: 'Optional self-report of a formal bankruptcy or insolvency outcome at the 10-year venture follow-up. No documents or external records are collected.',
 }
 
 # Legal basis options
@@ -75,6 +84,9 @@ REQUIRES_EXPLICIT_CONSENT = {
     CATEGORY_OUTREACH,
     CATEGORY_AI_PROCESSING,
     CATEGORY_BENCHMARK,
+    CATEGORY_OUTCOME_FOLLOWUP,
+    CATEGORY_OUTCOME_AGGREGATE,
+    CATEGORY_OUTCOME_INSOLVENCY,
 }
 
 # Minimum required for platform to function (auto-consented on registration)
@@ -241,7 +253,7 @@ def get_user_consent_status(user_id: int, *, for_update: bool = False) -> dict:
     )
 
     rows = (
-        db.session.query(DataConsentLog)
+        db.session.query(DataConsentLog.data_category, DataConsentLog.consent_given)
         .join(subq, DataConsentLog.id == subq.c.latest_id)
         .all()
     )
@@ -293,4 +305,12 @@ def record_consent(
         consented_at=datetime.utcnow(),
     )
     db.session.add(record)
+    if not given and category in (CATEGORY_AI_PROCESSING, CATEGORY_SENSITIVE):
+        from src.services.ai_execution_service import request_stop_for_locked_owner
+
+        # The User row is already locked. Append stop intent atomically with
+        # revocation, without acquiring advisory locks in the reverse order.
+        request_stop_for_locked_owner(user_id)
+        from src.services.owner_http_operation_service import request_outer_stop_for_locked_owner
+        request_outer_stop_for_locked_owner(user_id)
     return record

@@ -578,6 +578,11 @@ def test_concurrent_duplicate_proposals_serialize_on_the_owner_row_lock(
     )
     monkeypatch.setattr(
         UserActionService,
+        '_require_user_fit_allows',
+        staticmethod(lambda *_args, **_kwargs: None),
+    )
+    monkeypatch.setattr(
+        UserActionService,
         '_emit_lifecycle_notification',
         staticmethod(lambda *_args, **_kwargs: None),
     )
@@ -1273,6 +1278,8 @@ def test_manual_confirmation_duplicate_retry_does_not_duplicate_projection(app, 
         completed_at = TaskRecord.query.filter_by(
             source_action_id=action_id,
         ).one().completed_at
+        assert completed_at is not None
+        assert TaskRecord.query.filter_by(source_action_id=action_id).one().status == 'COMPLETED'
     duplicate = client.post(
         url,
         headers=headers,

@@ -10,7 +10,7 @@ const fetchReportSource = source.slice(fetchReportStart, grantConsentStart);
 
 assert.ok(fetchReportStart > -1);
 assert.ok(grantConsentStart > fetchReportStart);
-assert.match(fetchReportSource, /\}, \[navigate, retryStorageKey, sessionToken\]\);/);
+assert.match(fetchReportSource, /\}, \[navigate, retryStorageKey, sessionToken, reportRequestGate\]\);/);
 assert.doesNotMatch(fetchReportSource, /\[navigate,\s*t\]/);
 assert.doesNotMatch(fetchReportSource, /\bt\(/);
 assert.match(fetchReportSource, /result\.status === 401/);
@@ -19,8 +19,11 @@ assert.match(fetchReportSource, /billingUrl: result\.billingUrl \|\| '\/billing'
 assert.doesNotMatch(fetchReportSource, /401\|unauthorized\|not authenticated\|session/);
 assert.match(fetchReportSource, /fallbackKey: 'insights\.error\.fetch'/);
 assert.match(fetchReportSource, /fallbackKey: 'insights\.error\.network'/);
-assert.match(source, /error\.fallbackKey \? t\(error\.fallbackKey\) : null/);
-assert.match(source, /<Link to=\{billingUrl\}>\{t\('insights\.error\.addCredits'\)\}<\/Link>/);
+assert.match(source, /message=\{error\.fallbackKey \? t\(error\.fallbackKey\) : error\.message\}/);
+assert.match(source, /const \[loading, setLoading\]\s*= useState\(false\)/);
+assert.match(source, /if \(!hasRequested && !error\) return <RequestAnalysisState onRequest=\{\(\) => fetchReport\(false\)\}/);
+assert.match(fetchReportSource, /setHasRequested\(true\)/);
+assert.match(source, /<Link to=\{billingUrl\}>\{t\(requiresCredits \? 'insights\.error\.addCredits' : 'insights\.cost\.billingSettings'\)\}<\/Link>/);
 
 for (const locale of ['en', 'nl']) {
   assert.ok(messages[locale]['insights.error.creditsTitle']);

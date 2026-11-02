@@ -1,11 +1,23 @@
 # Goal Completion Matrix
 
-**Working branch:** `codex/phase-116-final-closeout`
+> **Historical archive, not current status.** This 116-phase matrix describes
+> an older `main`/detached checkout and is retained for provenance only. Its
+> historical counts, branch claims, and “current” wording must not be applied
+> to the 2026-10-19 `inspection` candidate. Use
+> [`CEO_SPEC_AUDIT_2026-10-19.md`](CEO_SPEC_AUDIT_2026-10-19.md) and the linked
+> GitHub issues for the current CEO-spec comparison and open acceptance gates.
 
-**PR state:** [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
-is draft and unmerged.
+## Repository state checked — 2026-10-15
 
-**PR base:** `dfde4971fc657bbb0f2ecf02b126ede9bd6163f7`
+GitHub `main` is `340b256490c57aa8fbbb17781ccfda9b57acd616`. PR #77
+([details](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77))
+was merged on 2026-08-20 at `179b90b2f3805a8f420b118f78bff624b371edad`.
+The local checkout is detached at `9344cfdeba972fe16908ac1c779d7556637bb0ad`
+with extensive uncommitted/untracked changes; this matrix is not proof that
+those changes are in `main` or constitute a release candidate.
+
+The phase classifications below are the recorded 116-phase baseline. All
+candidate test counts below are historical for the exact revisions named.
 
 **Latest pre-closeout pushed baseline:**
 `3288b8070899e773ed79cf8386c494474bd3aa24`. Its exact-head checks were green,
@@ -20,9 +32,9 @@ License/SBOM `31232727899`, MVP infrastructure `31232727903`, and Oracle
 session `agent-codexpr77p-2608080439-fbf291`. These are historical, not
 current exact-candidate results.
 
-**Current tracked candidate:** `3288b807` plus the final closeout delta. Its
-immutable containing SHA and hosted checks must be recorded in PR #77 after
-push rather than self-referenced here.
+**Historical tracked candidate:** `3288b807` plus the final closeout delta. It
+was not the later merged PR head and its results must not be attributed to the
+current local working tree.
 
 **Current local verification:** the hardened retention-manifest selection
 passes `19/19`; the isolated browser CI profile passes `84/84` plus `4/4`
@@ -33,7 +45,7 @@ SHA, exact-head CI, or post-push independent review. PR #77 and the final
 response must record those gates out-of-band so the ledger does not
 self-reference its commit.
 
-This is the current closeout index for the 116 phases in
+At the time it was written, this was the closeout index for the 116 phases in
 `D:/001-Changepreneurship__Giant_Codex_Goal_Prompt.pdf`. It supersedes the
 older grouped status table and the point-in-time test counts in prior reports.
 The authoritative file has SHA-256
@@ -162,7 +174,7 @@ and refuses a `true` record that still contains external-action placeholders.
 | 065 | Privacy impact assessment | Implemented | [`PRIVACY_IMPACT_ASSESSMENT.md`](PRIVACY_IMPACT_ASSESSMENT.md) covers processing, rights, route boundary, retention/legal holds, support bundles, and launch gates. |
 | 066 | Supply chain and dependency review | Implemented | Dependency audit, immutable reference, secret-scan, license, notice, and SBOM gates exist; the observed `pip check`, strict Python audit, and frontend production audit pass with no known vulnerability. |
 | 067 | License and third-party service review | Implemented | The license policy, exact-version Psycopg exceptions, service inventory, and canonical License/SBOM workflow pass. This is engineering evidence, not legal advice or external-service authorization. |
-| 068 | CI/CD quality gates | Partial | The workflows provide a fail-closed aggregate `Repository CI gate`, License/SBOM, backend-import, frontend-build, secret, Compose, browser, and infrastructure checks. The latest pre-closeout pushed baseline was green, but `main` has no required checks and the exact policy PUT returned HTTP `404` with the current non-admin credential. A repository administrator must apply [`.github/repository-governance.json`](../.github/repository-governance.json) and obtain verifier exit `0`. |
+| 068 | CI/CD quality gates | Partial | The workflows provide a fail-closed aggregate `Repository CI gate`, License/SBOM, backend-import, frontend-build, secret, Compose, browser, and infrastructure checks. The current private repository's branch-protection and rulesets APIs return HTTP `403`: GitHub requires Pro or public repository visibility. The official plan restriction is documented for [protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches) and [rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets). The matrix stays Partial until an authorized plan/visibility choice permits applying [`.github/repository-governance.json`](../.github/repository-governance.json) and the live verifier exits `0`. |
 | 069 | Release process, canary, and rollback | Implemented | Runbook, health/migration/backup/canary/rollback gates, and fail-closed stop criteria exist. Real deployed canary/rollback proof is excluded. |
 | 070 | Operator runbook | Implemented | [`OPERATOR_RUNBOOK.md`](OPERATOR_RUNBOOK.md) links readiness, workers, safety stops, migration, backup, retention, support, and rollback controls. |
 | 071 | User guide and help system | Implemented | Guide and localized Help Center/navigation exist; independent non-technical-user validation is excluded. |

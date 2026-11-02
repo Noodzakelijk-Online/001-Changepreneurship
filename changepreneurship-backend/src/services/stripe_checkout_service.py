@@ -22,12 +22,14 @@ from src.models.credits import (
     CHECKOUT_STATUS_RECONCILIATION_REQUIRED,
     CHECKOUT_STATUS_REVERSED,
     CREDIT_VALUE_EUR,
+    REVERSAL_CENT_EXACT,
     CreditCheckoutIntent,
     CreditLedgerEntry,
     CreditPurchaseAdjustment,
     StripeWebhookEvent,
 )
 from src.services import credit_service
+from src.utils.exact_amount import public_amount
 from src.services.owner_audit_service import record_owner_event
 from src.utils.operator_safety_stop import (
     STRIPE_CHECKOUT,
@@ -58,6 +60,9 @@ class StripeCheckoutReconciliationError(StripeCheckoutError):
 
 
 class StripeCheckoutService:
+    # Keep the stripe-python 14.4 payment contract across SDK upgrades. A new
+    # provider API version needs its own reviewed migration, not a dependency bump.
+    API_VERSION = "2026-02-25.clover"
     MIN_CREDITS = 10
     MAX_CREDITS = 10_000
     CURRENCY = "eur"
@@ -112,6 +117,13 @@ class StripeCheckoutService:
         except ImportError as exc:  # pragma: no cover - deployment dependency
             raise StripeCheckoutError("Stripe support is not installed") from exc
         return stripe
+
+    @staticmethod
+    def _plain_stripe_object(value: Any) -> Any:
+        # SDK 16 resources are no longer mappings. Its public to_dict() recurses
+        # into expanded resources so the existing strict domain checks still run.
+        to_dict = getattr(value, "to_dict", None)
+        return to_dict() if callable(to_dict) else value
 
     @classmethod
     def configured(cls) -> bool:
@@ -269,7 +281,9 @@ class StripeCheckoutService:
         configured_livemode = stripe_secret_key_mode(stripe_key)
         if configured_livemode is None:
             raise StripeCheckoutError("Stripe server key mode is invalid")
-        stripe_client = cls._stripe().StripeClient(stripe_key)
+        stripe_client = cls._stripe().StripeClient(
+            stripe_key, stripe_version=cls.API_VERSION,
+        )
 
         backfilled = 0
         failed = 0
@@ -292,6 +306,7 @@ class StripeCheckoutService:
                     preliminary.provider_session_id,
                     {"expand": ["payment_intent.latest_charge"]},
                 )
+                session = cls._plain_stripe_object(session)
                 cls._validate_legacy_backfill_session(
                     preliminary,
                     session,
@@ -385,7 +400,9 @@ class StripeCheckoutService:
         key_livemode = stripe_secret_key_mode(stripe_key)
         if key_livemode is None:
             raise StripeCheckoutError("Stripe server key mode is invalid")
-        stripe_client = stripe.StripeClient(stripe_key)
+        stripe_client = stripe.StripeClient(
+            stripe_key, stripe_version=cls.API_VERSION,
+        )
         cents = cls.price_cents(credits)
         retrying_ambiguous_intent = False
         try:
@@ -471,6 +488,7 @@ class StripeCheckoutService:
                     currency=cls.CURRENCY,
                     provider_livemode=key_livemode,
                     expires_at=expires_at,
+                    reversal_calculation_version=REVERSAL_CENT_EXACT,
                 )
                 db.session.add(intent)
             checkout_key = intent.checkout_key
@@ -587,6 +605,7 @@ class StripeCheckoutService:
                     ),
                 },
             )
+            session = cls._plain_stripe_object(session)
             session_id = session.get("id")
             session_url = session.get("url")
             if not isinstance(session_id, str) or not session_id:
@@ -702,6 +721,7 @@ class StripeCheckoutService:
             signature,
             webhook_secret,
         )
+        event = cls._plain_stripe_object(event)
         cls._validated_event_envelope(event)
         return event
 
@@ -1013,7 +1033,7 @@ class StripeCheckoutService:
                 "reconciliation_required": intent.reconciliation_required,
             }
             if summary["reversed_credits"]:
-                result["reversed_credits"] = summary["reversed_credits"]
+                result["reversed_credits"] = public_amount(summary["reversed_credits"])
             return result
 
         _entry, created = credit_service.grant_paid_credits(
@@ -1023,6 +1043,7 @@ class StripeCheckoutService:
             provider="stripe",
             provider_reference=intent.provider_session_id,
             commit=False,
+            reversal_calculation_version=intent.reversal_calculation_version,
         )
         summary = credit_service.sync_paid_credit_reversal(
             intent,
@@ -1042,8 +1063,8 @@ class StripeCheckoutService:
         result = {"received": True, "credited": created}
         if summary["reversed_credits"]:
             result.update({
-                "reversed_credits": summary["reversed_credits"],
-                "net_credited_credits": summary["net_credited_credits"],
+                "reversed_credits": public_amount(summary["reversed_credits"]),
+                "net_credited_credits": public_amount(summary["net_credited_credits"]),
             })
         return result
 
@@ -1370,8 +1391,8 @@ class StripeCheckoutService:
             "received": True,
             "adjusted": changed,
             "adjustment_kind": kind.lower(),
-            "reversed_credits": summary["reversed_credits"],
-            "net_credited_credits": summary["net_credited_credits"],
+            "reversed_credits": public_amount(summary["reversed_credits"]),
+            "net_credited_credits": public_amount(summary["net_credited_credits"]),
         }
 
     @classmethod

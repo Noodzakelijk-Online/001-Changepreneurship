@@ -78,6 +78,13 @@ def postgres_billing_action_app():
                     )
                 )
                 connection.execute(
+                    text(
+                        "SELECT set_config("
+                        "'app.automation_job_erasure_user_id', :user_id, true)"
+                    ),
+                    {"user_id": str(user_id)},
+                )
+                connection.execute(
                     delete(UserAction.__table__).where(
                         UserAction.user_id == user_id
                     )
@@ -245,7 +252,8 @@ def test_postgres_deletion_wins_before_checkout_reservation_or_email_disclosure(
     provider_calls = []
 
     class FakeStripeClient:
-        def __init__(self, _api_key):
+        def __init__(self, _api_key, *, stripe_version):
+            assert stripe_version == "2026-02-25.clover"
             def create(params=None, options=None):
                 provider_calls.append((params, options))
                 return {
@@ -333,7 +341,8 @@ def test_postgres_concurrent_checkout_requests_create_one_active_obligation(
     provider_calls = []
 
     class FakeStripeClient:
-        def __init__(self, _api_key):
+        def __init__(self, _api_key, *, stripe_version):
+            assert stripe_version == "2026-02-25.clover"
             def create(params=None, options=None):
                 provider_calls.append((params, options))
                 provider_entered.set()

@@ -1,0 +1,131 @@
+name: Container images
+
+on:
+  pull_request:
+    branches: [main, inspection]
+  push:
+    branches: [main, inspection]
+
+permissions:
+  contents: read
+
+jobs:
+  scan-backend:
+    name: Scan backend image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build image for scanning
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./changepreneurship-backend
+          file: ./changepreneurship-backend/Dockerfile
+          load: true
+          push: false
+          tags: changepreneurship/backend:${{ github.sha }}
+      - name: Scan image for critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: 'v0.76.0'
+          image-ref: changepreneurship/backend:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: false
+          vuln-type: os,library
+          severity: CRITICAL
+
+  scan-frontend:
+    name: Scan frontend image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build image for scanning
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./changepreneurship-enhanced
+          file: ./changepreneurship-enhanced/Dockerfile
+          load: true
+          push: false
+          tags: changepreneurship/frontend:${{ github.sha }}
+      - name: Scan image for critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: 'v0.76.0'
+          image-ref: changepreneurship/frontend:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: false
+          vuln-type: os,library
+          severity: CRITICAL
+
+  publish:
+    name: Publish ${{ matrix.image }} to GHCR
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [scan-backend, scan-frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: backend
+            context: ./changepreneurship-backend
+            dockerfile: ./changepreneurship-backend/Dockerfile
+          - image: frontend
+            context: ./changepreneurship-enhanced
+            dockerfile: ./changepreneurship-enhanced/Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build image for final scan
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          load: true
+          push: false
+          tags: changepreneurship/${{ matrix.image }}:${{ github.sha }}
+      - name: Scan image for critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: 'v0.76.0'
+          image-ref: changepreneurship/${{ matrix.image }}:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: false
+          vuln-type: os,library
+          severity: CRITICAL
+      - name: Set lowercase GHCR image name
+        shell: bash
+        run: echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - name: Authenticate to GitHub Container Registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish SHA and latest tags
+        shell: bash
+        env:
+          IMAGE_NAME: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          source_image="changepreneurship/${IMAGE_NAME}:${GITHUB_SHA}"
+          target_image="${IMAGE_PREFIX}/${IMAGE_NAME}"
+          docker image tag "$source_image" "${target_image}:${GITHUB_SHA}"
+          docker image tag "$source_image" "${target_image}:latest"
+          docker image push "${target_image}:${GITHUB_SHA}"
+          docker image push "${target_image}:latest"

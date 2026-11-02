@@ -1,0 +1,2 @@
+FROM cp-backend-full-gate:20261020
+RUN apk add --no-cache bash

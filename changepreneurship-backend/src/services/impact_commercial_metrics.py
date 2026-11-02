@@ -15,7 +15,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy import func
 
 from src.models.assessment import db
-from src.models.mvp_infrastructure import FounderReadinessProfile, PhaseGate, UserAction
+from src.models.mvp_infrastructure import PhaseGate, UserAction, VentureReadinessSnapshot
 from src.models.mvp_logic import (
     CommercialImpactGuardrailEvent,
     CommercialMetricSnapshot,
@@ -116,7 +116,7 @@ class ReadinessImpactService:
     def create_snapshot_from_profile(
         self,
         *,
-        profile: FounderReadinessProfile,
+        profile: VentureReadinessSnapshot,
         snapshot_type: str = "periodic",
         metadata: Optional[Dict[str, Any]] = None,
     ) -> ReadinessImpactSnapshot:
@@ -149,7 +149,7 @@ class ReadinessImpactService:
         db.session.commit()
         return snapshot
 
-    def _scores_from_profile(self, profile: FounderReadinessProfile) -> Dict[str, float]:
+    def _scores_from_profile(self, profile: VentureReadinessSnapshot) -> Dict[str, float]:
         return {
             "financial_runway_score": self._dimension_score(profile, "financial_readiness"),
             "time_capacity_score": self._dimension_score(profile, "time_capacity"),
@@ -160,7 +160,7 @@ class ReadinessImpactService:
             "risk_reduction_score": self._dimension_score(profile, "risk_awareness"),
         }
 
-    def _dimension_score(self, profile: FounderReadinessProfile, dimension: str) -> float:
+    def _dimension_score(self, profile: VentureReadinessSnapshot, dimension: str) -> float:
         status = profile.get_dimension(dimension).get("status", "unknown")
         return {
             "critical": 0,
@@ -327,7 +327,7 @@ class CommercialImpactGuardrailService:
         user_id: int,
         venture_id: Optional[int],
         action_id: Optional[int],
-        profile: Optional[FounderReadinessProfile],
+        profile: Optional[VentureReadinessSnapshot],
         action_type: Optional[str],
         estimated_billed_price: float = 0.0,
     ) -> Dict[str, Any]:

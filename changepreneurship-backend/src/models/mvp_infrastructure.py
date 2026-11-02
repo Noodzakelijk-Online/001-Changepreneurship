@@ -34,8 +34,8 @@ class JsonTextMixin:
         return json.dumps(value)
 
 
-class FounderReadinessProfile(db.Model, JsonTextMixin):
-    """Typed readiness profile used by rule-based decisions.
+class VentureReadinessSnapshot(db.Model, JsonTextMixin):
+    """Venture-scoped operational snapshot used by rule-based decisions.
 
     Each dimension is stored as a small JSON object, for example:
     {"status": "weak", "confidence": "medium", "evidence_note": "...", "blocker_flag": true}
@@ -73,6 +73,9 @@ class FounderReadinessProfile(db.Model, JsonTextMixin):
     founder_type = db.Column(db.String(8), nullable=True)  # Future A-P classifier
     routing_state = db.Column(db.String(80), nullable=False, default="needs_diagnosis")
     summary = db.Column(db.Text, nullable=True)
+    source_assessment_fingerprint = db.Column(db.String(64), nullable=True)
+    observed_assessment_fingerprint = db.Column(db.String(64), nullable=True)
+    owner_modified_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -128,6 +131,12 @@ class FounderReadinessProfile(db.Model, JsonTextMixin):
         for dimension in self.DIMENSIONS:
             data["dimensions"][dimension] = self.get_dimension(dimension)
         return data
+
+
+# Backward-compatible name for existing routes, tests, and extensions. New code
+# should use VentureReadinessSnapshot to distinguish this venture-scoped record
+# from the versioned Phase 1 FounderReadinessProfile model.
+FounderReadinessProfile = VentureReadinessSnapshot
 
 
 class PhaseGate(db.Model):

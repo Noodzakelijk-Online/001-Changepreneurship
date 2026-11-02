@@ -77,6 +77,26 @@
     "python:ordered-set@4.1.0": {
       "notice_file": "notices/ordered-set-4.1.0.LICENSE",
       "source": "https://github.com/rspeer/ordered-set/blob/release/4.1.0/MIT-LICENSE"
+    },
+    "python:pillow@13.0.0": {
+      "notice_file": "notices/pillow-13.0.0.NOTICES",
+      "source": "https://github.com/python-pillow/Pillow/blob/13.0.0/LICENSE"
+    },
+    "python:psycopg@3.3.6": {
+      "notice_file": "notices/psycopg-3.3.6.NOTICES",
+      "source": "https://github.com/psycopg/psycopg/blob/3.3.6/LICENSE.txt"
+    },
+    "python:psycopg-binary@3.3.6": {
+      "notice_file": "notices/psycopg-3.3.6.NOTICES",
+      "source": "https://github.com/psycopg/psycopg/blob/3.3.6/LICENSE.txt"
+    },
+    "python:psycopg2-binary@2.9.13": {
+      "notice_file": "notices/psycopg2-binary-2.9.13.NOTICES",
+      "source": "https://github.com/psycopg/psycopg2/blob/2.9.13/LICENSE"
+    },
+    "python:pyphen@0.18.1": {
+      "notice_file": "notices/pyphen-0.18.1.NOTICES",
+      "source": "https://github.com/Kozea/Pyphen/tree/0.18.1"
     }
   },
   "package_license_overrides": {
@@ -90,6 +110,16 @@
       "license": "LicenseRef-psycopg2-LGPL-with-exceptions",
       "source": "installed psycopg2-binary 2.9.11 LICENSE",
       "reason": "The project declares LGPL with its bundled-library exceptions rather than a single SPDX expression."
+    },
+    "python:psycopg2-binary@2.9.13": {
+      "license": "LicenseRef-psycopg2-LGPL-with-exceptions",
+      "source": "https://github.com/psycopg/psycopg2/blob/2.9.13/LICENSE",
+      "reason": "The exact wheel and release LICENSE agree: LGPL v3 or later, with its OpenSSL linking exception and file-scoped alternative terms. Select LGPL v3, retain the complete original notice and incorporated license texts; this is not blanket LGPL approval."
+    },
+    "python:pyphen@0.18.1": {
+      "license": "LGPL-2.1-or-later AND LicenseRef-Pyphen-0.18.1-Dictionary-Notices",
+      "source": "https://github.com/Kozea/Pyphen/blob/0.18.1/LICENSE",
+      "reason": "Select LGPL-2.1-or-later only for code from its explicit tri-license. Dictionary assets retain separate terms, represented by the exact-version LicenseRef, not by a false universal LGPL/MPL classification. All four declared license files and 33 dictionary README notices were verified against the release and are retained verbatim in the notice override."
     }
   },
   "reviewed_exceptions": {
@@ -104,6 +134,26 @@
     "python:psycopg2-binary@2.9.11": {
       "license": "LicenseRef-psycopg2-LGPL-with-exceptions",
       "decision": "Technical exception for the exact unmodified binary distribution under its bundled-library exceptions; retain the installed LICENSE text."
+    },
+    "python:pillow@13.0.0": {
+      "license": "MIT-CMU",
+      "decision": "2026-10-20 Robert approved this exact-version technical exception after source verification. Preserve the MIT-CMU core notice and every bundled native-library notice from the unmodified wheel, including attribution and disclaimer terms. Not legal compatibility certification or a global MIT-CMU approval."
+    },
+    "python:psycopg@3.3.6": {
+      "license": "LGPL-3.0-only",
+      "decision": "2026-10-20 Robert approved this exact-version refresh after the installed LGPL v3 text matched the release. Retain the full LGPL/GPL v3 notices and corresponding-source, replacement/relinking and applicable installation obligations for the unmodified dynamically imported driver; no legal certification or blanket LGPL approval."
+    },
+    "python:psycopg-binary@3.3.6": {
+      "license": "LGPL-3.0-only",
+      "decision": "2026-10-20 Robert approved this exact-version refresh after source verification. Preserve the unmodified binary wheel's notices and upstream source availability, LGPL/GPL v3 texts, replacement/relinking and applicable installation obligations. No legal certification or blanket LGPL approval."
+    },
+    "python:psycopg2-binary@2.9.13": {
+      "license": "LicenseRef-psycopg2-LGPL-with-exceptions",
+      "decision": "2026-10-20 Robert approved this exact-version refresh after wheel/release LICENSE verification. Select LGPL v3, retain the original OpenSSL exception, file-scoped alternatives and full LGPL/GPL texts, plus corresponding-source/relinking and bundled-library obligations. No legal certification or blanket approval."
+    },
+    "python:pyphen@0.18.1": {
+      "license": "LGPL-2.1-or-later AND LicenseRef-Pyphen-0.18.1-Dictionary-Notices",
+      "decision": "2026-10-20 Robert approved this exact unmodified-wheel technical exception after source verification. Select LGPL-2.1-or-later for code only; preserve and obey the separate dictionary license/attribution/share-alike/source terms, all 37 retained license/README texts and inline dictionary notices. This does not relicense dictionaries, globally allow GPL/unknown licenses or certify legal compatibility."
     }
   }
 }

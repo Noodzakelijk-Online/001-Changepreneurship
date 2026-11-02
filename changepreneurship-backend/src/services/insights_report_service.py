@@ -17,8 +17,6 @@ import time
 from datetime import datetime
 from typing import NamedTuple, Optional
 
-from groq import Groq
-
 from src.utils.operator_safety_stop import AI_PROVIDER, require_capability_enabled
 from src.utils.production_config import (
   METERED_LLM_PROVIDER,
@@ -26,6 +24,8 @@ from src.utils.production_config import (
   is_usable_provider_configuration_value,
   is_valid_llm_model,
 )
+from src.services.ai_guardrails import AIGuardrails
+from src.services.ai_execution_errors import AIExecutionUncertain
 from src.utils.redis_client import get_redis_client
 from src.services.personal_cache_service import (
   PersonalCacheState,
@@ -705,6 +705,76 @@ class InsightsPrompt(NamedTuple):
     ]
 
 
+class _PrivateInsightsValue:
+  """Immutable, redacted and deliberately unsupported by Flask's JSON default.
+
+  repr=False on a dataclass is not enough: Flask recursively calls asdict.
+  Do not add a dataclass decorator, __dict__, __iter__ or JSON/HTML adapter.
+  """
+  __slots__ = ()
+
+  def __setattr__(self, _name, _value):
+    raise AttributeError('Private insights values are immutable')
+
+  def __delattr__(self, _name):
+    raise AttributeError('Private insights values are immutable')
+
+  def __repr__(self):
+    return type(self).__name__ + '()'
+
+  def __eq__(self, other):
+    if type(other) is not type(self):
+      return NotImplemented
+    return all(getattr(self, name) == getattr(other, name) for name in self.__slots__)
+
+
+class RegisteredInsightsContext(_PrivateInsightsValue):
+  """Private server-built bindings, not authentication or a public payload.
+
+  The future route must supply authenticated scalar IDs and its one absolute
+  deadline. Frozen JSON preserves the exact request without mutable dict aliases.
+  Never serialize this object: it contains founder input and database credentials.
+  """
+  __slots__ = ('user_id', 'reservation_id', 'attempt_key', 'request_identity',
+    'request_json', 'database_url', 'deadline', 'outer_binding')
+
+  def __init__(self, user_id, reservation_id, attempt_key, request_identity,
+      request_json, database_url, deadline, outer_binding=None):
+    values = (user_id, reservation_id, attempt_key, request_identity,
+      request_json, database_url, deadline, outer_binding)
+    for name, value in zip(self.__slots__, values, strict=True):
+      object.__setattr__(self, name, value)
+
+
+class RegisteredInsightsResult(_PrivateInsightsValue):
+  """Known execution evidence survives rejected output; never API-serialize."""
+  __slots__ = ('status', 'execution', 'report')
+
+  def __init__(self, status, execution, report=None):
+    object.__setattr__(self, 'status', status)
+    object.__setattr__(self, 'execution', execution)
+    object.__setattr__(self, 'report', report)
+
+  @property
+  def execution_claim(self):
+    return self.execution.claim
+
+
+class RegisteredCachePublication(_PrivateInsightsValue):
+  """Private cache observation, not a financial receipt or response payload."""
+  __slots__ = ('status',)
+
+  def __init__(self, status):
+    if status not in ('confirmed', 'denied', 'unconfirmed'):
+      raise ValueError('Invalid registered publication observation')
+    object.__setattr__(self, 'status', status)
+
+  def __bool__(self):
+    # In particular, bool(denied/unconfirmed) must not become success in the
+    # legacy route's bool(cache_publisher(...)) compatibility path.
+    raise TypeError('Inspect the explicit registered publication status')
+
+
 class InsightsReportService:
   """Generate AI-powered full insights report for a user."""
 
@@ -773,7 +843,7 @@ class InsightsReportService:
     if not self.ENABLE_CACHE:
       return None
     cached = self._get_cache(self._cache_key(user_id, prompt))
-    if not self._is_usable_report(cached, cached=True):
+    if not self._is_usable_report(cached, cached=True, user_id=user_id):
       return None
     return dict(cached)
 
@@ -790,7 +860,7 @@ class InsightsReportService:
     )
     if not available:
       return False, None
-    if not self._is_usable_report(cached, cached=True):
+    if not self._is_usable_report(cached, cached=True, user_id=user_id):
       return True, None
     return True, dict(cached)
 
@@ -852,13 +922,68 @@ class InsightsReportService:
         "_from_cache",
       }
     }
-    if not self._is_usable_report(cached_report, cached=True):
+    if not self._is_usable_report(
+      cached_report,
+      cached=True,
+      user_id=user_id,
+    ):
       return False
     return self._set_cache(
       self._cache_key(user_id, prompt),
       cached_report,
       user_id=user_id,
     )
+
+  def publish_registered_cached_report(self, user_id, prompt, report, *,
+      reservation_id, execution_claim):
+    """Write/verify an exact settled result under its private execution claim.
+
+    Not used by the HTTP route until its transaction/deadline handoff is ready.
+    No legacy fallback, settlement, refund or marker resolution occurs here.
+    """
+    return self._registered_cached_report(user_id, prompt, report,
+      reservation_id=reservation_id, execution_claim=execution_claim, write=True)
+
+  def verify_registered_cached_report(self, user_id, prompt, report, *,
+      reservation_id, execution_claim):
+    """Visibility is confirmed only under the same live publication authority."""
+    return self._registered_cached_report(user_id, prompt, report,
+      reservation_id=reservation_id, execution_claim=execution_claim, write=False)
+
+  def _registered_cached_report(self, user_id, prompt, report, *,
+      reservation_id, execution_claim, write):
+    from src.models.credits import AI_INSIGHTS_ATTEMPT_PREFIX
+    from src.services import credit_service
+    from src.services.insights_report_identity import snapshot_insights_report
+    if not isinstance(prompt, InsightsPrompt):
+      raise ValueError('A prepared insights prompt is required')
+    try:
+      payload, digest = snapshot_insights_report(report)
+    except (TypeError, ValueError, UnicodeError):
+      return RegisteredCachePublication('denied')
+    key = self._cache_key(user_id, prompt)
+    attempt = AI_INSIGHTS_ATTEMPT_PREFIX + hashlib.sha256(key.encode('utf-8')).hexdigest()
+    status = 'denied'
+    with credit_service.registered_publication_boundary(reservation_id, user_id,
+        attempt, digest, execution_claim=execution_claim) as allowed:
+      if allowed and self._is_usable_report(payload, cached=True, user_id=user_id):
+        status = 'unconfirmed'
+        if self.ENABLE_CACHE:
+          if write:
+            # A lost Redis reply is not proof of either non-publication or
+            # authority. Always perform exact, fenced readback under this guard.
+            self._set_cache(key, payload, user_id=user_id)
+          available, observed = self._read_cache(key)
+          if available and self._is_usable_report(observed, cached=True, user_id=user_id):
+            # Python equality treats bool/int and int/float substitutions as
+            # equal. Only the exact canonical, schema-valid settled payload
+            # digest authorizes confirmation; internal cache flags are not data.
+            _observed_payload, observed_digest = snapshot_insights_report(observed)
+            if observed_digest == digest:
+              status = 'confirmed'
+    # Guard exit performs fresh SQL and confirms cleanup BEFORE returning this
+    # observation. Backend loss may leave a Redis value and raises uncertainty.
+    return RegisteredCachePublication(status)
 
   def generate_report(
     self,
@@ -904,9 +1029,13 @@ class InsightsReportService:
       return self._fallback_report()
 
     report = self._call_groq(final_prompt)
+    return self._finalize_report(report, user_id, assessment_data)
+
+  def _finalize_report(self, report, user_id, assessment_data):
+    """Common validation/provenance; never establishes execution authority."""
 
     # A provider outage is an unavailable result, not a synthetic report.
-    if not self._is_usable_report(report):
+    if not self._is_usable_report(report, user_id=user_id):
       fallback = self._fallback_report()
       if (
         isinstance(report, dict)
@@ -927,6 +1056,102 @@ class InsightsReportService:
     }
 
     return report
+
+  def bind_registered_generation(self, user_id, reservation_id, prompt, *, deadline, outer_binding=None):
+    """Bind server-owned scalars after explicit parent transaction handoff.
+
+    Does not query, commit, rollback or remove the caller's session. The broker
+    independently checks the actual committed reservation and current consent.
+    The fixed internal approved HTTP route supplies its private outer binding.
+    """
+    from src.models.assessment import db
+    from src.models.credits import AI_INSIGHTS_ATTEMPT_PREFIX
+    if (any(type(value) is not int or value <= 0 for value in (user_id, reservation_id))
+        or not isinstance(prompt, InsightsPrompt)
+        or type(deadline) not in (int, float) or not math.isfinite(deadline)
+        or not 3 < deadline - time.monotonic() <= 120):
+      raise ValueError('Invalid registered insights binding')
+    if db.session().in_transaction():
+      raise ValueError('Explicit parent transaction handoff is required')
+    if db.engine.url.drivername != 'postgresql+psycopg':
+      raise ValueError('Registered insights require the supported PostgreSQL driver')
+    if outer_binding is not None:
+      from src.services.owner_http_operation_service import _binding
+      _binding(outer_binding)
+    request = self._provider_request(prompt)
+    request_json = json.dumps(request, ensure_ascii=True, sort_keys=True,
+      separators=(',', ':'), allow_nan=False)
+    identity = self._cache_key(user_id, prompt, provider_request=request)
+    attempt_key = AI_INSIGHTS_ATTEMPT_PREFIX + hashlib.sha256(identity.encode('utf-8')).hexdigest()
+    return RegisteredInsightsContext(user_id, reservation_id, attempt_key, identity,
+      request_json, db.engine.url.render_as_string(hide_password=False), deadline, outer_binding)
+
+  def generate_registered_report(self, context, assessment_data, *, prompt, registry_channel=None):
+    """One native registered generation with private typed control evidence.
+
+    No cache read/write, charge, settlement, refund, transaction handoff or direct
+    SDK fallback occurs here. A context is not a takeover/retry capability.
+    Actual route integration and complete request-phase budgets remain gated.
+    """
+    from src.services import ai_execution_controller as controller
+    from src.services.ai_execution_service import ExecutionClaim
+    from src.services.ai_native_runtime import NativeOutcome
+    if type(context) is not RegisteredInsightsContext:
+      raise ValueError('A private registered insights context is required')
+    expected = self.bind_registered_generation(context.user_id, context.reservation_id,
+      prompt, deadline=context.deadline, outer_binding=context.outer_binding)
+    if context != expected:
+      raise ValueError('Registered insights bindings changed')
+    if (self.configured_provider != self.PROVIDER
+        or not is_valid_llm_model(self.groq_model)
+        or not is_usable_provider_configuration_value(self.groq_key)):
+      raise ValueError('Registered insights provider is unavailable')
+    outcome = controller.run_registered_groq(context.database_url, context.user_id,
+      context.reservation_id, context.attempt_key, json.loads(context.request_json),
+      self.groq_key, deadline=context.deadline, **({'outer_binding': context.outer_binding}
+        if context.outer_binding is not None else {}),
+      **({'registry_channel': registry_channel} if registry_channel is not None else {}))
+    # Inspect control evidence BEFORE interpreting any provider report content.
+    if (type(outcome) is not controller.RegisteredOutcome
+        or not isinstance(outcome.native, NativeOutcome)
+        or not isinstance(outcome.claim, ExecutionClaim)
+        or outcome.registry_confirmed is not True
+        or outcome.registry_cleanup_confirmed is not True
+        or outcome.native.local_exit_confirmed is not True
+        or outcome.native.cleanup_confirmed is not True
+        or not isinstance(outcome.durable_status, dict)
+        or outcome.durable_status.get('local_state') != 'EXIT_CONFIRMED'
+        or outcome.durable_status.get('provider_outcome') != outcome.native.provider_outcome):
+      raise AIExecutionUncertain('Registered insights execution is unconfirmed')
+    if (outcome.native.provider_outcome == 'NOT_DISPATCHED'
+        and outcome.native.input_attempted is False):
+      return RegisteredInsightsResult('not_dispatched', outcome)
+    response = outcome.completed_provider_response
+    if (outcome.native.provider_outcome != 'SUCCEEDED'
+        or outcome.native.input_attempted is not True
+        or not isinstance(response, dict)
+        or set(response) != {'kind', 'content', 'input_tokens', 'output_tokens'}
+        or response.get('kind') != 'response'
+        or not isinstance(response.get('content'), str)
+        or any(type(response.get(key)) is not int or not 0 <= response[key] <= 2**31 - 1
+          for key in ('input_tokens', 'output_tokens'))):
+      raise AIExecutionUncertain('Registered insights execution is unconfirmed')
+    # Known success remains known even when ordinary postprocessing fails. Keep
+    # its claim in the typed envelope, not in a provider-influenced dictionary.
+    try:
+      report = self._parse_provider_report(response['content'],
+        response['input_tokens'], response['output_tokens'])
+      if report.get('_usage_unverifiable') is True:
+        return RegisteredInsightsResult('usage_unverifiable', outcome)
+      report = self._finalize_report(report, context.user_id, assessment_data)
+      if report.get('_fallback'):
+        return RegisteredInsightsResult('unusable', outcome)
+      return RegisteredInsightsResult('usable', outcome, report)
+    except AIExecutionUncertain:
+      raise
+    except Exception as exc:
+      logger.warning('[InsightsReport] registered output rejected error_type=%s', type(exc).__name__)
+      return RegisteredInsightsResult('unusable', outcome)
 
   def build_prompt(self, user_id: int, assessment_data: dict) -> InsightsPrompt:
     """Build the complete immutable provider prompt, including canonical state."""
@@ -1080,58 +1305,31 @@ class InsightsReportService:
     try:
       # Re-read deployment state at the final shared provider boundary.
       require_capability_enabled(AI_PROVIDER)
-      client = Groq(api_key=self.groq_key)
+      # HTTP app/prompt preparation does not need an SDK client. Registered
+      # generation imports it separately in the guarded network-only child.
+      from groq import Groq
+      # Import work can race an operator stop; keep the dispatch-side check
+      # after that work as well. This is not atomic remote cancellation.
+      require_capability_enabled(AI_PROVIDER)
       t0 = time.time()
-      completion = client.chat.completions.create(
-        **self._provider_request(prompt)
-      )
+      # One approved quote reserves one generation, not hidden SDK retries.
+      # Close the per-request transport on success and every failure path.
+      with Groq(api_key=self.groq_key, max_retries=0) as client:
+        completion = client.chat.completions.create(
+          **self._provider_request(prompt)
+        )
       elapsed = time.time() - t0
       raw = completion.choices[0].message.content
-      if not isinstance(raw, str) or not raw.strip():
-        logger.error("[InsightsReport] Groq returned an empty response")
-        return self._fallback_report()
-      logger.info(
-        f"[InsightsReport] Groq response in {elapsed:.2f}s, "
-        f"{len(raw)} chars, model={self.groq_model}"
-      )
-      report = json.loads(raw)
-      if not isinstance(report, dict):
-        logger.error("[InsightsReport] Groq returned a non-object report")
-        return self._fallback_report()
-      for internal_key in (
-        "_fallback", "_metering", "_usage_unverifiable", "_from_cache",
-        "generated_at", "consensus",
-      ):
-        report.pop(internal_key, None)
-      if not self._is_usable_report(report):
-        logger.error("[InsightsReport] Groq returned an invalid report schema")
-        return self._fallback_report()
-      usage = getattr(completion, "usage", None)
-      input_tokens = getattr(usage, "prompt_tokens", None)
-      output_tokens = getattr(usage, "completion_tokens", None)
-      usage_is_valid = (
-        isinstance(input_tokens, int)
-        and not isinstance(input_tokens, bool)
-        and input_tokens > 0
-        and isinstance(output_tokens, int)
-        and not isinstance(output_tokens, bool)
-        and output_tokens > 0
-      )
-      if not usage_is_valid:
-        logger.error("[InsightsReport] Groq returned unverifiable token usage")
-        fallback = self._fallback_report()
-        fallback["_usage_unverifiable"] = True
-        return fallback
-      # Keep provider metering alongside the internal report only.  The route
-      # consumes it into a receipt and removes it before returning the report.
-      report["_metering"] = {
-        "provider": "groq",
-        "model": self.groq_model,
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-      }
-      return report
+      logger.info('[InsightsReport] Groq request completed in %.2fs', elapsed)
+      usage = getattr(completion, 'usage', None)
+      return self._parse_provider_report(raw, getattr(usage, 'prompt_tokens', None),
+        getattr(usage, 'completion_tokens', None))
 
+    except AIExecutionUncertain:
+      # Execution uncertainty is a financial/privacy fence, not an ordinary
+      # unavailable report. Never translate it into the route's refundable
+      # fallback dictionary, even if no registry mutation ACK was received.
+      raise
     except json.JSONDecodeError:
       logger.error("[InsightsReport] Groq returned invalid JSON")
       return self._fallback_report()
@@ -1141,6 +1339,62 @@ class InsightsReportService:
         type(exc).__name__,
       )
       return self._fallback_report()
+
+  def _parse_provider_report(self, raw, input_tokens, output_tokens):
+    """Validate content and SDK usage without interpreting execution claims."""
+    if not isinstance(raw, str) or not raw.strip():
+      logger.error("[InsightsReport] Groq returned an empty response")
+      return self._fallback_report()
+    report = json.loads(raw)
+    if not isinstance(report, dict):
+      logger.error("[InsightsReport] Groq returned a non-object report")
+      return self._fallback_report()
+    for internal_key in (
+      "_fallback", "_metering", "_usage_unverifiable", "_from_cache",
+      "generated_at", "consensus",
+    ):
+      report.pop(internal_key, None)
+    if not self._is_usable_report(report):
+      logger.error("[InsightsReport] Groq returned an invalid report schema")
+      return self._fallback_report()
+    output_text = json.dumps(
+      report,
+      ensure_ascii=False,
+      separators=(",", ":"),
+      allow_nan=False,
+    )
+    output_allowed, guardrail_flags = AIGuardrails().check_output(
+      output_text,
+      task_type="insights_report",
+    )
+    if not output_allowed:
+      logger.warning(
+        "[InsightsReport] Provider output blocked by guardrails flags=%s",
+        guardrail_flags,
+      )
+      return self._fallback_report()
+    usage_is_valid = (
+      isinstance(input_tokens, int)
+      and not isinstance(input_tokens, bool)
+      and input_tokens > 0
+      and isinstance(output_tokens, int)
+      and not isinstance(output_tokens, bool)
+      and output_tokens > 0
+    )
+    if not usage_is_valid:
+      logger.error("[InsightsReport] Groq returned unverifiable token usage")
+      fallback = self._fallback_report()
+      fallback["_usage_unverifiable"] = True
+      return fallback
+    # Keep provider metering alongside the internal report only. The route
+    # consumes it into a receipt and removes it before returning the report.
+    report["_metering"] = {
+      "provider": "groq",
+      "model": self.groq_model,
+      "input_tokens": input_tokens,
+      "output_tokens": output_tokens,
+    }
+    return report
 
   # ------------------------------------------------------------------
   # Cache helpers
@@ -1152,7 +1406,7 @@ class InsightsReportService:
     self._redis = get_redis_client()
     return self._redis
 
-  def _cache_key(self, user_id: int, prompt: InsightsPrompt) -> str:
+  def _cache_key(self, user_id: int, prompt: InsightsPrompt, *, provider_request=None) -> str:
     if prompt.context is None:
       context_identity = {"status": "unavailable"}
     else:
@@ -1167,7 +1421,7 @@ class InsightsReportService:
       {
         "v": self.CACHE_PROTOCOL,
         "provider": self.PROVIDER,
-        "request": self._provider_request(prompt),
+        "request": self._provider_request(prompt) if provider_request is None else provider_request,
         "context": context_identity,
       },
       ensure_ascii=False,
@@ -1227,7 +1481,13 @@ class InsightsReportService:
     completed = sum(1 for p in phases if p.get("completed"))
     return round(min(1.0, completed / max(1, len(phases))), 2)
 
-  def _is_usable_report(self, report, *, cached: bool = False) -> bool:
+  def _is_usable_report(
+    self,
+    report,
+    *,
+    cached: bool = False,
+    user_id: Optional[int] = None,
+  ) -> bool:
     if not isinstance(report, dict) or report.get("_fallback"):
       return False
 
@@ -1242,6 +1502,21 @@ class InsightsReportService:
           expected_model=self.groq_model,
         )
       ):
+        return False
+      try:
+        cached_output = json.dumps(
+          report,
+          ensure_ascii=False,
+          separators=(",", ":"),
+          allow_nan=False,
+        )
+      except (TypeError, ValueError, OverflowError):
+        return False
+      output_allowed, _guardrail_flags = AIGuardrails().check_output(
+        cached_output,
+        task_type="insights_report_cache",
+      )
+      if not output_allowed:
         return False
     else:
       allowed_keys = section_keys | {"_metering"}
@@ -1258,12 +1533,47 @@ class InsightsReportService:
       ):
         return False
 
-    return (
+    structurally_valid = (
       _is_entrepreneur(report["entrepreneur"])
       and _is_venture(report["venture"])
       and _is_alignment(report["alignment"])
       and _is_readiness(report["readiness"])
     )
+    if not structurally_valid or user_id is None:
+      return structurally_valid
+
+    # Apply the evidence-aware policy to both fresh provider results and cache
+    # reads. Otherwise a previously stored response could bypass the current
+    # claim and professional-advice boundary.
+    try:
+      from src.services.mvp_policies import AIBoundaryPolicy
+
+      decision = AIBoundaryPolicy().evaluate_generated_action(
+        user_id=int(user_id),
+        action_payload=report,
+        # Insights aggregate assessments across phases and do not yet carry a
+        # canonical Venture id. Never guess an evidence scope; without that
+        # association, evidence-backed validation claims are blocked.
+        venture_id=None,
+      )
+    except Exception as exc:
+      logger.error(
+        "[InsightsReport] AI boundary evaluation unavailable "
+        "error_type=%s",
+        type(exc).__name__,
+      )
+      return False
+
+    if not isinstance(decision, dict) or decision.get("allowed") is not True:
+      logger.warning(
+        "[InsightsReport] generated report blocked by AI boundary "
+        "violations=%s",
+        (decision or {}).get("violations", [])
+        if isinstance(decision, dict)
+        else ["invalid_policy_result"],
+      )
+      return False
+    return True
 
   @staticmethod
   def _fallback_report() -> dict:

@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-import src.services.insights_report_service as insights_report_module
 from src.services.insights_report_service import InsightsPrompt, InsightsReportService
 from src.utils.provider_readiness import provider_readiness
 
@@ -206,7 +205,7 @@ def test_insights_runtime_never_contacts_groq_with_unsupported_configuration(
     monkeypatch.setenv("LLM_PROVIDER", provider)
     monkeypatch.setenv("LLM_MODEL", model)
     monkeypatch.setenv("GROQ_API_KEY", "configured-provider-key")
-    monkeypatch.setattr(insights_report_module, "Groq", UnexpectedGroq)
+    monkeypatch.setattr('groq.Groq', UnexpectedGroq)
 
     report = InsightsReportService()._call_groq(
         InsightsPrompt("system", "user")

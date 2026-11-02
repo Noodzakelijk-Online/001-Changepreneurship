@@ -34,7 +34,7 @@ changes.
   `/vitejs/vite`, `/tailwindlabs/tailwindcss`, `/radix-ui/primitives`,
   `/pallets/flask`, `/sqlalchemy/sqlalchemy`, and `/pytest-dev/pytest`.
 - Mention exact versions when behavior may differ. This repo currently uses
-  React 19, Vite 6, Tailwind CSS 4, Flask 3, SQLAlchemy 2, Redis, Stripe, and
+  React 19, Vite 8, Tailwind CSS 4, Flask 3, SQLAlchemy 2, Redis, Stripe, and
   multiple LLM providers.
 - Use official provider docs directly for OpenAI, Anthropic, Stripe, and
   security-sensitive behavior.
@@ -43,6 +43,13 @@ changes.
 
 ## Default Working Rules
 
+- On resuming Changepreneurship work, read `docs/PRODUCT_RELEASE_PLAN.md`,
+  especially its recovered-instruction register dated 2026-09-13. Robert has
+  reaffirmed those recovered user messages as project requirements, not merely
+  historical chat. Preserve their remaining scope; verify recorded completion
+  before repeating work. The register links the detailed evidence and private
+  original messages. It does not authorize replaying deletions, permission
+  changes, publication, paid calls, or other already-completed external actions.
 - Read the relevant code and docs before editing. Start with `README.md`,
   `docs/ACCEPTANCE_TESTS.md`, `docs/SECURITY.md`, and the touched module.
 - Preserve user work. Do not revert unrelated local changes, especially in

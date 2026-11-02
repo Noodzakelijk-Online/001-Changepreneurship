@@ -569,6 +569,7 @@ def submit_phase3():
         is_blocked = not mvr_data.get('ready_for_business_pillars', False)
         create_phase_action(
             user_id=user.id, phase_num=3,
+            extra_data={'venture_id': venture.id} if venture else {},
             is_blocked=is_blocked,
             score=validity_score,
             db=db,

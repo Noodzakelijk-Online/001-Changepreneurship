@@ -1,0 +1,83 @@
+.cp-phase1-controls { border: 0; padding: 0; margin: 20px 0 0; min-width: 0; }
+.cp-phase1-controls > fieldset, .cp-phase1-controls > div { min-width: 0; }
+.cp-phase1-controls label { color: #15313c; background: #fff; border-color: #dce5e9; font-size: 15px; line-height: 1.5; }
+.cp-phase1-controls label:has(input:checked) { border-color: #087f75; background: #e7f5f2; }
+.cp-phase1-controls input[type='checkbox'], .cp-phase1-controls input[type='radio'] { width: 18px; height: 18px; accent-color: #087f75; }
+.cp-phase1-controls input[type='range'] { min-height: 44px; accent-color: #087f75; min-width: 0; }
+.cp-phase1-controls :is(input, button, textarea):disabled { cursor: not-allowed; }
+.cp-phase1-controls > div > fieldset { margin-top: 20px; }
+.cp-phase1-controls legend { font-size: 15px; padding: 0; }
+.cp-phase1-controls legend.sr-only { font-size: inherit; }
+.cp-phase1-progress { height: 3px; background: #e4ecef; border-radius: 3px; margin-bottom: 24px; overflow: hidden; }
+.cp-phase1-progress > span { display: block; height: 100%; background: #087f75; }
+.cp-phase1 .cp-guided-save p { margin: 0; font-size: 13px; }
+.cp-phase1-review { margin: 22px 0 0; }
+.cp-phase1-review > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 20px; padding: 16px 0; border-bottom: 1px solid #dce5e9; }
+.cp-phase1-review dt { font-size: 13px; font-weight: 600; color: #536775; }
+.cp-phase1-review dd { grid-column: 1; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.cp-phase1-review button { grid-column: 2; grid-row: 1 / 3; }
+.cp-phase1-routing { margin-top: 24px; font-size: 14px; }
+.cp-phase1-routing :is(button, a) { min-height: 44px; display: inline-flex; align-items: center; font-size: 13px; }
+.cp-phase1-routing-note { font-size: 12px; color: #536775; }
+.cp-phase1-routing-status { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; color: #795014; padding: 14px 0; }
+.cp-phase1-routing-status svg { flex-shrink: 0; margin-top: 3px; }
+.cp-phase1-error { display: flex; align-items: flex-start; gap: 10px; color: #a1392b; border: 1px solid #ebc1b8; background: #fff1ed; padding: 16px; border-radius: 8px; margin: 24px 0 0; font-size: 14px; }
+.cp-phase1-error svg { flex-shrink: 0; margin-top: 3px; }
+.cp-phase1-error p { margin: 0; }
+/* Shared guided styles can arrive after this lazy chunk. Keep result gutters
+   independent of stylesheet insertion order without changing form spacing. */
+.cp-guided-assessment.cp-phase1-result { max-width: 920px; margin: 0 auto; padding: 28px 32px; background: #fff; border: 1px solid #dce5e9; border-radius: 12px; }
+.cp-phase1-result h1 { font-size: 30px; line-height: 1.3; font-weight: 650; letter-spacing: -.025em; margin: 0 0 9px; scroll-margin-top: 110px; }
+.cp-phase1-result h1:focus { outline: none; }
+.cp-phase1-result h2 { font-size: 17px; line-height: 1.4; font-weight: 650; margin: 0 0 8px; }
+.cp-phase1-result p { margin: 0; }
+.cp-phase1-result :is(p, li, dt, dd, strong) { overflow-wrap: anywhere; }
+.cp-phase1-result-heading { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 28px; }
+.cp-phase1-result-heading > svg { flex-shrink: 0; color: #087f75; margin-top: 5px; }
+.cp-phase1-result-heading p { font-size: 15px; color: #536775; }
+.cp-phase1-route { border-radius: 10px; background: #e7f5f2; padding: 22px; margin-bottom: 28px; color: #15313c; }
+.cp-phase1-route[data-tone='warning'] { background: #fff8e9; color: #795014; }
+.cp-phase1-route > h2 { font-size: 13px; font-weight: 500; margin-bottom: 5px; }
+.cp-phase1-route > strong { font-size: 23px; line-height: 1.4; font-weight: 650; display: block; }
+.cp-phase1-route > p { margin-top: 12px; font-size: 15px; }
+.cp-phase1-blockers { margin: 26px 0; }
+.cp-phase1-blockers > h2 { display: flex; align-items: center; gap: 10px; }
+.cp-phase1-blockers > h2 svg { flex-shrink: 0; }
+.cp-phase1-blockers > div { padding: 15px 18px; border-left: 3px solid #c59647; background: #fff9ec; margin-top: 10px; font-size: 14px; }
+.cp-phase1-blockers > div[data-severity='high'] { border-color: #b84534; background: #fff1ed; color: #9c3628; }
+.cp-phase1-blockers strong { font-weight: 600; }
+.cp-phase1-blockers p { margin-top: 7px; }
+.cp-phase1-blockers ul { padding-left: 22px; font-size: 14px; color: #795014; }
+.cp-phase1-support { border-top: 1px solid #dce5e9; margin: 22px 0; font-size: 14px; }
+.cp-phase1-support > summary { min-height: 44px; padding: 12px 0; font-weight: 600; cursor: pointer; }
+.cp-phase1-support > p { color: #536775; }
+.cp-phase1-support ul { padding-left: 22px; margin: 12px 0; }
+.cp-phase1-support li + li { margin-top: 12px; }
+.cp-phase1-first-action { background: #15313c; color: #fff; display: flex; align-items: flex-start; gap: 15px; padding: 22px; border-radius: 10px; margin: 28px 0; }
+.cp-phase1-first-action > div { min-width: 0; }
+.cp-phase1-first-action h2 { color: #fff; }
+.cp-phase1-first-action > svg { color: #9fdfd5; flex-shrink: 0; margin-top: 3px; }
+.cp-phase1-first-action p { font-size: 14px; color: #d2e2e6; }
+.cp-phase1-first-action a { display: inline-flex; align-items: center; gap: 10px; color: #fff; text-decoration: underline; text-underline-offset: 4px; min-height: 44px; margin-top: 8px; font-size: 14px; }
+.cp-phase1-dimensions { margin: 30px 0; }
+.cp-phase1-dimensions > p { color: #536775; font-size: 14px; }
+.cp-phase1-dimensions dl { margin: 14px 0; }
+.cp-phase1-dimensions dl > div { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 0; border-bottom: 1px solid #dce5e9; font-size: 14px; }
+.cp-phase1-dimensions dd { color: #087f75; margin: 0; text-align: right; }
+.cp-phase1-dimensions dd[data-level='2'], .cp-phase1-dimensions dd[data-level='3'] { color: #90601b; }
+.cp-phase1-dimensions dd[data-level='4'], .cp-phase1-dimensions dd[data-level='5'] { color: #a1392b; }
+.cp-phase1-result-footer { padding-top: 24px; border-top: 1px solid #dce5e9; margin-top: 28px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.cp-phase1-result-footer p { font-size: 13px; color: #536775; flex: 1; }
+.cp-phase1-result-footer a { text-decoration: none; }
+@media (max-width: 720px) {
+  .cp-phase1 .cp-guided-navigation { grid-template-columns: minmax(0, .65fr) minmax(0, 1.35fr); }
+  .cp-guided-assessment.cp-phase1-result { padding: 24px 20px; }
+  .cp-phase1-result-heading { gap: 10px; }
+  .cp-phase1-result-heading > svg { width: 24px; }
+  .cp-phase1-result h1 { font-size: 25px; }
+  .cp-phase1-dimensions dl > div { align-items: flex-start; gap: 12px; }
+  .cp-phase1-dimensions dt, .cp-phase1-dimensions dd { flex: 1; min-width: 0; }
+  .cp-phase1-result-footer { display: block; }
+  .cp-phase1-result-footer .cp-guided-button { width: 100%; margin-top: 18px; }
+  .cp-phase1-first-action { padding: 18px; }
+}

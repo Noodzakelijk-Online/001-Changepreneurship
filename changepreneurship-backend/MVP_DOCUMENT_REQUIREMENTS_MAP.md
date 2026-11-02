@@ -14,6 +14,13 @@ The current branch already adds the first backend foundation:
 - `ActionEngine`
 - `/api/mvp/bootstrap-from-assessment`
 
+> **Architecture update (2026-10-17):** This is a historical implementation
+> map. Its references to `ActionEngine` and mock execution are superseded by
+> [ADR-20261017-canonical-action-lifecycle](../docs/adr/ADR-20261017-canonical-action-lifecycle.md).
+> New founder-facing actions must use `UserActionService` and the canonical
+> `user_action` lifecycle. The legacy action table remains read-only while its
+> historical rows and dependent records are migrated.
+
 The next work should not create a separate second system. It should connect the document requirements into these models and services.
 
 ---

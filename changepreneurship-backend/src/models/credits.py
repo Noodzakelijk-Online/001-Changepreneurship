@@ -14,15 +14,33 @@ Pricing constants (CEO §8.1, worked examples 19883-19908):
 from __future__ import annotations
 
 from datetime import datetime
-from decimal import Decimal, DecimalException, ROUND_HALF_UP
+from fractions import Fraction
+from sqlalchemy import DDL, event
 
 from src.models.assessment import db
+from src.services.ai_execution_policy import AI_INSIGHTS_ATTEMPT_PREFIX, CATEGORY_AI_REASONING
+from src.utils.exact_amount import ExactAmount, decimal_amount, exact_amount, public_amount
 
 MARKUP_MULTIPLIER = 2.5
+# The former 1.75x institutional rate is retained only to settle historical
+# quotes whose approved ledger entry already captured that rate. New quotes
+# use the uniform, owner-approved 2.5x formula for every account.
+LEGACY_INSTITUTIONAL_MARKUP_MULTIPLIER = 1.75
+INSTITUTIONAL_MARKUP_MULTIPLIER = MARKUP_MULTIPLIER  # compatibility alias
+ALLOWED_MARKUP_MULTIPLIERS = frozenset({
+    MARKUP_MULTIPLIER,
+    LEGACY_INSTITUTIONAL_MARKUP_MULTIPLIER,
+})
 CREDIT_VALUE_EUR = 0.10  # 1 credit = EUR 0.10 of billed price
+REVERSAL_LEGACY = 'legacy_whole_credit'
+REVERSAL_CENT_EXACT = 'cent_exact_v2'
+
+INSTITUTIONAL_TYPES = frozenset({'UNIVERSITY', 'INCUBATOR', 'NONPROFIT'})
+INSTITUTIONAL_VERIFICATION_STATUSES = frozenset({
+    'PENDING', 'VERIFIED', 'REJECTED', 'REVOKED',
+})
 
 # CEO §8.1 action-type categories (19443-19530).
-CATEGORY_AI_REASONING = 'AI_REASONING'
 CATEGORY_DOCUMENT_GENERATION = 'DOCUMENT_GENERATION'
 CATEGORY_RESEARCH = 'RESEARCH'
 CATEGORY_CONNECTED_DATA = 'CONNECTED_DATA'
@@ -39,7 +57,6 @@ STATUS_REFUNDED = 'REFUNDED'
 STATUS_FAILED = 'FAILED'
 STATUS_CREDITED = 'CREDITED'
 
-AI_INSIGHTS_ATTEMPT_PREFIX = 'ai-insights-attempt:v1:'
 AI_INSIGHTS_CREDIT_DESCRIPTION = 'AI Insights Report token usage'
 
 CHECKOUT_STATUS_CREATING = 'CREATING'
@@ -71,39 +88,103 @@ def public_credit_description(description: str | None) -> str | None:
     return description
 
 
-def billed_credits_for(actual_cost_eur: float) -> int:
+def billed_credits_for(
+    actual_cost_eur: float,
+    markup_multiplier: float = MARKUP_MULTIPLIER,
+) -> Fraction:
     """Convert attributable EUR cost to credits with deterministic rounding.
 
-    Exact zero remains free.  Every positive finite provider cost consumes at
-    least one credit so small calls cannot silently bypass metering.  String
-    conversion avoids importing binary-float artifacts into the commercial
-    rounding boundary.
+    Exact zero remains free. Positive costs are billed proportionally, without
+    imposing a minimum whole-credit charge. Fraction arithmetic preserves the
+    exact decimal input across the pricing boundary.
     """
+    if isinstance(markup_multiplier, bool):
+        raise ValueError('Markup multiplier is not an approved pricing tier')
+    try:
+        multiplier = exact_amount(markup_multiplier)
+    except (TypeError, ValueError) as exc:
+        raise ValueError('Markup multiplier is not an approved pricing tier') from exc
+    if multiplier not in {
+        exact_amount(value) for value in ALLOWED_MARKUP_MULTIPLIERS
+    }:
+        raise ValueError('Markup multiplier is not an approved pricing tier')
     if isinstance(actual_cost_eur, bool):
         raise ValueError('Actual usage cost must be finite and non-negative')
     try:
-        cost = Decimal(str(actual_cost_eur))
-    except (DecimalException, TypeError, ValueError) as exc:
+        cost = exact_amount(actual_cost_eur)
+    except (TypeError, ValueError) as exc:
         raise ValueError(
             'Actual usage cost must be finite and non-negative'
         ) from exc
-    if not cost.is_finite() or cost < 0:
+    if cost < 0:
         raise ValueError('Actual usage cost must be finite and non-negative')
     if cost == 0:
         return 0
-    try:
-        raw_credits = (
-            cost * Decimal(str(MARKUP_MULTIPLIER))
-            / Decimal(str(CREDIT_VALUE_EUR))
+    credits = cost * multiplier / exact_amount(CREDIT_VALUE_EUR)
+    if multiplier == exact_amount(LEGACY_INSTITUTIONAL_MARKUP_MULTIPLIER):
+        # Historical quotes under the retired rate were settled in whole
+        # credits. Preserve that contract only for those stored snapshots;
+        # current 2.5x pricing remains exact and proportional.
+        return Fraction(
+            (credits.numerator + credits.denominator - 1) // credits.denominator,
+            1,
         )
-        rounded = int(
-            raw_credits.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
-        )
-    except (DecimalException, OverflowError, ValueError) as exc:
-        raise ValueError(
-            'Actual usage cost must be finite and non-negative'
-        ) from exc
-    return max(1, rounded)
+    return credits
+
+
+class InstitutionalVerificationRequest(db.Model):
+    """Human-reviewed organization verification; it does not change usage pricing."""
+    __tablename__ = 'institutional_verification_request'
+    __table_args__ = (
+        db.CheckConstraint(
+            "institution_type IN ('UNIVERSITY', 'INCUBATOR', 'NONPROFIT')",
+            name='ck_institutional_verification_type',
+        ),
+        db.CheckConstraint(
+            "status IN ('PENDING', 'VERIFIED', 'REJECTED', 'REVOKED')",
+            name='ck_institutional_verification_status',
+        ),
+        db.Index(
+            'ix_institutional_verification_status_submitted',
+            'status', 'submitted_at',
+        ),
+        db.Index(
+            'ix_institutional_verification_user_submitted',
+            'user_id', 'submitted_at', 'id',
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey('user.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    institution_type = db.Column(db.String(20), nullable=False)
+    organization_name = db.Column(db.String(200), nullable=False)
+    official_website = db.Column(db.String(500), nullable=False)
+    status = db.Column(db.String(20), nullable=False, default='PENDING')
+    submitted_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    reviewed_at = db.Column(db.DateTime, nullable=True)
+    reviewer_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey('user.id', ondelete='SET NULL'),
+        nullable=True,
+    )
+    review_note = db.Column(db.String(500), nullable=True)
+
+    def to_dict(self) -> dict:
+        return {
+            'id': self.id,
+            'institution_type': self.institution_type,
+            'organization_name': self.organization_name,
+            'official_website': self.official_website,
+            'status': self.status,
+            'submitted_at': self.submitted_at.isoformat() if self.submitted_at else None,
+            'reviewed_at': self.reviewed_at.isoformat() if self.reviewed_at else None,
+            'review_note': self.review_note,
+        }
 
 
 class CreditAccount(db.Model):
@@ -112,18 +193,20 @@ class CreditAccount(db.Model):
 
     id            = db.Column(db.Integer, primary_key=True)
     user_id       = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, unique=True, index=True)
-    balance       = db.Column(db.Integer, nullable=False, default=0)
-    monthly_cap   = db.Column(db.Integer, nullable=True)  # None = no cap
-    monthly_spend = db.Column(db.Integer, nullable=False, default=0)
+    balance       = db.Column(ExactAmount(), nullable=False, default=0)
+    monthly_cap   = db.Column(ExactAmount(), nullable=True)  # None = no cap
+    monthly_cap_user_set = db.Column(db.Boolean, nullable=False, default=False)
+    monthly_spend = db.Column(ExactAmount(), nullable=False, default=0)
     cycle_started_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     created_at    = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at    = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     def to_dict(self) -> dict:
         return {
-            'balance': self.balance,
-            'monthly_cap': self.monthly_cap,
-            'monthly_spend': self.monthly_spend,
+            'balance': public_amount(self.balance),
+            'monthly_cap': public_amount(self.monthly_cap),
+            'monthly_cap_user_set': self.monthly_cap_user_set,
+            'monthly_spend': public_amount(self.monthly_spend),
             'cycle_started_at': self.cycle_started_at.isoformat() if self.cycle_started_at else None,
         }
 
@@ -154,7 +237,7 @@ class CreditCheckoutIntent(db.Model):
             name='ck_credit_checkout_intent_reversed_amount',
         ),
         db.CheckConstraint(
-            'reversed_credits >= 0 AND reversed_credits <= credits',
+            'CAST(reversed_credits AS NUMERIC) >= 0 AND CAST(reversed_credits AS NUMERIC) <= credits',
             name='ck_credit_checkout_intent_reversed_credits',
         ),
         db.CheckConstraint(
@@ -209,9 +292,15 @@ class CreditCheckoutIntent(db.Model):
         default=0,
     )
     reversed_credits = db.Column(
-        db.Integer,
+        ExactAmount(),
         nullable=False,
         default=0,
+    )
+    # Historical purchases retain their original policy, including late events.
+    # Only creation of a new hosted checkout explicitly selects cent_exact_v2.
+    reversal_calculation_version = db.Column(
+        db.String(32), nullable=False, default=REVERSAL_LEGACY,
+        server_default=REVERSAL_LEGACY,
     )
     reconciliation_required = db.Column(
         db.Boolean,
@@ -334,6 +423,11 @@ class CreditLedgerEntry(db.Model):
     """
     __tablename__ = 'credit_ledger_entry'
     __table_args__ = (
+        db.UniqueConstraint('approval_fingerprint', name='uq_credit_approval_fingerprint'),
+        db.CheckConstraint('approval_fingerprint IS NULL OR '
+            "(length(approval_fingerprint) = 64 AND action_type = 'ai_insights_report')",
+            name='ck_credit_approval_fingerprint'),
+        db.Index('uq_credit_ledger_entry_id_user', 'id', 'user_id', unique=True),
         db.Index(
             'ix_credit_ledger_entry_user_created_id',
             'user_id',
@@ -341,7 +435,7 @@ class CreditLedgerEntry(db.Model):
             'id',
         ),
         db.CheckConstraint(
-            'reversed_credits >= 0',
+            'CAST(reversed_credits AS NUMERIC) >= 0',
             name='ck_credit_ledger_entry_reversed_credits',
         ),
         db.CheckConstraint(
@@ -356,17 +450,26 @@ class CreditLedgerEntry(db.Model):
     action_type      = db.Column(db.String(80), nullable=False)   # e.g. 'ai_insights_report'
     category         = db.Column(db.String(40), nullable=False)   # one of ALL_CATEGORIES
     description      = db.Column(db.String(255), nullable=True)
+    # Nullable historical rows are never backfilled with invented approvals.
+    approval_fingerprint = db.Column(db.String(64), nullable=True)
     actual_cost_eur  = db.Column(db.Float, nullable=False, default=0.0)
+    actual_cost_eur_exact = db.Column(ExactAmount(), nullable=True)
+    calculation_version = db.Column(db.String(32), nullable=False, default='legacy_whole_credit')
     input_tokens     = db.Column(db.Integer, nullable=False, default=0)
     output_tokens    = db.Column(db.Integer, nullable=False, default=0)
     provider         = db.Column(db.String(80), nullable=True)
     model            = db.Column(db.String(160), nullable=True)
     payment_provider = db.Column(db.String(40), nullable=True)
     provider_reference = db.Column(db.String(255), nullable=True, unique=True, index=True)
-    billed_credits   = db.Column(db.Integer, nullable=False, default=0)
-    reversed_credits = db.Column(db.Integer, nullable=False, default=0)
+    billed_credits   = db.Column(ExactAmount(), nullable=False, default=0)
+    markup_multiplier = db.Column(db.Numeric(4, 2), nullable=False, default=MARKUP_MULTIPLIER)
+    reversed_credits = db.Column(ExactAmount(), nullable=False, default=0)
+    reversal_calculation_version = db.Column(
+        db.String(32), nullable=False, default=REVERSAL_LEGACY,
+        server_default=REVERSAL_LEGACY,
+    )
     reversed_amount_cents = db.Column(db.Integer, nullable=False, default=0)
-    balance_after    = db.Column(db.Integer, nullable=False)
+    balance_after    = db.Column(ExactAmount(), nullable=False)
     status           = db.Column(db.String(20), nullable=False, default=STATUS_CHARGED)
     created_at       = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
     refunded_at      = db.Column(db.DateTime, nullable=True)
@@ -390,23 +493,50 @@ class CreditLedgerEntry(db.Model):
             'category': self.category,
             'description': public_credit_description(self.description),
             'actual_cost_eur': self.actual_cost_eur,
+            'actual_cost_eur_exact': (
+                decimal_amount(self.actual_cost_eur_exact)
+                if self.actual_cost_eur_exact is not None else None
+            ),
+            'calculation_version': self.calculation_version,
             'input_tokens': self.input_tokens,
             'output_tokens': self.output_tokens,
             'provider': self.provider,
             'model': self.model,
             'payment_provider': self.payment_provider,
             'provider_reference': self.provider_reference,
-            'billed_credits': self.billed_credits,
-            'reversed_credits': self.reversed_credits,
+            'billed_credits': public_amount(self.billed_credits),
+            'markup_multiplier': float(self.markup_multiplier or MARKUP_MULTIPLIER),
+            'reversed_credits': public_amount(self.reversed_credits),
             'reversed_amount_eur': self.reversed_amount_cents / 100,
             'net_credited_credits': (
-                purchased_credits - self.reversed_credits
+                public_amount(purchased_credits - self.reversed_credits)
                 if purchased_credits is not None
                 else None
             ),
             'reversal_status': reversal_status,
-            'balance_after': self.balance_after,
+            'balance_after': public_amount(self.balance_after),
             'status': self.status,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'refunded_at': self.refunded_at.isoformat() if self.refunded_at else None,
         }
+
+
+APPROVAL_GUARD = """
+CREATE FUNCTION cp_credit_approval_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.approval_fingerprint IS DISTINCT FROM OLD.approval_fingerprint THEN
+    RAISE EXCEPTION 'Consumed approval identity is immutable' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END $$
+"""
+for statement in (APPROVAL_GUARD, 'CREATE TRIGGER credit_approval_immutable BEFORE UPDATE '
+        'ON credit_ledger_entry FOR EACH ROW EXECUTE FUNCTION cp_credit_approval_guard()'):
+    event.listen(CreditLedgerEntry.__table__, 'after_create', DDL(statement).execute_if(dialect='postgresql'))
+event.listen(CreditLedgerEntry.__table__, 'after_drop',
+    DDL('DROP FUNCTION cp_credit_approval_guard()').execute_if(dialect='postgresql'))
+event.listen(CreditLedgerEntry.__table__, 'after_create', DDL(
+    'CREATE TRIGGER credit_approval_immutable BEFORE UPDATE OF approval_fingerprint '
+    'ON credit_ledger_entry WHEN NEW.approval_fingerprint IS NOT OLD.approval_fingerprint '
+    "BEGIN SELECT RAISE(ABORT, 'Consumed approval identity is immutable'); END"
+).execute_if(dialect='sqlite'))

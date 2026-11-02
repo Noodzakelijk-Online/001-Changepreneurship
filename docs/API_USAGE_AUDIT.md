@@ -9,19 +9,19 @@ the wrong HTTP method, invalid converter literals, or negative tests as runtime
 callers.
 
 The counts in this document describe the current tracked inventory and its
-local verification. The exact containing SHA and hosted exact-head CI belong
-in PR #77 so this tracked file does not make a self-referential claim.
+local verification. Hosted exact-head CI is separate evidence and is not
+claimed by this document.
 
-The default application route map contains `292` route groups and `295`
+The default application route map contains `326` route groups and `330`
 method/path pairs:
 
-- `105` have parsed first-party frontend HTTP calls;
-- `186` are explicit acceptance/compatibility contracts; and
+- `125` have parsed first-party frontend HTTP calls;
+- `201` are explicit acceptance/compatibility contracts; and
 - `4` are explicit external health/readiness/webhook boundaries.
 
-The test-enabled route map adds `5` non-production contracts, for `297` route
-groups and `300` method/path pairs. The checked-in retention manifest therefore
-contains `195` entries in total.
+The test-enabled route map adds `5` non-production contracts, for `331` route
+groups and `335` method/path pairs. The checked-in retention manifest therefore
+contains `210` entries in total, including those `5` test-only contracts.
 
 There are `0` unresolved orphans, `0` invalid manifest entries, `0`
 unregistered non-test manifest entries, `0` redundant manifest entries, and
@@ -144,7 +144,7 @@ client text.
   deletion, compound assignment, implicit globals, deferred scopes, and static
   reachability after abrupt or compound-terminating control flow. It also
   proves that generic, padded, or duplicated retention decisions fail closed.
-- `tests/test_api_retention_manifest.py` executes all `195` retained contracts
+- `tests/test_api_retention_manifest.py` executes all `210` retained contracts
   and checks their recorded expected statuses.
 - `tests/test_phase009_route_error_contract.py` proves the public endpoint
   allowlist and authentication boundary for the live route map.
@@ -153,7 +153,7 @@ client text.
 - `tests/test_health_endpoints.py` keeps the operational probe contract
   explicit, including normalized not-ready behavior.
 
-The focused audit/manifest selection passes `19/19` locally with all inventory
-error sets empty. Phase 074 is therefore **Implemented** at the repository
-boundary. The immutable pushed SHA and its hosted checks are recorded
-out-of-band in PR #77; they are not inferred here.
+The focused usage-audit/manifest/operator-route selection passes `25/25` in an
+isolated Docker test environment with all inventory error sets empty. This
+verifies the repository contract only; production report-owner configuration
+and hosted exact-head CI remain separate acceptance checks.

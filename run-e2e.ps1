@@ -12,9 +12,12 @@
     Which test suite to run:
         all     — full suite (default)
         smoke   — @smoke tagged tests only (fast, ~2 min)
+        phase2  — Phase 2 submit, persistence, and venture-profile UI contract
+        phase3  — focused backend-to-UI Phase 3 verdict contract
+        builder — compiled Builder recovery and the real first-value journey
         phase116 — focused Phase 116 browser acceptance tests
         compat  — focused Chromium, Firefox, and WebKit compatibility smoke
-        ci      — @smoke, @phase116, @queue, @critical, and @compat in one isolated stack
+        ci      — smoke, critical, first-value, Builder recovery and compatibility in one isolated stack
         visual  — @visual screenshot regression tests
 
 .PARAMETER UpdateSnapshots
@@ -23,10 +26,12 @@
 .EXAMPLE
     .\run-e2e.ps1
     .\run-e2e.ps1 -Suite smoke
+    .\run-e2e.ps1 -Suite phase2
+    .\run-e2e.ps1 -Suite phase3
     .\run-e2e.ps1 -Suite visual -UpdateSnapshots
 #>
 param(
-    [ValidateSet('all', 'smoke', 'phase116', 'compat', 'ci', 'visual')]
+    [ValidateSet('all', 'smoke', 'phase2', 'phase3', 'builder', 'phase116', 'compat', 'ci', 'visual')]
     [string]$Suite = 'all',
     [switch]$UpdateSnapshots
 )
@@ -66,6 +71,7 @@ $composeEnvironmentDefaults = [ordered]@{
     E2E_SECRET_KEY = 'e2e-secret-key-not-for-production-000000000000000000000000'
     E2E_ENCRYPTION_KEY = $e2eEncryptionKey
     E2E_SANDBOX_WEBHOOK_SECRET = 'e2e-sandbox-webhook-secret-not-for-production'
+    E2E_NETWORK_SUBNET = '10.253.189.0/24'
 }
 $previousComposeEnvironment = @{}
 foreach ($name in $composeEnvironmentDefaults.Keys) {
@@ -81,6 +87,83 @@ $exitCode = 1
 $composeContextReady = $false
 $testRunFinished = $false
 
+function ConvertTo-IPv4CidrBounds([string]$Cidr) {
+    $parts = $Cidr -split '/', 2
+    if ($parts.Count -ne 2) { return $null }
+    try {
+        $address = [System.Net.IPAddress]::Parse($parts[0])
+        $prefix = [int]$parts[1]
+    } catch {
+        return $null
+    }
+    if ($address.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork -or
+        $prefix -lt 0 -or $prefix -gt 32) { return $null }
+
+    $bytes = $address.GetAddressBytes()
+    $value = ([uint64]$bytes[0] * 16777216) +
+        ([uint64]$bytes[1] * 65536) +
+        ([uint64]$bytes[2] * 256) +
+        [uint64]$bytes[3]
+    $size = [uint64][math]::Pow(2, 32 - $prefix)
+    $first = [uint64]([math]::Floor($value / $size) * $size)
+    return @{ First = $first; Last = ($first + $size - 1) }
+}
+
+function Test-IPv4CidrsOverlap([string]$Left, [string]$Right) {
+    $leftRange = ConvertTo-IPv4CidrBounds $Left
+    $rightRange = ConvertTo-IPv4CidrBounds $Right
+    if (-not $leftRange -or -not $rightRange) { return $false }
+    return $leftRange.First -le $rightRange.Last -and
+        $rightRange.First -le $leftRange.Last
+}
+
+function Get-AvailableE2ENetworkSubnet {
+    $occupiedSubnets = [System.Collections.Generic.List[string]]::new()
+    foreach ($networkId in (docker network ls --quiet)) {
+        if (-not $networkId) { continue }
+        foreach ($subnet in (docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}}{{"\n"}}{{end}}' $networkId)) {
+            if ($subnet -match '^\d+\.\d+\.\d+\.\d+/\d+$') {
+                $occupiedSubnets.Add($subnet.Trim())
+            }
+        }
+    }
+
+    # Docker may choose a subnet that overlaps a VPN or host route even if no
+    # container network currently uses it. Include host routes when available.
+    if (Get-Command Get-NetRoute -ErrorAction SilentlyContinue) {
+        foreach ($route in (Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue)) {
+            $prefix = [string]$route.DestinationPrefix
+            if ($prefix -match '^\d+\.\d+\.\d+\.\d+/\d+$' -and $prefix -ne '0.0.0.0/0') {
+                $occupiedSubnets.Add($prefix)
+            }
+        }
+    } elseif (Get-Command ip -ErrorAction SilentlyContinue) {
+        foreach ($route in (ip -o -4 route show)) {
+            $prefix = ($route -split '\s+')[0]
+            if ($prefix -match '^\d+\.\d+\.\d+\.\d+/\d+$' -and $prefix -ne 'default') {
+                $occupiedSubnets.Add($prefix)
+            }
+        }
+    }
+
+    # Use a private /24 from a dedicated range, selecting an unused slice for
+    # this Docker host instead of exhausting the daemon's predefined pools.
+    $firstOctet = Get-Random -Minimum 1 -Maximum 255
+    for ($offset = 0; $offset -lt 254; $offset++) {
+        $thirdOctet = (($firstOctet - 1 + $offset) % 254) + 1
+        $candidate = "10.253.$thirdOctet.0/24"
+        $overlaps = $false
+        foreach ($occupied in $occupiedSubnets) {
+            if (Test-IPv4CidrsOverlap $candidate $occupied) {
+                $overlaps = $true
+                break
+            }
+        }
+        if (-not $overlaps) { return $candidate }
+    }
+    throw 'No unused 10.253.x.0/24 subnet is available for the isolated E2E network.'
+}
+
 try {
     Set-Location $root
     $runId = [Guid]::NewGuid().ToString('N')
@@ -91,6 +174,8 @@ try {
     foreach ($name in $composeEnvironmentDefaults.Keys) {
         Set-Item -LiteralPath "Env:$name" -Value $composeEnvironmentDefaults[$name]
     }
+    $env:E2E_NETWORK_SUBNET = Get-AvailableE2ENetworkSubnet
+    Write-Host "    Isolated E2E subnet: $env:E2E_NETWORK_SUBNET" -ForegroundColor DarkGray
     $composeContextReady = $true
 
     Write-Host "==> Starting isolated E2E services..." -ForegroundColor Cyan
@@ -111,10 +196,13 @@ try {
     $playwrightCli = 'node node_modules/@playwright/test/cli.js'
     $cmd = switch ($Suite) {
         'smoke'  { "$playwrightCli test --grep @smoke" }
+        'phase2' { "$playwrightCli test tests/change-impact-flow.spec.js --grep 'Phase 2 reviews'" }
+        'phase3' { "$playwrightCli test tests/data-contract.spec.js --grep phase3" }
+        'builder' { "$playwrightCli test tests/venture-module-loading.spec.js tests/first-value-journey.spec.js" }
         'phase116' { "$playwrightCli test --grep @phase116" }
         'compat' { "$playwrightCli test --config=compat.config.js" }
         'ci' {
-            "$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical`" && " +
+            "$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical|@first-value|@builder-modules`" && " +
             "$playwrightCli test --config=compat.config.js"
         }
         'visual' { "$playwrightCli test --grep @visual" }
@@ -128,8 +216,11 @@ try {
         } elseif ($Suite -ne 'all') {
             $grep = switch ($Suite) {
                 'smoke' { '@smoke' }
+                'phase2' { 'Phase 2 reviews' }
+                'phase3' { 'phase3' }
+                'builder' { '@builder-modules|@first-value' }
                 'phase116' { '@phase116' }
-                'ci' { '@smoke|@phase116|@queue|@critical' }
+                'ci' { '@smoke|@phase116|@queue|@critical|@first-value|@builder-modules' }
                 default { '@visual' }
             }
             $cmd = "$playwrightCli test --grep `"$grep`" --update-snapshots"

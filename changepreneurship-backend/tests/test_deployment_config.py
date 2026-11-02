@@ -216,7 +216,10 @@ def test_production_compose_runs_clamav_and_the_action_worker_after_readiness():
     worker_block = compose.split('  action-worker:', 1)[1].split('  # The Playwright profile', 1)[0]
 
     assert 'clamav:' in compose
-    assert 'image: clamav/clamav:1.4-debian13-slim' in compose
+    assert (
+        'image: clamav/clamav:1.5.4-debian13-slim@sha256:'
+        'd7ede3cefeaf3b8a72ebcdee849d13f504bbca3f3b3cfade5bc7b6ee06a4f62c'
+    ) in compose
     assert 'clamav_data:/var/lib/clamav' in compose
     clamav_block = compose.split('  clamav:', 1)[1].split('  # Flask Backend', 1)[0]
     assert 'clamdscan --ping 1' in clamav_block
@@ -268,7 +271,10 @@ def test_production_compose_runs_reminder_worker_after_migrated_backend_readines
         stdin=subprocess.DEVNULL,
         text=True,
         capture_output=True,
-        timeout=30,
+        # Importing the complete Flask application is intentionally exercised
+        # under the production Compose environment; allow slower Windows/CI
+        # workers more than the 15s local startup observed under load.
+        timeout=60,
         check=False,
     )
     assert result.returncode == 0, result.stderr + result.stdout
@@ -386,24 +392,55 @@ def test_sandbox_signing_secret_is_wired_without_a_committed_value():
     assert 'E2E_SANDBOX_WEBHOOK_SECRET' in wrapper
 
 
+def test_dependency_updates_are_reviewed_on_inspection_every_calendar_day():
+    import yaml
+    updates = yaml.safe_load((ROOT / '.github/dependabot.yml').read_text(encoding='utf-8'))['updates']
+    assert len(updates) == 8
+    assert {update['package-ecosystem'] for update in updates} == {'docker', 'docker-compose', 'npm', 'pip', 'github-actions'}
+    assert len({(update['package-ecosystem'], update['directory']) for update in updates}) == len(updates)
+    for update in updates:
+        assert update['target-branch'] == 'inspection'
+        assert update['schedule'] == {'interval': 'cron', 'cronjob': '0 7 * * *', 'timezone': 'Europe/Amsterdam'}
+        assert update['open-pull-requests-limit'] > 0
+
+
 def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
+    import yaml
+
     lockfile = (ROOT / 'changepreneurship-enhanced' / 'pnpm-lock.yaml').read_text(encoding='utf-8')
+    manifest = json.loads((ROOT / 'changepreneurship-enhanced' / 'package.json').read_text(encoding='utf-8'))
     dockerfile = (ROOT / 'changepreneurship-enhanced' / 'Dockerfile').read_text(encoding='utf-8')
     ci = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
     mvp_ci = (ROOT / '.github' / 'workflows' / 'mvp-infra-checks.yml').read_text(encoding='utf-8')
 
-    assert "react-router@8.3.0:" in lockfile
-    assert "engines: {node: '>=22.22.0'}" in lockfile
+    # pnpm 12 also locks its own toolchain in a separate YAML document. Resolve
+    # the actual application importer instead of accepting any engine anywhere
+    # in the file or hard-coding a router release that becomes stale on update.
+    application_lock = next(
+        document for document in yaml.safe_load_all(lockfile)
+        if 'react-router' in document.get('importers', {}).get('.', {}).get('dependencies', {})
+    )
+    router = application_lock['importers']['.']['dependencies']['react-router']
+    assert router['specifier'] == manifest['dependencies']['react-router']
+    router_version = router['version'].split('(', 1)[0]
+    router_engine = application_lock['packages'][f'react-router@{router_version}']['engines']['node']
+    minimum_node = re.fullmatch(r'>=(\d+\.\d+\.\d+)', router_engine)
+    assert minimum_node, f'Explicitly review unsupported Node engine expression: {router_engine}'
+    shipping_node = re.search(r'^FROM node:(\d+\.\d+\.\d+)-alpine@', dockerfile, re.MULTILINE)
+    assert shipping_node
+    assert tuple(map(int, shipping_node.group(1).split('.'))) >= tuple(map(int, minimum_node.group(1).split('.')))
     assert re.search(
-        r'^FROM node:26\.12\.0-alpine@sha256:[0-9a-f]{64} AS build$',
+        r'^FROM node:26\.12\.1-alpine@sha256:[0-9a-f]{64} AS build$',
         dockerfile,
         re.MULTILINE,
     )
-    assert re.search(
-        r'^FROM nginx:1\.31-alpine-slim@sha256:[0-9a-f]{64}$',
-        dockerfile,
-        re.MULTILINE,
-    )
+    # Upstream calls 1.31 mainline, not stable. Keep the reviewed stable
+    # release, Alpine series and verified multi-platform index together.
+    assert (
+        'FROM nginx:1.30.6-alpine3.24-slim@sha256:'
+        '3028fc1419f99b95c1c69f844bbaf49dc1b881750c51b497fc721ac4f02a14e6'
+        ' AS runtime'
+    ) in dockerfile.splitlines()
     assert 'apk upgrade --no-cache' not in dockerfile
     for package_pin in (
         'alpine-release=3.24.2-r0',
@@ -415,9 +452,40 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
         'tzdata=2026e-r0',
     ):
         assert package_pin in dockerfile
-    assert 'npm install -g pnpm@12.13.0' in dockerfile
-    assert "node-version: '26.12.0'" in ci
-    assert "node-version: '26.12.0'" in mvp_ci
+    pnpm_version = manifest['packageManager'].removeprefix('pnpm@').split('+', 1)[0]
+    assert re.search(r'\bnpm install -g (?:--allow-scripts=pnpm )?pnpm@' + re.escape(pnpm_version) + r'\s', dockerfile)
+    import yaml
+    for workflow_name in ('ci.yml', 'compliance.yml', 'mvp-infra-checks.yml'):
+        workflow = yaml.safe_load((ROOT / '.github/workflows' / workflow_name).read_text(encoding='utf-8'))
+        setups = [step for job in workflow['jobs'].values() for step in job.get('steps', [])
+                  if step.get('uses', '').startswith('pnpm/action-setup@')]
+        assert setups, f'{workflow_name} must install the declared package manager'
+        for step in setups:
+            assert step['with']['package_json_file'] == 'changepreneurship-enhanced/package.json'
+            assert 'version' not in step['with'], f'{workflow_name} must not override packageManager'
+    assert "node-version: '26.12.1'" in ci
+    assert "node-version: '26.12.1'" in mvp_ci
+
+
+def test_compliance_node_setup_and_base_match_the_shipping_frontend():
+    """Guard the host audit and materialized-image provenance against drift."""
+    import yaml
+
+    dockerfile = (ROOT / 'changepreneurship-enhanced' / 'Dockerfile').read_text(encoding='utf-8')
+    shipping = re.search(
+        r'^FROM (node:(26\.12\.1)-alpine@sha256:[0-9a-f]{64}) AS build$',
+        dockerfile,
+        re.MULTILINE,
+    )
+    assert shipping, 'shipping frontend must select the reviewed Node security patch'
+    version, reference = shipping.group(2, 1)
+    workflow = yaml.safe_load((ROOT / '.github/workflows/compliance.yml').read_text(encoding='utf-8'))
+    steps = [step for job in workflow['jobs'].values() for step in job.get('steps', [])]
+    setups = [step for step in steps if step.get('uses', '').startswith('actions/setup-node@')]
+    materializations = [step for step in steps if step.get('name') == 'Materialize canonical Alpine release inputs']
+    assert setups and materializations
+    assert all(step['with']['node-version'] == version for step in setups)
+    assert all(step['env']['NODE_BASE_IMAGE'] == reference for step in materializations)
 
 
 def test_ci_compose_key_is_valid_and_e2e_suite_uses_isolated_wrapper():
@@ -449,6 +517,32 @@ def test_ci_compose_key_is_valid_and_e2e_suite_uses_isolated_wrapper():
     assert 'run: ./run-e2e.ps1 -Suite ci' in ci
     assert 'graphify-out/playwright-report' in ci
     assert 'timeout-minutes: 40' in e2e_job
+
+
+def test_mvp_import_smoke_references_existing_canonical_modules():
+    import ast
+    import yaml
+    workflow = yaml.safe_load((ROOT / '.github/workflows/mvp-infra-checks.yml').read_text(encoding='utf-8'))
+    run = next(step['run'] for step in workflow['jobs']['backend-import-check']['steps']
+               if step.get('name') == 'Import Flask app and MVP modules')
+    modules = ast.literal_eval(re.search(r'modules = (\[[\s\S]*?\])', run)[1])
+    assert 'src.services.user_action_service' in modules
+    for module in modules:
+        source = BACKEND_ROOT.joinpath(*module.split('.'))
+        assert source.with_suffix('.py').is_file() or (source / '__init__.py').is_file(), module
+
+
+def test_container_scanners_pin_the_binary_and_keep_the_critical_gate_closed():
+    import yaml
+    workflow = yaml.safe_load((ROOT / '.github/workflows/docker-publish.yml').read_text(encoding='utf-8'))
+    scanners = [step['with'] for job in workflow['jobs'].values() for step in job.get('steps', [])
+                if step.get('uses', '').startswith('aquasecurity/trivy-action@')]
+    assert len(scanners) == 3
+    for scanner in scanners:
+        assert re.fullmatch(r'v\d+\.\d+\.\d+', scanner['version'])
+        assert scanner['exit-code'] == '1'
+        assert scanner['ignore-unfixed'] is False
+        assert scanner['severity'] == 'CRITICAL'
 
 
 def test_frontend_compose_and_mvp_jobs_have_bounded_timeouts():
@@ -721,6 +815,13 @@ def test_ci_checks_untracked_frontend_build_outputs_and_postgres_retention():
     )[0]
 
     assert 'git status --porcelain --untracked-files=all -- dist' in ci
+    # Host builds must remain exercised without replacing the reference assets.
+    # Shipping freshness compares against the same musl builder as deployment,
+    # not host-native color conversion that can change only floating-point text.
+    assert 'pnpm run build --outDir "$RUNNER_TEMP/host-frontend-build"' in ci
+    assert 'docker build --target build --tag "$image" .' in ci
+    assert 'docker cp "$container:/app/dist/." "$RUNNER_TEMP/canonical-frontend-dist"' in ci
+    assert 'diff -qr dist "$RUNNER_TEMP/canonical-frontend-dist"' in ci
     assert "FLASK_SKIP_DOTENV: '1'" in runtime_step
     assert "POSTGRES_RUNTIME_DATABASE_CONFIRMED_DISPOSABLE: 'true'" in runtime_step
     assert (
@@ -775,13 +876,13 @@ def test_compliance_gate_uses_wheel_backed_python_and_audits_all_lockfiles():
         1,
     )[1].split('      - name: Generate artifacts and enforce license policy', 1)[0]
 
-    assert 'Flask-Limiter==3.9.2' in requirements.splitlines()
+    assert 'Flask-Limiter==4.1.1' in requirements.splitlines()
     assert 'Flask-Limiter==3.9.0' not in requirements
     assert '--only-binary=:all:' in workflow
     assert 'pip==26.2.1' in workflow
     assert 'pip-audit==2.10.1' in workflow
     assert (
-        '--path "$RUNNER_TEMP/compliance-venv/lib/python3.12/site-packages"'
+        '--path "$RUNNER_TEMP/compliance-venv/lib/python3.15/site-packages"'
         in workflow
     )
     assert '--strict' in audit_step
@@ -906,12 +1007,32 @@ def test_e2e_wrapper_invokes_only_the_locked_local_playwright_cli():
     assert 'npm test' not in runtime_section
     assert 'npx playwright' not in runtime_section
     assert (
-        '$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical`" && '
+        '$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical|@first-value|@builder-modules`" && '
         in runtime_section
     )
     assert runtime_section.count(
         '$playwrightCli test --config=compat.config.js'
     ) >= 2
+
+
+def test_real_first_value_journey_is_in_the_isolated_ci_gate():
+    package = json.loads((ROOT / 'playwright/package.json').read_text(encoding='utf-8'))
+    assert '@first-value' in package['scripts']['test:ci']
+    assert '@builder-modules' in package['scripts']['test:ci']
+    services = _resolved_production_compose()['services']
+    # Profile resolution excludes Playwright by default. Inspect the declared
+    # E2E service and ensure no regular service gains the opt-in flag.
+    import yaml
+    declared = yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))
+    browser = declared['services']['playwright']
+    assert browser['profiles'] == ['e2e']
+    assert browser['environment']['BASE_URL'] == 'http://frontend-e2e'
+    assert browser['environment']['CP_FIRST_VALUE_QA_DISPOSABLE'] == 'true'
+    assert browser['environment']['CP_BUILDER_MODULE_QA_DISPOSABLE'] == 'true'
+    assert all('CP_BUILDER_MODULE_QA_DISPOSABLE' not in service.get('environment', {})
+               for name, service in services.items() if name != 'playwright')
+    assert all('CP_FIRST_VALUE_QA_DISPOSABLE' not in service.get('environment', {})
+               for name, service in services.items() if name != 'playwright')
 
 
 def test_e2e_wrapper_supplies_and_restores_all_compose_interpolation_values():

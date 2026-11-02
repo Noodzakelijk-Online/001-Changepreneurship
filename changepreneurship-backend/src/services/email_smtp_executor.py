@@ -51,6 +51,7 @@ ALLOWED_SMTP_PORTS = frozenset({465, 587})
 MAX_SMTP_CONNECTION_ATTEMPTS = 8
 SMTP_CONNECT_DEADLINE_SECONDS = 15.0
 SMTP_DELIVERY_DEADLINE_SECONDS = 30.0
+SMTP_PROCESS_TERMINATION_GRACE_SECONDS = 1.0
 SMTP_DESTINATION_VALIDATION_DEADLINE_SECONDS = 5.0
 MAX_SMTP_CREDENTIAL_LENGTH = 4096
 MAX_SMTP_MESSAGE_BYTES = 1024 * 1024
@@ -324,10 +325,15 @@ def _connect_pinned_smtp(
         remaining = connect_deadline - monotonic()
         if remaining <= 0:
             break
+        # smtplib otherwise resolves the worker's own hostname before connect,
+        # outside the socket timeout. Use a temporary literal, then the actual
+        # bound address for EHLO without another DNS lookup (RFC 5321 4.1.1.1).
         server = (
-            smtplib.SMTP_SSL(timeout=remaining, context=context)
+            smtplib.SMTP_SSL(
+                timeout=remaining, context=context, local_hostname='[127.0.0.1]',
+            )
             if port == 465
-            else smtplib.SMTP(timeout=remaining)
+            else smtplib.SMTP(timeout=remaining, local_hostname='[127.0.0.1]')
         )
         server._host = host
         try:
@@ -336,6 +342,18 @@ def _connect_pinned_smtp(
                 raise TimeoutError('SMTP connection deadline exceeded')
             if code != 220:
                 raise smtplib.SMTPConnectError(code, message)
+            get_local_address = getattr(
+                getattr(server, 'sock', None), 'getsockname', None,
+            )
+            if callable(get_local_address):
+                try:
+                    local_address = ipaddress.ip_address(
+                        get_local_address()[0].split('%', 1)[0],
+                    )
+                except (IndexError, TypeError, ValueError) as exc:
+                    raise OSError('SMTP local endpoint is invalid') from exc
+                tag = 'IPv6:' if local_address.version == 6 else ''
+                server.local_hostname = f'[{tag}{local_address}]'
             return server, context
         except (OSError, smtplib.SMTPException) as exc:
             last_error = exc
@@ -575,14 +593,18 @@ def _smtp_process_context():
     return get_context('spawn')
 
 
-def _kill_and_join_smtp_process(process) -> None:
-    """Stop a child without turning an exit-vs-kill race into a raw error."""
+def _kill_and_join_smtp_process(process, *, termination_deadline=None) -> None:
+    """Bound the exit wait, preserving an exit-vs-kill race as a normal exit."""
+    if termination_deadline is None:
+        termination_deadline = monotonic() + SMTP_PROCESS_TERMINATION_GRACE_SECONDS
     try:
         process.kill()
     except (OSError, ValueError):
         if process.is_alive():
             raise
-    process.join()
+    process.join(max(0.0, termination_deadline - monotonic()))
+    if process.is_alive():
+        raise RuntimeError('SMTP child termination remains unconfirmed')
 
 
 def _run_smtp_delivery_with_deadline(
@@ -615,6 +637,8 @@ def _run_smtp_delivery_with_deadline(
     result = None
     management_error = None
     child_may_still_run = False
+    termination_attempted = False
+    termination_deadline = None
     try:
         start_attempted = True
         process.start()
@@ -623,8 +647,10 @@ def _run_smtp_delivery_with_deadline(
         if process.is_alive():
             timed_out = True
             try:
-                _kill_and_join_smtp_process(process)
-            except (OSError, ValueError) as exc:
+                termination_attempted = True
+                termination_deadline = monotonic() + SMTP_PROCESS_TERMINATION_GRACE_SECONDS
+                _kill_and_join_smtp_process(process, termination_deadline=termination_deadline)
+            except (OSError, RuntimeError, ValueError) as exc:
                 management_error = exc
         else:
             try:
@@ -641,7 +667,10 @@ def _run_smtp_delivery_with_deadline(
         if start_attempted:
             try:
                 if process.is_alive():
-                    _kill_and_join_smtp_process(process)
+                    termination_attempted = True
+                    if termination_deadline is None:
+                        termination_deadline = monotonic() + SMTP_PROCESS_TERMINATION_GRACE_SECONDS
+                    _kill_and_join_smtp_process(process, termination_deadline=termination_deadline)
             except (OSError, RuntimeError, ValueError) as exc:
                 if management_error is None:
                     management_error = exc
@@ -666,13 +695,30 @@ def _run_smtp_delivery_with_deadline(
             except (OSError, ValueError):
                 pass
 
-    try:
-        did_start_data = data_started.is_set()
-    except (OSError, ValueError):
-        # If shared state is unreadable after process startup was attempted,
-        # retry safety requires treating delivery as potentially started.
-        did_start_data = start_attempted
-    did_start_data = did_start_data or child_may_still_run
+    result_is_sent = result == ('SENT',)
+    result_is_failure = (
+        isinstance(result, tuple)
+        and len(result) == 4
+        and result[0] == 'FAILED'
+        and isinstance(result[1], str)
+        and isinstance(result[2], str)
+        and isinstance(result[3], bool)
+    )
+    if (
+        termination_attempted
+        or child_may_still_run
+        or management_error is not None
+        or not (result_is_sent or result_is_failure)
+    ):
+        # A hard-killed/crashed child may retain Event's shared condition lock.
+        # Never acquire it after abnormal termination, even if the child is
+        # now dead. Unknown delivery must not become permission for a retry.
+        did_start_data = True
+    else:
+        try:
+            did_start_data = data_started.is_set()
+        except (OSError, ValueError):
+            did_start_data = start_attempted
     if timed_out:
         raise _SmtpDeliveryFailure(
             'SMTP_DELIVERY_TIMEOUT',
@@ -687,16 +733,9 @@ def _run_smtp_delivery_with_deadline(
             False,
             did_start_data,
         )
-    if result == ('SENT',):
+    if result_is_sent:
         return
-    if (
-        isinstance(result, tuple)
-        and len(result) == 4
-        and result[0] == 'FAILED'
-        and isinstance(result[1], str)
-        and isinstance(result[2], str)
-        and isinstance(result[3], bool)
-    ):
+    if result_is_failure:
         raise _SmtpDeliveryFailure(
             result[1],
             result[2],

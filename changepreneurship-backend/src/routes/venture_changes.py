@@ -9,6 +9,7 @@ import logging
 from datetime import datetime, timedelta
 
 from flask import Blueprint, jsonify, request
+from sqlalchemy import and_, or_
 
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
@@ -67,6 +68,60 @@ def get_venture_changes():
         'count': len(changes),
         'since': since.isoformat(),
         'computed_at': datetime.utcnow().isoformat(),
+    }), 200
+
+
+@venture_changes_bp.route('/venture/session-diff', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_session_diff():
+    """Return audited action events since the user's preceding login session."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), status_code
+
+    from src.models.assessment import UserSession
+    from src.services.audit_log_service import AuditLogService
+
+    current_started_at = getattr(session, 'created_at', None) or getattr(user, 'last_login', None)
+    if current_started_at is None:
+        return jsonify({
+            'has_previous_session': False,
+            'changes': [],
+            'count': 0,
+            'since': None,
+        }), 200
+
+    previous_session = (
+        UserSession.query
+        .filter(
+            UserSession.user_id == user.id,
+            UserSession.id != session.id,
+            or_(
+                UserSession.created_at < current_started_at,
+                and_(
+                    UserSession.created_at == current_started_at,
+                    UserSession.id < session.id,
+                ),
+            ),
+        )
+        .order_by(UserSession.created_at.desc(), UserSession.id.desc())
+        .first()
+    )
+    if previous_session is None or previous_session.created_at is None:
+        return jsonify({
+            'has_previous_session': False,
+            'changes': [],
+            'count': 0,
+            'since': None,
+        }), 200
+
+    since = previous_session.created_at
+    changes = AuditLogService().get_user_action_events_since(user.id, since)
+    return jsonify({
+        'has_previous_session': True,
+        'changes': changes,
+        'count': len(changes),
+        'since': since.isoformat(),
     }), 200
 
 
@@ -152,7 +207,10 @@ def _collect_changes(user_id: int, since: datetime, limit: int):
         items.append({
             'change_type': 'BLOCKER_RESOLVED' if resolved else 'BLOCKER_ACTIVATED',
             'title': ('Blocker resolved: ' if resolved else 'New blocker: ') + (b.blocker_type or 'Unknown'),
-            'summary': b.reason or '',
+            # BlockerEvent stores the actionable explanation in unlock_condition;
+            # there is no `reason` column. Do not stringify trigger_signal JSON:
+            # it may contain private implementation details rather than user copy.
+            'summary': b.unlock_condition or '',
             'source_type': 'BlockerEvent',
             'source_id': b.id,
             'affected_phase': None,

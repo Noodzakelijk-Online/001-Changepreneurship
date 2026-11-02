@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useState, useEffect } from "react";
+import React, { createContext, useCallback, useContext, useState, useEffect, useRef } from "react";
 import apiService, { SESSION_INVALIDATED_EVENT } from "../services/api";
 import { rotateDeletionSessionGeneration } from "../lib/accountDeletionState.js";
 import { resolveSessionVerification } from "./authSessionState.js";
@@ -18,8 +18,10 @@ export const AuthProvider = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [sessionVerificationError, setSessionVerificationError] = useState(false);
+  const verificationSequence = useRef(0);
 
   const verifyStoredSession = useCallback(async () => {
+    const requestSequence = ++verificationSequence.current;
     setIsLoading(true);
     setSessionVerificationError(false);
     if (!apiService.isAuthenticated()) {
@@ -42,6 +44,7 @@ export const AuthProvider = ({ children }) => {
     } catch {
       result = { success: false };
     }
+    if (requestSequence !== verificationSequence.current) return;
     if (
       result?.stale
       || !apiService.isSessionCurrent(verificationSession)
@@ -71,6 +74,7 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const handleSessionInvalidated = () => {
+      verificationSequence.current += 1;
       setSessionVerificationError(false);
       setUser(null);
       setIsAuthenticated(false);
@@ -83,16 +87,23 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   // Initialize authentication state.
-  useEffect(() => { verifyStoredSession() }, [verifyStoredSession]);
+  useEffect(() => {
+    verifyStoredSession();
+    // Ignore the old effect's continuation after unmount or Strict Mode replay.
+    return () => { verificationSequence.current += 1; };
+  }, [verifyStoredSession]);
 
   const register = async (userData) => {
     try {
       const result = await apiService.register(userData);
       if (result.success && result.data?.user) {
+        if (!apiService.isSessionCurrent(result.authSession)) return { success: false, stale: true };
+        verificationSequence.current += 1;
         rotateDeletionSessionGeneration();
         setSessionVerificationError(false);
         setUser(result.data.user);
         setIsAuthenticated(true);
+        setIsLoading(false);
       }
       return result;
     } catch (error) {
@@ -106,10 +117,13 @@ export const AuthProvider = ({ children }) => {
       const result = await apiService.login(credentials);
 
       if (result.success && result.data?.user) {
+        if (!apiService.isSessionCurrent(result.authSession)) return { success: false, stale: true };
+        verificationSequence.current += 1;
         rotateDeletionSessionGeneration();
         setSessionVerificationError(false);
         setUser(result.data.user);
         setIsAuthenticated(true);
+        setIsLoading(false);
       }
       return result;
     } catch (error) {
@@ -119,15 +133,25 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
+    const logoutSession = apiService.captureSession();
+    let stale = false;
     try {
       await apiService.logout();
     } catch (error) {
       console.error("Logout error:", error.message);
     } finally {
-      setSessionVerificationError(false);
-      setUser(null);
-      setIsAuthenticated(false);
+      // The API may have finished logging out the old session after a new
+      // sign-in. Clear the UI only if no session remains or we still own it.
+      stale = Boolean(apiService.getSessionToken()) && !apiService.isSessionCurrent(logoutSession);
+      if (!stale) {
+        verificationSequence.current += 1;
+        setSessionVerificationError(false);
+        setUser(null);
+        setIsAuthenticated(false);
+        setIsLoading(false);
+      }
     }
+    return { stale };
   };
 
   const getProfile = async () => {
@@ -135,13 +159,16 @@ export const AuthProvider = ({ children }) => {
       return { success: false, error: "Not authenticated" };
     }
 
+    const profileSession = apiService.captureSession();
     try {
       const result = await apiService.getProfile();
+      if (!apiService.isSessionCurrent(profileSession)) return { success: false, stale: true };
       if (result.success && result.data?.user) {
         setUser(result.data.user);
       }
       return result;
     } catch (error) {
+      if (!apiService.isSessionCurrent(profileSession)) return { success: false, stale: true };
       console.error("Profile fetch error:", error.message);
       return { success: false, error: error.message };
     }
@@ -163,7 +190,7 @@ export const AuthProvider = ({ children }) => {
       config
     );
 
-    const result = await apiService.handleResponse(response, requestSession);
+    const result = await apiService.handleResponse(response, requestSession, config.method);
     if (result.status === 401) throw new Error("Session expired");
     return result;
   };

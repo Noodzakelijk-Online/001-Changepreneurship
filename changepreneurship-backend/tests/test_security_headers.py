@@ -1,4 +1,5 @@
 import src.main as main
+import pytest
 
 
 def _register(client, username: str):
@@ -31,7 +32,7 @@ def test_allowed_origin_root_url_is_canonicalized_for_browser_origin_header():
 
 def test_production_csrf_check_rejects_origin_prefix_bypass(client, monkeypatch):
     monkeypatch.setenv('FLASK_ENV', 'production')
-    monkeypatch.setattr(main, 'origins', ['https://app.example.test'])
+    monkeypatch.setitem(main.app.config, 'API_ALLOWED_ORIGINS', ('https://app.example.test',))
 
     response = client.post(
         '/api/auth/login',
@@ -44,7 +45,7 @@ def test_production_csrf_check_rejects_origin_prefix_bypass(client, monkeypatch)
 
 def test_production_csrf_check_rejects_referer_prefix_bypass(client, monkeypatch):
     monkeypatch.setenv('FLASK_ENV', 'production')
-    monkeypatch.setattr(main, 'origins', ['https://app.example.test'])
+    monkeypatch.setitem(main.app.config, 'API_ALLOWED_ORIGINS', ('https://app.example.test',))
 
     response = client.post(
         '/api/auth/login',
@@ -55,12 +56,13 @@ def test_production_csrf_check_rejects_referer_prefix_bypass(client, monkeypatch
     assert response.status_code == 403
 
 
-def test_production_csrf_check_rejects_cookie_auth_without_origin_or_referer(client, monkeypatch):
+@pytest.mark.parametrize('authorization', ['', 'Bearer ', 'Bearer \t '])
+def test_production_csrf_check_rejects_cookie_auth_without_origin_or_referer(client, monkeypatch, authorization):
     _register(client, 'cookie_csrf_missing_origin')
     monkeypatch.setenv('FLASK_ENV', 'production')
-    monkeypatch.setattr(main, 'origins', ['https://app.example.test'])
+    monkeypatch.setitem(main.app.config, 'API_ALLOWED_ORIGINS', ('https://app.example.test',))
 
-    response = client.post('/api/auth/logout')
+    response = client.post('/api/auth/logout', headers={'Authorization': authorization})
 
     assert response.status_code == 403
     assert response.json == {

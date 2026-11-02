@@ -90,7 +90,8 @@ def _install_retrieval_client(monkeypatch, session):
     calls = []
 
     class FakeStripeClient:
-        def __init__(self, api_key):
+        def __init__(self, api_key, *, stripe_version):
+            assert stripe_version == "2026-02-25.clover"
             assert api_key == "sk_test_backfill"
 
             def retrieve(session_id, params=None, options=None):

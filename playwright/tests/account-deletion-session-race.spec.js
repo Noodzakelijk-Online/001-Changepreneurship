@@ -299,6 +299,7 @@ test('@phase116 delayed owner-A deletion response cannot affect replacement owne
 
   await page.getByRole('link', { name: 'Back to account settings' }).click()
   await expect(page).toHaveURL(/\/account-settings$/)
+  await page.getByRole('navigation', { name: 'Main navigation' }).locator('.cp-account-menu > summary').click()
   await page.getByRole('button', { name: /sign out/i }).click()
   await expect(page).toHaveURL(/\/account-deleted$/)
   await expect(page.getByRole('heading', {
@@ -308,8 +309,8 @@ test('@phase116 delayed owner-A deletion response cannot affect replacement owne
   await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible()
   await page.getByRole('button', { name: 'Log in' }).click()
   await page.getByLabel('Username or Email').fill(USER_B.username)
-  await page.getByLabel('Password').fill('test-only-password')
-  await page.getByRole('button', { name: /sign in/i }).click()
+  await page.getByLabel('Password', { exact: true }).fill('test-only-password')
+  await page.getByRole('dialog').getByRole('button', { name: /sign in/i }).click()
   await expect.poll(() => page.evaluate(
     () => sessionStorage.getItem('changepreneurship_session_token'),
   )).toBe(TOKEN_B)

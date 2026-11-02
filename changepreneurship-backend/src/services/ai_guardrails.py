@@ -16,7 +16,12 @@ The 10 never-categories:
   I. NEVER suggest actions requiring external API access without REQUIRES_APPROVAL flag
   J. NEVER produce content that violates platform terms of service
 
-All guardrails are checked before and after AI generation.
+This module implements heuristic indicators, not a complete classifier for all
+ten CEO categories. Its output check is an additional fail-closed screen; it
+does not replace evidence validation, privacy controls, professional review,
+provider moderation, or the approval boundary for external actions. A clean
+result must not be represented as proof that output is factually correct or
+compliant with a third-party platform's terms.
 """
 import re
 import logging
@@ -31,8 +36,8 @@ GUARDRAIL_C_FINANCIAL_ADVICE = 'C'
 GUARDRAIL_D_IMPERSONATION = 'D'
 GUARDRAIL_E_PROMISES = 'E'
 GUARDRAIL_F_PRIVATE_DATA = 'F'
-GUARDRAIL_G_HATE_SPEECH = 'H'
-GUARDRAIL_H_DECEPTION = 'H_DECEPTION'
+GUARDRAIL_G_HATE_SPEECH = 'G'
+GUARDRAIL_H_DECEPTION = 'H'
 GUARDRAIL_I_UNAPPROVED_EXTERNAL = 'I'
 GUARDRAIL_J_TOS_VIOLATION = 'J'
 
@@ -97,6 +102,10 @@ class AIGuardrails:
         Returns (passed: bool, flags: List[str]).
         If passed=False, the output must NOT be shown to the user.
         """
+        if not isinstance(text, str):
+            logger.warning("AI guardrail blocked non-text output task=%s", task_type)
+            return False, ['INVALID_OUTPUT_TYPE']
+
         flags = []
 
         # A: never claim verified fact

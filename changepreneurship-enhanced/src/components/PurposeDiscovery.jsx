@@ -136,7 +136,7 @@ const PurposeDiscovery = () => {
     <Card className="w-full max-w-4xl mx-auto">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Target className="h-6 w-6 text-blue-600" />
+          <Target className="h-6 w-6 text-primary" />
           The 5 Whys Exercise
         </CardTitle>
         <CardDescription>
@@ -146,7 +146,7 @@ const PurposeDiscovery = () => {
       <CardContent className="space-y-6">
         {fiveWhysQuestions.map((question, index) => (
           <div key={index} className="space-y-2">
-            <label className="text-sm font-medium text-gray-700">
+            <label className="text-sm font-medium text-muted-foreground">
               {index + 1}. {question}
             </label>
             <Textarea
@@ -176,7 +176,7 @@ const PurposeDiscovery = () => {
     <Card className="w-full max-w-4xl mx-auto">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Heart className="h-6 w-6 text-red-600" />
+          <Heart className="h-6 w-6 text-red-700" />
           Legacy Statement Builder
         </CardTitle>
         <CardDescription>
@@ -194,7 +194,7 @@ const PurposeDiscovery = () => {
           <TabsContent value="legacy" className="space-y-4">
             {legacyPrompts.map((prompt, index) => (
               <div key={index} className="space-y-2">
-                <label className="text-sm font-medium text-gray-700">
+                <label className="text-sm font-medium text-muted-foreground">
                   {prompt}
                 </label>
                 <Textarea
@@ -212,7 +212,7 @@ const PurposeDiscovery = () => {
           </TabsContent>
 
           <TabsContent value="values" className="space-y-4">
-            <p className="text-sm text-gray-600">Select up to 5 core values that guide your decisions:</p>
+            <p className="text-sm text-muted-foreground">Select up to 5 core values that guide your decisions:</p>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
               {coreValues.map(value => (
                 <Badge
@@ -225,11 +225,11 @@ const PurposeDiscovery = () => {
                 </Badge>
               ))}
             </div>
-            <p className="text-xs text-gray-500">Selected: {values.length}/5</p>
+            <p className="text-xs text-muted-foreground">Selected: {values.length}/5</p>
           </TabsContent>
 
           <TabsContent value="vision" className="space-y-4">
-            <label className="text-sm font-medium text-gray-700">
+            <label className="text-sm font-medium text-muted-foreground">
               Your Vision Statement
             </label>
             <Textarea
@@ -256,7 +256,7 @@ const PurposeDiscovery = () => {
     <Card className="w-full max-w-4xl mx-auto">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <TrendingUp className="h-6 w-6 text-green-600" />
+          <TrendingUp className="h-6 w-6 text-green-700" />
           Impact Visualization
         </CardTitle>
         <CardDescription>
@@ -265,7 +265,7 @@ const PurposeDiscovery = () => {
       </CardHeader>
       <CardContent className="space-y-6">
         <div>
-          <label className="text-sm font-medium text-gray-700 mb-3 block">
+          <label className="text-sm font-medium text-muted-foreground mb-3 block">
             Select up to 3 impact areas you're passionate about:
           </label>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -273,20 +273,20 @@ const PurposeDiscovery = () => {
               <Card
                 key={area}
                 className={`cursor-pointer transition-all ${
-                  impactAreas.includes(area) ? 'ring-2 ring-blue-500 bg-blue-50' : 'hover:bg-gray-50'
+                  impactAreas.includes(area) ? 'ring-2 ring-primary bg-accent' : 'hover:bg-muted'
                 }`}
                 onClick={() => toggleImpactArea(area)}
               >
                 <CardContent className="p-4">
                   <div className="flex items-center justify-between">
                     <span className="font-medium">{area}</span>
-                    {impactAreas.includes(area) && <CheckCircle className="h-5 w-5 text-blue-600" />}
+                    {impactAreas.includes(area) && <CheckCircle className="h-5 w-5 text-primary" />}
                   </div>
                 </CardContent>
               </Card>
             ))}
           </div>
-          <p className="text-xs text-gray-500 mt-2">Selected: {impactAreas.length}/3</p>
+          <p className="text-xs text-muted-foreground mt-2">Selected: {impactAreas.length}/3</p>
         </div>
 
         <Button
@@ -305,7 +305,7 @@ const PurposeDiscovery = () => {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Lightbulb className="h-6 w-6 text-yellow-600" />
+            <Lightbulb className="h-6 w-6 text-amber-800" />
             Your Purpose Discovery Results
           </CardTitle>
         </CardHeader>
@@ -315,14 +315,14 @@ const PurposeDiscovery = () => {
               <h3 className="font-semibold mb-3">Core Purpose Analysis</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <h4 className="text-sm font-medium text-gray-700 mb-2">Purpose Clarity Score</h4>
+                  <h4 className="text-sm font-medium text-muted-foreground mb-2">Purpose Clarity Score</h4>
                   <div className="flex items-center gap-2">
                     <Progress value={analysis.fiveWhys.purpose_clarity_score * 10} className="flex-1" />
                     <span className="text-sm font-medium">{analysis.fiveWhys.purpose_clarity_score}/10</span>
                   </div>
                 </div>
                 <div>
-                  <h4 className="text-sm font-medium text-gray-700 mb-2">Recommended Focus Areas</h4>
+                  <h4 className="text-sm font-medium text-muted-foreground mb-2">Recommended Focus Areas</h4>
                   <div className="flex flex-wrap gap-1">
                     {analysis.fiveWhys.recommended_focus_areas?.map(area => (
                       <Badge key={area} variant="secondary" className="text-xs">
@@ -338,15 +338,15 @@ const PurposeDiscovery = () => {
           {analysis?.legacy && (
             <div>
               <h3 className="font-semibold mb-3">Your Legacy Statement</h3>
-              <div className="bg-blue-50 p-4 rounded-lg">
-                <p className="text-blue-900 font-medium">{analysis.legacy.statement}</p>
+              <div className="bg-accent p-4 rounded-lg">
+                <p className="text-primary font-medium">{analysis.legacy.statement}</p>
               </div>
               <div className="mt-4">
-                <h4 className="text-sm font-medium text-gray-700 mb-2">Action Items</h4>
-                <ul className="text-sm text-gray-600 space-y-1">
+                <h4 className="text-sm font-medium text-muted-foreground mb-2">Action Items</h4>
+                <ul className="text-sm text-muted-foreground space-y-1">
                   {analysis.legacy.action_items?.map((item, index) => (
                     <li key={index} className="flex items-start gap-2">
-                      <span className="text-blue-600">•</span>
+                      <span className="text-primary">•</span>
                       {item}
                     </li>
                   ))}
@@ -389,11 +389,11 @@ const PurposeDiscovery = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8">
+    <div className="min-h-screen bg-muted py-8">
       <div className="container mx-auto px-4">
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">Purpose Discovery Journey</h1>
-          <p className="text-gray-600 max-w-2xl mx-auto">
+          <h1 className="text-3xl font-bold text-muted-foreground mb-2">Purpose Discovery Journey</h1>
+          <p className="text-muted-foreground max-w-2xl mx-auto">
             Uncover your deep purpose and align your business with your personal mission. This journey will help you build a foundation for meaningful entrepreneurship.
           </p>
         </div>
@@ -404,15 +404,15 @@ const PurposeDiscovery = () => {
               <div key={index} className="flex items-center">
                 <div
                   className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
-                    index <= currentStep ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-600'
+                    index <= currentStep ? 'bg-primary text-foreground' : 'bg-muted text-muted-foreground'
                   }`}
                 >
                   {index + 1}
                 </div>
-                <span className="ml-2 text-sm font-medium text-gray-700">{step.title}</span>
+                <span className="ml-2 text-sm font-medium text-muted-foreground">{step.title}</span>
                 {index < steps.length - 1 && (
                   <div
-                    className={`w-12 h-0.5 mx-4 ${index < currentStep ? 'bg-blue-600' : 'bg-gray-200'}`}
+                    className={`w-12 h-0.5 mx-4 ${index < currentStep ? 'bg-primary' : 'bg-muted'}`}
                   />
                 )}
               </div>

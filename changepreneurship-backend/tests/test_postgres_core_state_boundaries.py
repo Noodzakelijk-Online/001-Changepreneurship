@@ -85,9 +85,22 @@ def postgres_core_app():
                         action_filter
                         | UserAction.workspace_id.in_(workspace_ids)
                     )
-                connection.execute(
-                    delete(UserAction.__table__).where(action_filter)
-                )
+                action_owners = list(connection.scalars(
+                    select(UserAction.user_id).where(action_filter).distinct()
+                ))
+                for action_owner in action_owners:
+                    connection.execute(
+                        text(
+                            "SELECT set_config("
+                            "'app.automation_job_erasure_user_id', :user_id, true)"
+                        ),
+                        {"user_id": str(action_owner)},
+                    )
+                    connection.execute(
+                        delete(UserAction.__table__).where(
+                            action_filter, UserAction.user_id == action_owner
+                        )
+                    )
                 connection.execute(
                     delete(WorkspaceAuditEvent.__table__).where(
                         (WorkspaceAuditEvent.actor_user_id.in_(user_ids))
@@ -167,6 +180,7 @@ def postgres_core_app():
                     for marker in (
                         'app.data_consent_erasure_user_id',
                         'app.owner_audit_erasure_user_id',
+                        'app.automation_job_erasure_user_id',
                     ):
                         connection.execute(
                             text(

@@ -180,6 +180,7 @@ def submit_prototype_test():
         is_blocked = not report_data.get('ready_to_scale', False)
         create_phase_action(
             user_id=user.id, phase_num=7,
+            extra_data={'venture_id': venture.id} if venture else {},
             is_blocked=is_blocked,
             score=assessment.get('score'),
             db=db,

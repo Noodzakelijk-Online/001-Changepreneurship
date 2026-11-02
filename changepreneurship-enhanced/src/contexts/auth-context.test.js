@@ -15,7 +15,7 @@ assert.match(source, /setIsAuthenticated\(false\);[\s\S]*setSessionVerificationE
 assert.match(source, /window\.addEventListener\(SESSION_INVALIDATED_EVENT, handleSessionInvalidated\)/);
 assert.match(source, /window\.removeEventListener\(SESSION_INVALIDATED_EVENT, handleSessionInvalidated\)/);
 assert.match(source, /const requestSession = apiService\.captureSession\(\)/);
-assert.match(source, /apiService\.handleResponse\(response, requestSession\)/);
+assert.match(source, /apiService\.handleResponse\(response, requestSession, config\.method\)/);
 assert.doesNotMatch(source, /if \(response\.status === 401\)[\s\S]*await logout\(\)/);
 
 const appSource = readFileSync(new URL('../App.jsx', import.meta.url), 'utf8');

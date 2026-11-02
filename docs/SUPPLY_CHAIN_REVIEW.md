@@ -1,10 +1,68 @@
 # Supply-Chain And Dependency Review
 
-**Review date:** 2026-08-08
+**Latest local dependency review:** 2026-09-19
 
-## Historical Dependency Results And Current Scope
+Current 2026-10-20 source work and verification limits are recorded in the
+[stable-version audit](verification/2026-10-20-current-stable-audit.md) and
+[promotion gate](verification/2026-10-20-local-promotion-status.md). The dated
+package/image findings below are historical, not the refreshed candidate's
+current dependency versions or release acceptance.
 
-The numerical image findings below retain the 2026-07-30 reference. Current
+The new [offline container-evidence workflow](OFFLINE_CONTAINER_VERIFICATION.md)
+adds a read-only full-inventory planner/verifier and an explicitly invoked local
+Trivy adapter. It requires all 17 roles, exact image/source/build identities,
+fresh shared databases, native reports and successful stage receipts. Its
+synthetic contract tests are **not** a real container scan; the new adapter has
+not yet completed a real full-inventory run. No old waiver or historical scan
+is carried forward as acceptance. The separate [snapshot exporter](VERIFICATION_SNAPSHOTS.md)
+provides genuine sanitized Git context without copying host credentials or a
+dirty working tree. Both workflows retain explicit resource and trust limits.
+
+## Current local candidate
+
+The fresh advisory queries identified the pinned Nano ID 3.3.17, pypdf 6.15.0
+and pip 26.1.2. The candidate now pins Nano ID **3.3.18**, pypdf **6.16.1** and
+pip **26.2.1**. Package declarations, the frontend lockfile, Python constraints,
+Docker builds, Render build commands and CI installation commands are aligned.
+The backend runtime also installs the patched pip from its offline wheelhouse;
+upgrading only the separate wheel-builder stage would not update runtime pip.
+
+The fresh frontend production and complete-graph audits, Playwright npm audit
+and Python constraints audit report **no known vulnerabilities**. These are
+point-in-time dependency-advisory checks, not a new container/OS scan, license
+acceptance, proof of exploit absence or a published release.
+
+The actual PostCSS build-tool caller uses a fixed six-character non-secure ID;
+no founder-controlled custom-generator call was found. The Nano ID dependency
+finding is therefore not a demonstrated remote application exploit. The
+[upstream patch](https://github.com/ai/nanoid/commit/e10f8d4) addresses the residual
+native async generator case. A new frontend regression follows the real
+Vite/PostCSS dependency resolution, checks the patched version, and exercises
+zero-size and ordinary Node generator behavior; it does not pretend to test a
+React Native application.
+
+Authenticated PDF uploads do reach `PdfReader` and `page.extract_text()` inside
+the application's scanner, size, page and decoded-content limits. That is
+relevant to the [upstream XForm extraction advisory](https://github.com/py-pdf/pypdf/security/advisories/GHSA-763m-79hh-57f2).
+No application outline-reading or PDF-writing path was found, and no working
+application exploit was demonstrated. Existing real valid/hostile PDF tests
+remain required because the extraction guard uses private pypdf helpers.
+The [pip correction](https://pip.pypa.io/en/stable/news/#v26-2) concerns package
+installation from a malicious index, not a founder upload-to-pip path.
+
+Use [the release plan](PRODUCT_RELEASE_PLAN.md) for the final containing-candidate
+test results and remaining release gates. Existing image findings below are
+historical and must not be carried forward as current image-scan evidence.
+**Review date:** 2026-10-20
+
+The dependency and image results below are retained as dated historical
+evidence. The current runtime candidate uses Python 3.15.0 and the shared
+`constraints-py315.txt` file; the older Python 3.12 results do not validate
+this candidate.
+
+## Dated Dependency Results
+
+The numerical image findings below retain the 2026-07-30 reference. Earlier
 dependency evidence is exact-head GitHub Actions at
 `3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b`: CI `31232727902` and
 License/SBOM `31232727899` both passed their locked dependency audits.
@@ -21,9 +79,12 @@ License/SBOM `31232727899` both passed their locked dependency audits.
 - The frontend's complete development dependency graph initially reported 25
   advisories. The dated remediated lockfile reported **0 vulnerabilities** in
   both the production and complete development graphs.
-- The backend runtime and test graphs now resolve through the same universal
-  Python 3.12 constraints file. The reviewed `Flask-Limiter==3.9.2` release is
-  wheel-backed, so the compliance inventory can retain its binary-only gate.
+- The backend runtime and test graphs resolve through the same universal Python
+  3.12 constraints file. The current local candidate uses
+  `Flask-Limiter==4.1.1`; its application tests and binary-only runtime package
+  installation passed in an isolated Python 3.12 container. Exact-head hosted
+  CI is currently unavailable, and the historical compliance-artifact results
+  below do not cover this dependency revision.
 
 ## Historical Partial Container Verification
 
@@ -80,7 +141,7 @@ documented to contain the matching Playwright browsers and system libraries
 candidate has not yet passed an image build, browser launch, or complete scan;
 exact-head hosted CI must provide that evidence before release.
 
-## Remediated Direct Pins
+## Historical Remediated Direct Pins (2026-10-15)
 
 | Package | Old | Current |
 | --- | --- | --- |
@@ -110,8 +171,8 @@ then passed in GitHub Actions.
 
 - Frontend dependencies are lockfile-based (`pnpm-lock.yaml`). Backend runtime
   declarations live in `requirements.txt`, test/tool declarations live in
-  `requirements-test.txt`, and every resolved Python 3.12 version is pinned in
-  `constraints-py312.txt`.
+  `requirements-test.txt`, and every resolved Python 3.15 version is pinned in
+  `constraints-py315.txt`.
 - The Python constraints are intentionally distribution-hash-free so one
   reviewed version graph works across Linux and Windows. CI, Docker, Render,
   local setup, and compliance installs must all pass the constraints file.
@@ -120,8 +181,12 @@ then passed in GitHub Actions.
   nginx, Python, Node, and Playwright. Run the generator's
   `--container-inventory-only` mode at the frozen revision; its
   `container-images.json` is the authoritative release scan plan. The current
-  source produces 16 `scan_status: required` targets: five canonical built
-  artifacts and eleven unique source/base/service images. The application SBOM
+  source produces 17 `scan_status: required` targets: five canonical built
+  artifacts and twelve unique source/base/service images, including the
+  separate glibc Node toolchain for Playwright. Application provenance remains
+  bound to the frontend/backend Dockerfiles, not the test runner's Node base.
+  Distinct variants of a source repository have distinct scan receipt roles.
+  The application SBOM
   does not inventory their image layers. The backend `wheels` stage is a
   transient build input rather than a releasable artifact; the compliance gate
   retains every wheel hash and the plan separately scans its pinned Python base.
@@ -342,9 +407,9 @@ pnpm --dir changepreneurship-enhanced audit --json |
   Tee-Object (Join-Path $evidenceRoot 'frontend-full-audit.json') | Out-Null
 npm --prefix playwright audit --json |
   Tee-Object (Join-Path $evidenceRoot 'playwright-audit.json') | Out-Null
-uvx --python 3.12 --from pip-audit==2.10.1 pip-audit --strict --no-deps `
-  -r changepreneurship-backend/constraints-py312.txt |
-  Tee-Object (Join-Path $evidenceRoot 'python312-audit.txt') | Out-Null
+uvx --python 3.15 --from pip-audit==2.10.1 pip-audit --strict --no-deps `
+  -r changepreneurship-backend/constraints-py315.txt |
+  Tee-Object (Join-Path $evidenceRoot 'python315-audit.txt') | Out-Null
 
 python -m pytest changepreneurship-backend/tests/test_supply_chain_pins.py changepreneurship-backend/tests/test_python_dependency_lock.py changepreneurship-backend/tests/test_deployment_config.py -q
 $hashLines = foreach ($hash in (
@@ -360,8 +425,8 @@ if ($gateFailures.Count -ne 0) {
 }
 ```
 
-Regenerate the Python constraints only with Python 3.12 compatibility:
+Regenerate the current Python constraints against the stable Python 3.15 runtime:
 
 ```powershell
-uv pip compile changepreneurship-backend/requirements.txt changepreneurship-backend/requirements-test.txt --python-version 3.12 --universal --upgrade --no-annotate --output-file changepreneurship-backend/constraints-py312.txt
+uv pip compile changepreneurship-backend/requirements.txt changepreneurship-backend/requirements-test.txt --python-version 3.15 --universal --upgrade --no-annotate --output-file changepreneurship-backend/constraints-py315.txt
 ```

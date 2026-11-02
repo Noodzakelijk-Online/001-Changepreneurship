@@ -74,7 +74,7 @@ test('GitHub CLI arguments always include an explicit repository and JSON fields
   ]);
 });
 
-test('required check identities cover every pull-request workflow job', () => {
+test('required check identities cover every pull-request-eligible workflow job', () => {
   const workflowRoot = path.join(__dirname, '..', '.github', 'workflows');
   const discovered = [];
   for (const filename of fs.readdirSync(workflowRoot).filter(name => /\.ya?ml$/.test(name))) {
@@ -90,6 +90,10 @@ test('required check identities cover every pull-request workflow job', () => {
       /^  ([A-Za-z0-9_-]+):\s*$([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\s*$|(?![\s\S]))/gm,
     )];
     for (const match of jobMatches) {
+      const condition = match[2].match(/^    if:\s*(.+?)\s*$/m)?.[1] || '';
+      if (/\bevent_name\s*==\s*['"]push['"]/.test(condition)) {
+        continue;
+      }
       const explicitName = match[2].match(/^    name:\s*(.+?)\s*$/m)?.[1];
       discovered.push({
         workflow: workflowName,

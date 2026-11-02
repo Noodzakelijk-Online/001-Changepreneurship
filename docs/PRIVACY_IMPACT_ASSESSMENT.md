@@ -20,6 +20,8 @@ logs, and optional external processors.
 | --- | --- | --- | --- |
 | Account identity, password hash, session token | Account access and the requested service; contract | API/database | Authenticated session validation; export redacts authentication fields; deletion anonymizes the account and invalidates owned session rows. |
 | Assessment, venture, action, evidence, and outcome data | Founder-facing assessment and operating guidance; contract | API/database | Owner-scoped queries, export, and transactional deletion. |
+| Phase 1 skills, experience, and support answers | Founder-reported core-work confidence, related experience, completed project history, mentor/technical support, and initial manual/no-code route | Raw answers are evaluated during the request; resulting overall readiness, blockers, and conditional compensation claims are stored in the owner-scoped profile | Explicit bounded inputs; claims remain unverified until evidence is reviewed; stored profile data follows the existing export and transactional account-deletion controls. Do not collect mentor/partner names or contact details in this assessment. |
+| Opportunity pipeline details and stage history | Founder-managed potential customer, pilot, grant, mentor, co-founder, funder, partner, or sale records | API/database | Owner/venture-scoped reads and writes; included in owner export and transactional account deletion. Avoid adding sensitive prospect details or external contact enrichment without a separate purpose and review. |
 | Sensitive self-reported information (financial stress, health/personal signals) | Only when a founder provides it during assessment; explicit consent where the category requires it | API/database; optional AI provider only after separate consent | Current consent state is append-only and revocable; AI routes check `AI_PROCESSING` before transfer. |
 | Resume text and derived profile | Optional resume enrichment requested by the founder | API/database | Authenticated PDF/TXT intake, 5 MB bound, parser validation, and no public file serving path. |
 | Consent history, IP, and user-agent metadata | Prove and manage consent decisions | API/database | A consent grant/revocation appends a record; the founder can inspect status/log and revoke optional categories. |
@@ -78,6 +80,16 @@ the deleted founder's cache entries after persisting that fence.
 
 ## Launch Gates And Owners
 
+The 2026-09-19 candidate adds public bilingual `/privacy-notice` information
+before registration, with links from the website, registration and login.
+It deliberately identifies unconfirmed controller/contact/retention/provider
+details and is not an approved production notice. Optional public build values
+`VITE_PRIVACY_OPERATOR` and `VITE_PRIVACY_EMAIL` must contain only owner-confirmed
+public contact details, never credentials. The Dockerfile accepts explicit build
+arguments; canonical release builds leave them unconfigured. A configured image
+requires a rebuild and fresh release evidence, not an assumed runtime env change.
+This implementation does not satisfy the legal-owner approval gate below.
+
 | Gate | Accountable role | Evidence required |
 | --- | --- | --- |
 | Confirm data-controller/processor roles, applicable jurisdictions, notices, and lawful basis | Product/legal owner | Signed privacy notice and processor inventory; no code-only inference. |
@@ -91,6 +103,9 @@ the deleted founder's cache entries after persisting that fence.
 - [`data_privacy_service.py`](../changepreneurship-backend/src/services/data_privacy_service.py)
   and [`privacy.py`](../changepreneurship-backend/src/routes/privacy.py) —
   export/deletion scope, redaction, and fail-closed purge behavior.
+- [`vos_records.py`](../changepreneurship-backend/src/models/vos_records.py)
+  and [`tests/test_privacy.py`](../changepreneurship-backend/tests/test_privacy.py)
+  — opportunity data export and account-erasure coverage.
 - [`account_erasure_receipt.py`](../changepreneurship-backend/src/models/account_erasure_receipt.py),
   [`owner_audit_event.py`](../changepreneurship-backend/src/models/owner_audit_event.py),
   [`tests/test_account_erasure_receipt.py`](../changepreneurship-backend/tests/test_account_erasure_receipt.py),
