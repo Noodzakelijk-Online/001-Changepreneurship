@@ -1,6 +1,6 @@
 # Use the official glibc distribution, not Alpine's musl binary, in Noble.
 # Verified against Docker Hub manifests and upstream sources 2026-10-23.
-FROM node:26.12.1-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe AS node-toolchain
+FROM node:26.13.0-bookworm-slim@sha256:bc0a2afd3b74ce12222fc8bab99271e66257f021078f5f4a5d687a77d280c1d9 AS node-toolchain
 
 RUN npm install -g npm@12.2.0 && \
     test "$(node --version)" = "v26.12.1" && \
