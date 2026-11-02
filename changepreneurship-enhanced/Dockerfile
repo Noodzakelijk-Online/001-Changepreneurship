@@ -31,7 +31,7 @@ RUN pnpm build
 
 # Production stage: use nginx's stable channel, not its newer mainline channel.
 # Exact versions fail closed if the repository loses this reviewed package set.
-FROM nginx:1.30.6-alpine3.24-slim@sha256:3028fc1419f99b95c1c69f844bbaf49dc1b881750c51b497fc721ac4f02a14e6 AS runtime
+FROM nginx:1.31.8-alpine3.24-slim@sha256:f45171d36c76a8b2f5ef97108a3a8a2294248a6578a0a180edc2d78f7d2edc26 AS runtime
 
 RUN apk add --no-cache --upgrade \
         alpine-release=3.24.2-r0 \
