@@ -86,10 +86,10 @@ def test_idna_is_a_direct_pinned_runtime_dependency():
 def test_security_pins_cover_pdf_runtime_and_both_docker_pip_stages():
     from importlib.metadata import version
 
-    assert version('pypdf') == '6.21.2'
-    assert 'pypdf==6.21.2' in _requirement_lines(BACKEND / 'requirements.txt')
+    assert version('pypdf') == '6.21.4'
+    assert 'pypdf==6.21.4' in _requirement_lines(BACKEND / 'requirements.txt')
     for constraint_file in ('constraints-py315.txt',):
-        assert 'pypdf==6.21.2' in _requirement_lines(BACKEND / constraint_file)
+        assert 'pypdf==6.21.4' in _requirement_lines(BACKEND / constraint_file)
         assert 'weasyprint==70.0' in _requirement_lines(BACKEND / constraint_file)
     assert 'WeasyPrint==70.0' in _requirement_lines(BACKEND / 'requirements.txt')
     assert 'pip==26.2.1' in _requirement_lines(BACKEND / 'constraints-py315.txt')
@@ -119,7 +119,7 @@ def test_security_pins_cover_pdf_runtime_and_both_docker_pip_stages():
     ('click', '8.5.0'),
     ('idna', '3.20'),
     ('brotli', '1.2.1'),
-    ('pypdf', '6.21.2'),
+    ('pypdf', '6.21.4'),
     ('python-dotenv', '1.2.4'),
     ('requests', '2.34.2'),
     ('rich', '15.0.0'),
