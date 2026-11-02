@@ -37,7 +37,7 @@ async function fixture(t) {
     'setUser', 'setIsAuthenticated', 'setIsLoading', 'setSessionVerificationError',
     `return async (${parameter}) => {${body}};`)(api, verificationSequence,
     resolveSessionVerification, () => {}, ...setters);
-  const verifyBody = source.match(/const verifyStoredSession = useCallback\(async \(\) => \{([\s\S]*?)\n  \}, \[\]\);/)?.[1];
+  const verifyBody = source.match(/const verifyStoredSession = useCallback\(async \(\) => \{([\s\S]*?)\n {2}\}, \[\]\);/)?.[1];
   assert.ok(verifyBody, 'execute the actual verification callback');
   const verification = instantiate(verifyBody);
   const callback = (name, parameter = '') => {
@@ -45,7 +45,7 @@ async function fixture(t) {
     assert.ok(body);
     return instantiate(body, parameter);
   };
-  const invalidateBody = source.match(/const handleSessionInvalidated = \(\) => \{([\s\S]*?)\n    \};/)?.[1];
+  const invalidateBody = source.match(/const handleSessionInvalidated = \(\) => \{([\s\S]*?)\n {4}\};/)?.[1];
   assert.ok(invalidateBody);
   const invalidate = instantiate(invalidateBody);
   listeners.set('cp:session-invalidated', invalidate);
@@ -228,7 +228,7 @@ test('stale logout cannot end loading for a replacement verification', async t =
 });
 
 function initializeEffect(f) {
-  const body = source.match(/\/\/ Initialize authentication state\.\n  useEffect\(\(\) => \{([\s\S]*?)\n  \}, \[verifyStoredSession\]\);/)?.[1];
+  const body = source.match(/\/\/ Initialize authentication state\.\n {2}useEffect\(\(\) => \{([\s\S]*?)\n {2}\}, \[verifyStoredSession\]\);/)?.[1];
   assert.ok(body, 'execute the actual initialization effect, including cleanup');
   let pending;
   const cleanup = new Function('verifyStoredSession', 'verificationSequence', body)(

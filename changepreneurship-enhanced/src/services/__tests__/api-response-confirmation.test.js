@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const authSource = readFileSync(new URL('../../contexts/AuthContext.jsx', import.meta.url), 'utf8');
-const apiCallBody = authSource.match(/const apiCall = async \(endpoint, options = \{\}\) => \{([\s\S]*?)\n  \};/)?.[1];
+const apiCallBody = authSource.match(/const apiCall = async \(endpoint, options = \{\}\) => \{([\s\S]*?)\n {2}\};/)?.[1];
 assert.ok(apiCallBody);
 const actionSource = readFileSync(new URL('../../pages/ActionCenterPage.jsx', import.meta.url), 'utf8');
-const rejectionBody = actionSource.match(/function RejectModal[\s\S]*?async function submit\(\) \{([\s\S]*?)\n  \}/)?.[1];
+const rejectionBody = actionSource.match(/function RejectModal[\s\S]*?async function submit\(\) \{([\s\S]*?)\n {2}\}/)?.[1];
 assert.ok(rejectionBody);
 
 async function fixture(t) {

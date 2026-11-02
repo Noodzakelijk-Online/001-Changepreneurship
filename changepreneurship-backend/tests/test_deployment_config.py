@@ -392,14 +392,14 @@ def test_sandbox_signing_secret_is_wired_without_a_committed_value():
     assert 'E2E_SANDBOX_WEBHOOK_SECRET' in wrapper
 
 
-def test_dependency_updates_are_reviewed_on_inspection_every_calendar_day():
+def test_dependency_updates_are_reviewed_on_main_every_calendar_day():
     import yaml
     updates = yaml.safe_load((ROOT / '.github/dependabot.yml').read_text(encoding='utf-8'))['updates']
     assert len(updates) == 8
     assert {update['package-ecosystem'] for update in updates} == {'docker', 'docker-compose', 'npm', 'pip', 'github-actions'}
     assert len({(update['package-ecosystem'], update['directory']) for update in updates}) == len(updates)
     for update in updates:
-        assert update['target-branch'] == 'inspection'
+        assert update['target-branch'] == 'main'
         assert update['schedule'] == {'interval': 'cron', 'cronjob': '0 7 * * *', 'timezone': 'Europe/Amsterdam'}
         assert update['open-pull-requests-limit'] > 0
 

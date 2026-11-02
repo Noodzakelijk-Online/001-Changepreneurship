@@ -13,7 +13,7 @@ const pending = {
 // Execute the actual application callback, not a reimplementation of its request
 // flow. Setters/transport are controlled; this is not React/browser/API proof.
 const pageSource = readFileSync(new URL('./AIInsightsPage.jsx', import.meta.url), 'utf8');
-const fetchBody = pageSource.match(/const fetchReport = useCallback\(async \(forceRefresh = false, approvalToken = null\) => \{([\s\S]*?)\n  \}, \[[^\n]+\]\);/)?.[1];
+const fetchBody = pageSource.match(/const fetchReport = useCallback\(async \(forceRefresh = false, approvalToken = null\) => \{([\s\S]*?)\n {2}\}, \[[^\n]+\]\);/)?.[1];
 assert.ok(fetchBody);
 function callbackFixture(getInsightsReport) {
   const state = {};

@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const source = file => readFileSync(new URL(file, import.meta.url), 'utf8');
-const navBody = source('./NavigationContext.jsx').match(/export const NavigationProvider = \(\{ children \}\) => \{([\s\S]*?)\n  return \(/)?.[1];
+const navBody = source('./NavigationContext.jsx').match(/export const NavigationProvider = \(\{ children \}\) => \{([\s\S]*?)\n {2}return \(/)?.[1];
 const app = source('../App.jsx');
-const openPhaseBody = app.match(/const openPhase = \(phaseId\) => \{([\s\S]*?)\n  \};/)?.[1];
-const resetPhaseBody = app.match(/\/\/ --- Phase 1:[\s\S]*?useEffect\(\(\) => \{([\s\S]*?)\n  \/\/ eslint-disable-next-line/)?.[1];
-const bannerBody = source('../components/dashboard/StaleDataBanner.jsx').match(/useEffect\(\(\) => \{([\s\S]*?)\n  \}, \[\]\)/)?.[1];
+const openPhaseBody = app.match(/const openPhase = \(phaseId\) => \{([\s\S]*?)\n {2}\};/)?.[1];
+const resetPhaseBody = app.match(/\/\/ --- Phase 1:[\s\S]*?useEffect\(\(\) => \{([\s\S]*?)\n {2}\/\/ eslint-disable-next-line/)?.[1];
+const bannerBody = source('../components/dashboard/StaleDataBanner.jsx').match(/useEffect\(\(\) => \{([\s\S]*?)\n {2}\}, \[\]\)/)?.[1];
 for (const body of [navBody, openPhaseBody, resetPhaseBody, bannerBody]) assert.ok(body);
 
 function denyStorage(t, kind, operation) {

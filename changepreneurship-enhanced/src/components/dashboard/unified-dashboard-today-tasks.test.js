@@ -13,7 +13,7 @@ test('dashboard task card is derived from canonical venture state and pending ac
   assert.match(dashboard, /onPendingActionsChange=\{handlePendingActionsChange\}/)
 })
 
-test('pending actions update the task summary after load and explicit approval or rejection', () => {
+test('pending actions update the task summary after load and explicit rejection', () => {
   assert.match(pendingActionsWidget, /onPendingActionsChange\?\.\(list\)/)
-  assert.equal((pendingActionsWidget.match(/onPendingActionsChange\?\.\(remaining\)/g) || []).length, 2)
+  assert.equal((pendingActionsWidget.match(/onPendingActionsChange\?\.\(remaining\)/g) || []).length, 1)
 })

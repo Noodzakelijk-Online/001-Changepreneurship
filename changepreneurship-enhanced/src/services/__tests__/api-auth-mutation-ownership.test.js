@@ -208,7 +208,7 @@ test('AuthProvider profile callback checks its owner again after the service awa
 test('private profile-load callback cannot apply payload after its session changes', async t => {
   const state = await fixture(t);
   const mutations = [];
-  const body = profileSource.match(/const loadProfile = async \(\) => \{([\s\S]*?)\n    \};/)?.[1];
+  const body = profileSource.match(/const loadProfile = async \(\) => \{([\s\S]*?)\n {4}\};/)?.[1];
   assert.ok(body);
   const callback = new Function('apiService', 'cancelled', 'setProfileLoadError', 'setResumeAnalysis', 'setResumeData',
     `return async () => {${body}};`)(state.api, false, () => {},
@@ -223,7 +223,7 @@ test('private profile-load callback cannot apply payload after its session chang
 test('current private profile-load callback still applies current resume content', async t => {
   const state = await fixture(t);
   const mutations = [];
-  const body = profileSource.match(/const loadProfile = async \(\) => \{([\s\S]*?)\n    \};/)?.[1];
+  const body = profileSource.match(/const loadProfile = async \(\) => \{([\s\S]*?)\n {4}\};/)?.[1];
   const callback = new Function('apiService', 'cancelled', 'setProfileLoadError', 'setResumeAnalysis', 'setResumeData',
     `return async () => {${body}};`)(state.api, false, () => {},
     value => mutations.push(['analysis', value]), value => mutations.push(['resume', value]));

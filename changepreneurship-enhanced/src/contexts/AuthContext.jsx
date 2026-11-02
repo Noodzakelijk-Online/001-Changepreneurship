@@ -134,7 +134,7 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async () => {
     const logoutSession = apiService.captureSession();
-    let stale = false;
+    let stale;
     try {
       await apiService.logout();
     } catch (error) {

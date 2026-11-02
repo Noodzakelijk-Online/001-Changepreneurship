@@ -4,10 +4,10 @@ import test from 'node:test';
 
 const TOKEN_KEY = 'changepreneurship_session_token';
 const authSource = readFileSync(new URL('../../contexts/AuthContext.jsx', import.meta.url), 'utf8');
-const logoutBody = authSource.match(/  const logout = async \(\) => \{([\s\S]*?)\n  \};/)?.[1];
+const logoutBody = authSource.match(/ {2}const logout = async \(\) => \{([\s\S]*?)\n {2}\};/)?.[1];
 assert.ok(logoutBody, 'exercise the actual AuthProvider logout callback');
 const navigationSource = readFileSync(new URL('../../components/layout/SideNav.jsx', import.meta.url), 'utf8');
-const navigationBody = navigationSource.match(/  const handleLogout = async \(\) => \{([\s\S]*?)\n  \}\n  const navProps/)?.[1];
+const navigationBody = navigationSource.match(/ {2}const handleLogout = async \(\) => \{([\s\S]*?)\n {2}\}\n {2}const navProps/)?.[1];
 assert.ok(navigationBody, 'exercise the actual navigation logout callback');
 
 class MemoryStorage {

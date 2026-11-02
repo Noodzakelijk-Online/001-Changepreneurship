@@ -1,4 +1,6 @@
 {$CADDY_SITE_ADDRESS:changepreneurship.duckdns.org} {
+    # Enable high-performance zstd and gzip compression for end-users
+    encode zstd gzip
     # Security headers — applied to all responses
     header {
         # Clickjacking protection
