@@ -27,5 +27,5 @@ python-dotenv==1.2.4
 openai==3.35.1
 anthropic==1.15.0
 groq==1.7.0
-stripe==16.0.0
+stripe==16.1.0
 httpx==0.28.1
