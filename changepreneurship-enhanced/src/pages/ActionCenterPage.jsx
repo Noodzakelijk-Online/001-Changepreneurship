@@ -1319,7 +1319,10 @@ function RecommendedActionHero({ recommendation }) {
 
 export default function ActionCenterPage() {
   const { t } = useI18n()
-  const [pending, setPending]             = useState([])
+  const [pending, setPending]             = useState(() => {
+    const cached = apiService.peekCache?.('/v1/actions/pending')
+    return cached?.success ? (cached.data?.pending || []) : []
+  })
   const [history, setHistory]             = useState([])
   const [historyMeta, setHistoryMeta]     = useState({ pages: 0, has_next: false, has_previous: false, total: 0 })
   const [historyPage, setHistoryPage]     = useState(1)
@@ -1328,7 +1331,7 @@ export default function ActionCenterPage() {
   const [historyStatus, setHistoryStatus] = useState('')
   const [historySort, setHistorySort]     = useState('newest')
   const [recommendations, setRecs]        = useState([]) // Sprint E6
-  const [loading, setLoading]             = useState(true)
+  const [loading, setLoading]             = useState(() => !apiService.peekCache?.('/v1/actions/pending')?.success)
   const [showHistory, setShowHistory]     = useState(false)
   const [loadFailures, setLoadFailures]   = useState([])
   const [mutationFailureAlert, setMutationFailureAlert] = useState('')

@@ -208,3 +208,13 @@
   .cp-stage-outcome { font-size: 13px; }
   .cp-stage-copy small { font-size: 12px; }
 }
+
+/* Responsive tactile feedback for snappy, real-time feel */
+.cp-action:active,
+.cp-builder-button:active,
+.cp-nav-item:active,
+button:not(:disabled):active {
+  transform: scale(0.985);
+  transition: transform 50ms ease-out;
+}
+

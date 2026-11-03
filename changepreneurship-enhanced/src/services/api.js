@@ -220,6 +220,24 @@ class ApiService {
     this.inFlight.clear();
   }
 
+  peekCache(endpoint) {
+    if (typeof endpoint !== 'string' || endpoint.startsWith('/auth/')) return null;
+    const requestSession = this.captureSession();
+    const cacheKey = `${requestSession.token || 'anon'}:${requestSession.generation}:${endpoint}`;
+    if (this.cache.has(cacheKey)) {
+      const entry = this.cache.get(cacheKey);
+      if (Date.now() - entry.timestamp < 30000) {
+        return entry.data;
+      }
+    }
+    return null;
+  }
+
+  preload(endpoint, options = {}) {
+    if (typeof endpoint !== 'string' || endpoint.startsWith('/auth/')) return Promise.resolve(null);
+    return this.request(endpoint, options).catch(() => null);
+  }
+
   async request(endpoint, options = {}) {
     const requestSession = this.captureSession();
     const { headers: callerHeaders, skipCache = false, ...requestOptions } = options;

@@ -1,7 +1,9 @@
 /**
  * Route Prefetcher for Instant Real-Time UI Navigation
- * Preloads component chunks ahead of user actions (on hover/focus or during browser idle).
+ * Preloads component chunks and warms SWR API caches ahead of user actions
+ * (on hover/focus or during browser idle).
  */
+import apiService from '../services/api.js';
 
 const PREFETCH_MAP = {
   '/dashboard': () => import('../components/dashboard/UnifiedDashboard'),
@@ -18,10 +20,17 @@ const PREFETCH_MAP = {
   '/account-settings': () => import('../pages/AccountSettingsPage.jsx'),
 };
 
+const ROUTE_DATA_PREFETCH = {
+  '/dashboard': ['/v1/user/runway', '/v1/actions/pending', '/v1/vos/assumptions'],
+  '/action-center': ['/v1/actions/pending'],
+  '/venture-builder': ['/v1/venture-builder/components'],
+  '/venture-profile': ['/v1/venture-profile'],
+};
+
 const prefetched = new Set();
 
 /**
- * Prefetch a route component chunk immediately
+ * Prefetch a route component chunk and warm its data cache immediately
  * @param {string} path - Target route path
  */
 export function prefetchRoute(path) {
@@ -33,6 +42,12 @@ export function prefetchRoute(path) {
     loader().catch(() => {
       prefetched.delete(basePath);
     });
+  }
+  const apiEndpoints = ROUTE_DATA_PREFETCH[basePath];
+  if (apiEndpoints) {
+    for (const endpoint of apiEndpoints) {
+      apiService.preload(endpoint);
+    }
   }
 }
 

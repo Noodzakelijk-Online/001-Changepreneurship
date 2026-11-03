@@ -63,8 +63,11 @@ import {
 
 // ── Runway Widget ──────────────────────────────────────────────────────────────
 function RunwayWidget() {
-  const [runway, setRunway] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [runway, setRunway] = useState(() => {
+    const cached = apiService.peekCache?.('/v1/user/runway')
+    return cached?.success ? cached.data : null
+  })
+  const [loading, setLoading] = useState(() => !apiService.peekCache?.('/v1/user/runway')?.success)
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [runwayError, setRunwayError] = useState(null)

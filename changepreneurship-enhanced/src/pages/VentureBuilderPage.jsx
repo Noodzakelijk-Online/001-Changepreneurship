@@ -147,14 +147,29 @@ function ResultPanel({ result, pending, copy, componentId, locale, discoveryKind
 function BuilderWorkspace() {
   const { locale } = useI18n()
   const copy = locale === 'nl' ? COPY.nl : COPY.en
-  const [catalogue, setCatalogue] = useState(null)
-  const [nextFocusId, setNextFocusId] = useState(null)
-  const [selectedId, setSelectedId] = useState(null)
-  const [selectedDomain, setSelectedDomain] = useState('')
+  const [catalogue, setCatalogue] = useState(() => {
+    const cached = apiService.peekCache?.('/v1/venture-builder/components')
+    return cached?.success && isBuilderCatalogue(cached.data) ? cached.data : null
+  })
+  const [nextFocusId, setNextFocusId] = useState(() => {
+    const cached = apiService.peekCache?.('/v1/venture-builder/components')
+    return cached?.success && isBuilderCatalogue(cached.data) ? cached.data.summary?.next_focus || null : null
+  })
+  const [selectedId, setSelectedId] = useState(() => {
+    const cached = apiService.peekCache?.('/v1/venture-builder/components')
+    return cached?.success && isBuilderCatalogue(cached.data) ? cached.data.components[0]?.id || null : null
+  })
+  const [selectedDomain, setSelectedDomain] = useState(() => {
+    const cached = apiService.peekCache?.('/v1/venture-builder/components')
+    return cached?.success && isBuilderCatalogue(cached.data) ? cached.data.components[0]?.phase || '' : ''
+  })
   const [query, setQuery] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [drafts, setDrafts] = useState({})
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => {
+    const cached = apiService.peekCache?.('/v1/venture-builder/components')
+    return !(cached?.success && isBuilderCatalogue(cached.data))
+  })
   const [loadError, setLoadError] = useState(null)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [building, setBuilding] = useState(false)
@@ -174,6 +189,8 @@ function BuilderWorkspace() {
   const [pageNotice, setPageNotice] = useState('')
   const formRevision = useRef(0)
   const live = useRef(true)
+  const catalogueRef = useRef(catalogue)
+  catalogueRef.current = catalogue
   const localizeComponent = useCallback(component => component?.id === 'industry_modules'
     ? { ...component, ...INDUSTRY_COMPONENT_PRESENTATION[locale === 'nl' ? 'nl' : 'en'] }
     : component, [locale])
@@ -184,14 +201,20 @@ function BuilderWorkspace() {
   }, [])
   useEffect(() => {
     const controller = new AbortController()
-    setLoading(true); setLoadError(null)
+    if (!catalogueRef.current) setLoading(true)
+    setLoadError(null)
     apiService.get('/v1/venture-builder/components', { signal: controller.signal }).then(response => {
       if (controller.signal.aborted || !live.current) return
       if (response.success && isBuilderCatalogue(response.data)) {
         const first = response.data.components[0]
-        setCatalogue(response.data); setNextFocusId(response.data.summary?.next_focus || null); setDrafts(createComponentDrafts(response.data.components))
-        setSelectedId(first?.id || null); setSelectedDomain(first?.phase || '')
-      } else setLoadError(response.error || 'unavailable')
+        setCatalogue(response.data)
+        setNextFocusId(response.data.summary?.next_focus || null)
+        setDrafts(current => Object.keys(current).length ? reconcileComponentDrafts(current, response.data.components) : createComponentDrafts(response.data.components))
+        setSelectedId(current => current || first?.id || null)
+        setSelectedDomain(current => current || first?.phase || '')
+      } else if (!catalogueRef.current) {
+        setLoadError(response.error || 'unavailable')
+      }
       setLoading(false)
     })
     return () => controller.abort()

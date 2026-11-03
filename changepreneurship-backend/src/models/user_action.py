@@ -180,6 +180,7 @@ class UserAction(db.Model):
     __tablename__ = 'user_action'
     __table_args__ = (
         db.Index('ix_user_action_user_proposed_at', 'user_id', 'proposed_at'),
+        db.Index('ix_user_action_user_status_proposed', 'user_id', 'approval_status', 'proposed_at'),
     )
 
     id = db.Column(db.Integer, primary_key=True)

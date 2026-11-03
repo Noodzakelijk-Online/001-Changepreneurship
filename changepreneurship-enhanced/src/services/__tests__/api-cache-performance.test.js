@@ -66,3 +66,48 @@ test('in-flight GET requests are deduplicated into a single network call', async
   await apiService.get('/v1/venture-builder/components');
   assert.equal(requests.length, 3);
 });
+
+test('apiService.peekCache and apiService.preload allow instant synchronous cache access and preloading', async (t) => {
+  const originalWindow = globalThis.window;
+  const originalFetch = globalThis.fetch;
+  const tokenKey = 'changepreneurship_session_token';
+  const sessionStorage = new MemoryStorage([[tokenKey, 'peek-test-token']]);
+  const requests = [];
+
+  globalThis.window = {
+    localStorage: new MemoryStorage(),
+    sessionStorage,
+    dispatchEvent: () => true,
+  };
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => ({ success: true, data: { items: [1, 2, 3] } }),
+    };
+  };
+  t.after(() => {
+    globalThis.window = originalWindow;
+    globalThis.fetch = originalFetch;
+  });
+
+  const { default: apiService } = await import(`../api.js?peek-test=${Date.now()}`);
+
+  // Before fetch, peekCache returns null
+  assert.equal(apiService.peekCache('/v1/actions/pending'), null);
+
+  // Preload warms the cache in background
+  await apiService.preload('/v1/actions/pending');
+  assert.equal(requests.length, 1);
+
+  // Now peekCache synchronously returns the preloaded payload in 0ms!
+  const cached = apiService.peekCache('/v1/actions/pending');
+  assert.ok(cached);
+  assert.deepEqual(cached.data.items, [1, 2, 3]);
+
+  // Auth endpoints are never cached or peeked
+  assert.equal(apiService.peekCache('/auth/verify'), null);
+});
+

@@ -106,9 +106,15 @@ function ActionCard({ action, onReject, processing }) {
 }
 
 export default function PendingActionsWidget({ onCountChange, onPendingActionsChange }) {
-  const [actions, setActions]         = useState([])
-  const [executedCount, setExecutedCount] = useState(0)
-  const [loading, setLoading]         = useState(true)
+  const [actions, setActions]         = useState(() => {
+    const cached = apiService.peekCache?.('/v1/actions/pending')
+    return cached?.success ? (cached.data?.pending || []) : []
+  })
+  const [executedCount, setExecutedCount] = useState(() => {
+    const cached = apiService.peekCache?.('/v1/actions/pending')
+    return cached?.success ? (cached.data?.executed_count || 0) : 0
+  })
+  const [loading, setLoading]         = useState(() => !apiService.peekCache?.('/v1/actions/pending')?.success)
   const [processing, setProcessing]   = useState(null)   // id being processed
 
   const load = useCallback(async () => {
