@@ -23,6 +23,7 @@ import {
   WORKSPACE_INVITATION_STORAGE_KEY,
 } from './lib/workspaceInvitationState.js';
 import PhaseGate from './components/assessment/PhaseGate.jsx';
+import { prefetchCriticalRoutesOnIdle } from './lib/routePrefetch.js';
 
 import {
   User,
@@ -504,6 +505,10 @@ function AuthenticatedLayout() {
     retrySessionVerification,
     sessionVerificationError,
   } = useAuth();
+  useEffect(() => {
+    prefetchCriticalRoutesOnIdle();
+  }, []);
+
   if (isLoading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
@@ -531,7 +536,13 @@ function AuthenticatedLayout() {
             <NonProductionBanner />
             <GlobalPlatformAlerts />
             <PhaseCompletionPanel />
-            <Outlet />
+            <React.Suspense fallback={
+              <div className="flex min-h-[40vh] items-center justify-center p-8">
+                <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              </div>
+            }>
+              <Outlet />
+            </React.Suspense>
           </div>
         </div>
       </VentureStateProvider>

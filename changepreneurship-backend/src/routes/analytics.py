@@ -62,6 +62,16 @@ def get_dashboard_overview():
         # T3-fix: phase_progress from VentureState gates — canonical status + form_completed for display
         phase_order = ['self_discovery', 'idea_discovery', 'market_research', 'business_pillars',
                       'product_concept_testing', 'business_development', 'business_prototype_testing']
+        assessment_ids = [a.id for a in assessments if a.id]
+        latest_updated_by_assessment = {}
+        if assessment_ids:
+            latest_rows = db.session.query(
+                AssessmentResponse.assessment_id,
+                func.max(AssessmentResponse.updated_at)
+            ).filter(AssessmentResponse.assessment_id.in_(assessment_ids))\
+             .group_by(AssessmentResponse.assessment_id).all()
+            latest_updated_by_assessment = {aid: dt for aid, dt in latest_rows}
+
         phase_progress = []
         for phase_id in phase_order:
             assessment = next((a for a in assessments if a.phase_id == phase_id), None)
@@ -69,9 +79,7 @@ def get_dashboard_overview():
             gate_status = gate.get('status', 'NOT_STARTED')
 
             if assessment:
-                latest_response = AssessmentResponse.query.filter_by(assessment_id=assessment.id)\
-                    .order_by(desc(AssessmentResponse.updated_at)).first()
-                last_updated = latest_response.updated_at if latest_response else assessment.started_at
+                last_updated = latest_updated_by_assessment.get(assessment.id) or assessment.started_at
             else:
                 last_updated = None
 

@@ -89,6 +89,8 @@ class ApiService {
     this.sessionGeneration = 0;
     this.verificationSequence = 0;
     this.userData = null; // kept in memory only
+    this.cache = new Map();
+    this.inFlight = new Map();
   }
 
   captureSession() {
@@ -213,25 +215,75 @@ class ApiService {
     return { success: true, data: resultData };
   }
 
+  clearCache() {
+    this.cache.clear();
+    this.inFlight.clear();
+  }
+
   async request(endpoint, options = {}) {
     const requestSession = this.captureSession();
-    const { headers: callerHeaders, ...requestOptions } = options;
-    try {
-      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-        credentials: 'include',
-        ...requestOptions,
-        headers: mergeRequestHeaders(
-          this.getHeaders(requestSession),
-          callerHeaders,
-        ),
-      });
-      return await this.handleResponse(response, requestSession, requestOptions.method);
-    } catch (error) {
-      return { success: false, error: error.message };
+    const { headers: callerHeaders, skipCache = false, ...requestOptions } = options;
+    const method = String(requestOptions.method || 'GET').toUpperCase();
+    const isGet = method === 'GET';
+    const isAuthEndpoint = typeof endpoint === 'string' && endpoint.startsWith('/auth/');
+    const canCache = isGet && !requestOptions.body && !skipCache && requestOptions.cache !== 'no-store' && !isAuthEndpoint;
+    const canDedupe = canCache && !requestOptions.signal;
+
+    const cacheKey = canCache ? `${requestSession.token || 'anon'}:${requestSession.generation}:${endpoint}` : null;
+
+    if (canCache && this.cache.has(cacheKey)) {
+      const entry = this.cache.get(cacheKey);
+      if (Date.now() - entry.timestamp < 15000) {
+        return entry.data;
+      }
+      this.cache.delete(cacheKey);
     }
+
+    if (canDedupe && this.inFlight.has(cacheKey)) {
+      return this.inFlight.get(cacheKey);
+    }
+
+    const execute = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+          credentials: 'include',
+          ...requestOptions,
+          headers: mergeRequestHeaders(
+            this.getHeaders(requestSession),
+            callerHeaders,
+          ),
+        });
+        const result = await this.handleResponse(response, requestSession, requestOptions.method);
+        if (canCache && result.success) {
+          this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
+        }
+        return result;
+      } catch (error) {
+        return { success: false, error: error.message };
+      } finally {
+        if (canDedupe) {
+          this.inFlight.delete(cacheKey);
+        }
+      }
+    };
+
+    if (canDedupe) {
+      const promise = execute();
+      this.inFlight.set(cacheKey, promise);
+      return promise;
+    }
+
+    // Mutations invalidate cached GET data
+    if (!isGet) {
+      this.cache.clear();
+    }
+
+    return execute();
   }
 
   setSession(sessionToken, userData, expiresAt) {
+    this.cache.clear();
+    this.inFlight.clear();
     if (!sessionToken) {
       this.clearSession();
       return;
@@ -245,6 +297,8 @@ class ApiService {
   }
 
   clearSession() {
+    this.cache.clear();
+    this.inFlight.clear();
     const storedToken = readStoredToken(this.sessionToken);
     if (this.sessionToken !== null || storedToken !== null) {
       this.sessionGeneration += 1;
@@ -259,6 +313,8 @@ class ApiService {
     requestSession = this.captureSession(),
   ) {
     if (!this.isSessionCurrent(requestSession)) return false;
+    this.cache.clear();
+    this.inFlight.clear();
     const hadSession = Boolean(this.sessionToken);
     this.clearSession();
     if (

@@ -9,6 +9,8 @@ import {
   maskDashboardStateForOwner,
 } from './dashboardOwnerState.js'
 
+const dashboardCache = new Map()
+
 /**
  * Custom hook for fetching all dashboard data
  * Consolidates multiple API calls into a single hook
@@ -24,9 +26,21 @@ export const useDashboardData = () => {
     sessionGeneration,
     userId: activeUserId,
   })
-  const [dashboardState, setDashboardState] = useState(
-    () => createDashboardState({ loading: Boolean(activeOwnerKey) }),
-  )
+  const [dashboardState, setDashboardState] = useState(() => {
+    const cached = activeOwnerKey ? dashboardCache.get(activeOwnerKey) : null
+    if (cached) {
+      return createDashboardState({
+        data: cached.data,
+        dataOwnerKey: activeOwnerKey,
+        error: cached.error,
+        failedSources: cached.failedSources,
+        hasLoaded: true,
+        loading: false,
+        sourceStatus: cached.sourceStatus,
+      })
+    }
+    return createDashboardState({ loading: Boolean(activeOwnerKey) })
+  })
   const requestGenerationRef = useRef(0)
   const activeUserIdRef = useRef(activeUserId)
   const activeOwnerKeyRef = useRef(activeOwnerKey)
@@ -63,11 +77,14 @@ export const useDashboardData = () => {
       return
     }
 
-    setDashboardState(current => (
-      current.dataOwnerKey === request.ownerKey
+    setDashboardState(current => {
+      if (current.dataOwnerKey === request.ownerKey && current.hasLoaded) {
+        return current
+      }
+      return current.dataOwnerKey === request.ownerKey
         ? { ...current, loading: true }
         : current
-    ))
+    })
 
     try {
       const result = await loadDashboardData({
@@ -110,7 +127,7 @@ export const useDashboardData = () => {
         newData.responses = { ...newData.responses, by_phase: normalizedByPhase }
       }
 
-      setDashboardState(createDashboardState({
+      const finalState = createDashboardState({
         data: newData,
         dataOwnerKey: request.ownerKey,
         error: result.failedSources.length
@@ -120,7 +137,9 @@ export const useDashboardData = () => {
         hasLoaded: true,
         loading: false,
         sourceStatus: result.sourceStatus,
-      }))
+      })
+      dashboardCache.set(request.ownerKey, finalState)
+      setDashboardState(finalState)
 
     } catch {
       if (!requestIsCurrent()) return

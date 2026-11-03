@@ -7,6 +7,7 @@ import { useI18n } from '../../contexts/I18nContext.jsx'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint E5
 
 import { accountNavigation, displayText, navigationIsActive, primaryNavigation, supportNavigation, toolNavigation } from '../../lib/experienceNavigation.js'
+import { prefetchRoute } from '../../lib/routePrefetch.js'
 
 const navigationIcons = { home: House, route: ClipboardList, layers: Layers, check: CheckSquare2, profile: Target, compass: Compass, building: Building2, sparkles: Sparkles, lightbulb: Lightbulb, network: Network, flag: Flag, help: CircleHelp, history: History, files: Files, external: ExternalLink, team: UsersRound, settings: Settings, wallet: Wallet }
 const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -22,7 +23,15 @@ function NavigationContents({ onNavigate, onLogout, user, locale, pathname, hasB
   const renderItem = (item) => {
     const Icon = navigationIcons[item.icon] || UserRound
     const active = navigationIsActive(item, pathname)
-    return <Link key={item.path} to={item.path} className="cp-nav-item" aria-current={active ? 'page' : undefined} onClick={onNavigate}>
+    return <Link
+      key={item.path}
+      to={item.path}
+      className="cp-nav-item"
+      aria-current={active ? 'page' : undefined}
+      onClick={onNavigate}
+      onMouseEnter={() => prefetchRoute(item.path)}
+      onFocus={() => prefetchRoute(item.path)}
+    >
       <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
       <span>{displayText(locale, item.nl, item.en)}</span>
       {hasBlockers && ['/assessment', '/action-center'].includes(item.path) && <span className="cp-nav-attention" aria-label={displayText(locale, 'Aandacht nodig', 'Needs attention')} />}
@@ -45,7 +54,7 @@ function NavigationContents({ onNavigate, onLogout, user, locale, pathname, hasB
       {supportNavigation.map(renderItem)}
       <details className="cp-account-menu">
         <summary><span className="cp-avatar" aria-hidden="true">{(user?.username || user?.email || 'U').slice(0, 2).toUpperCase()}</span><span>{user?.username || displayText(locale, 'Mijn account', 'My account')}</span><ChevronDown size={16} aria-hidden="true" /></summary>
-        <div>{accountNavigation.map(item => <Link key={item.path} to={item.path} onClick={onNavigate}>{displayText(locale, item.nl, item.en)}</Link>)}<button type="button" onClick={onLogout}><LogOut size={16} aria-hidden="true" />{displayText(locale, 'Uitloggen', 'Sign out')}</button></div>
+        <div>{accountNavigation.map(item => <Link key={item.path} to={item.path} onClick={onNavigate} onMouseEnter={() => prefetchRoute(item.path)} onFocus={() => prefetchRoute(item.path)}>{displayText(locale, item.nl, item.en)}</Link>)}<button type="button" onClick={onLogout}><LogOut size={16} aria-hidden="true" />{displayText(locale, 'Uitloggen', 'Sign out')}</button></div>
       </details>
     </div>
   </nav>
