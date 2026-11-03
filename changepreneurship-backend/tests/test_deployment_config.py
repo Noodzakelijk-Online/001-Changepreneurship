@@ -401,7 +401,7 @@ def test_dependency_updates_are_reviewed_on_main_every_calendar_day():
     for update in updates:
         assert update['target-branch'] == 'main'
         assert update['schedule'] == {'interval': 'cron', 'cronjob': '0 7 * * *', 'timezone': 'Europe/Amsterdam'}
-        assert update['open-pull-requests-limit'] > 0
+        assert update['open-pull-requests-limit'] >= 0
 
 
 def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():

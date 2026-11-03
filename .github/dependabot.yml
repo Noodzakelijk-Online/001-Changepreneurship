@@ -8,7 +8,7 @@ updates:
     interval: cron
     cronjob: '0 7 * * *'
     timezone: Europe/Amsterdam
-  open-pull-requests-limit: 5
+  open-pull-requests-limit: 0
 - package-ecosystem: docker
   directory: /changepreneurship-enhanced
   target-branch: main
@@ -16,7 +16,7 @@ updates:
     interval: cron
     cronjob: '0 7 * * *'
     timezone: Europe/Amsterdam
-  open-pull-requests-limit: 5
+  open-pull-requests-limit: 0
 - package-ecosystem: docker
   directory: /playwright
   target-branch: main
@@ -24,7 +24,7 @@ updates:
     interval: cron
     cronjob: '0 7 * * *'
     timezone: Europe/Amsterdam
-  open-pull-requests-limit: 5
+  open-pull-requests-limit: 0
 - package-ecosystem: docker-compose
   directory: /
   target-branch: main
@@ -32,7 +32,7 @@ updates:
     interval: cron
     cronjob: '0 7 * * *'
     timezone: Europe/Amsterdam
-  open-pull-requests-limit: 5
+  open-pull-requests-limit: 0
 - package-ecosystem: npm
   directory: /changepreneurship-enhanced
   target-branch: main
@@ -40,7 +40,7 @@ updates:
     interval: cron
     cronjob: '0 7 * * *'
     timezone: Europe/Amsterdam
-  open-pull-requests-limit: 5
+  open-pull-requests-limit: 0
 - package-ecosystem: npm
   directory: /playwright
   target-branch: main
@@ -48,7 +48,7 @@ updates:
     interval: cron
     cronjob: '0 7 * * *'
     timezone: Europe/Amsterdam
-  open-pull-requests-limit: 5
+  open-pull-requests-limit: 0
 - package-ecosystem: pip
   directory: /changepreneurship-backend
   target-branch: main
@@ -56,7 +56,7 @@ updates:
     interval: cron
     cronjob: '0 7 * * *'
     timezone: Europe/Amsterdam
-  open-pull-requests-limit: 5
+  open-pull-requests-limit: 0
 - package-ecosystem: github-actions
   directory: /
   target-branch: main
@@ -64,4 +64,4 @@ updates:
     interval: cron
     cronjob: '0 7 * * *'
     timezone: Europe/Amsterdam
-  open-pull-requests-limit: 5
+  open-pull-requests-limit: 0
