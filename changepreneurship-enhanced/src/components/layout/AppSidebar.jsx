@@ -36,6 +36,7 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import { useVentureState } from '../../contexts/VentureStateContext';
 import apiService from '../../services/api.js';
+import { prefetchRoute } from '../../lib/routePrefetch.js';
 
 // ─── Phase / nav structure ───────────────────────────────────────────────────
 // Matches CEO doc Section 3.3 + Manus reference UI
@@ -232,8 +233,13 @@ export default function AppSidebar({ onClose }) {
 
       {/* Venture context strip */}
       {venture && (
-        <Link to="/venture-profile" onClick={onClose}
-          className="flex flex-col gap-1 px-4 py-3 border-b border-border hover:bg-muted transition-colors group">
+        <Link
+          to="/venture-profile"
+          onClick={onClose}
+          onMouseEnter={() => prefetchRoute('/venture-profile')}
+          onFocus={() => prefetchRoute('/venture-profile')}
+          className="flex flex-col gap-1 px-4 py-3 border-b border-border hover:bg-muted transition-colors group"
+        >
           <div className="flex items-center gap-1.5">
             <Activity className="h-3 w-3 text-muted-foreground shrink-0" />
             <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Active Venture</span>
@@ -385,6 +391,8 @@ function NavItem({ item, active, locked, onClick, indent, badge }) {
     <Link
       to={path}
       onClick={onClick}
+      onMouseEnter={() => prefetchRoute(path)}
+      onFocus={() => prefetchRoute(path)}
       className={`${base} ${px} ${
         active
           ? 'bg-primary/20 text-primary border-r-2 border-primary'

@@ -26,6 +26,7 @@ import ChangeImpactBanner from './ChangeImpactBanner' // TASK-04
 import SessionChangesCard from './SessionChangesCard'
 import ProgressMetricsWidget from './ProgressMetricsWidget.jsx' // TASK-12
 import apiService from '../../services/api'
+import { prefetchRoute } from '../../lib/routePrefetch.js'
 import { 
   User, 
   Compass, Info, CheckSquare2, ClipboardList,
@@ -261,12 +262,16 @@ function PostJourneyHeroPanel({ action }) {
       <div className="flex items-center gap-2 flex-wrap">
         <Link
           to="/post-journey"
+          onMouseEnter={() => prefetchRoute('/post-journey')}
+          onFocus={() => prefetchRoute('/post-journey')}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-primary/20 border border-primary/30 text-primary hover:bg-primary/30 transition-colors"
         >
           Open Post-Journey Cockpit <ArrowRight className="h-3.5 w-3.5" />
         </Link>
         <Link
           to="/action-center"
+          onMouseEnter={() => prefetchRoute('/action-center')}
+          onFocus={() => prefetchRoute('/action-center')}
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-muted border border-border text-muted-foreground hover:bg-muted transition-colors"
         >
           Action Center
@@ -925,13 +930,28 @@ const UnifiedDashboard = () => {
 
         {/* ZONE 4 — Quick Actions: always visible */}
         <div className="grid grid-cols-3 gap-3" data-testid="quick-actions">
-          <Link to="/evidence-ledger" className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 hover:bg-emerald-500/20 transition-colors text-sm font-medium">
+          <Link
+            to="/evidence-ledger"
+            onMouseEnter={() => prefetchRoute('/evidence-ledger')}
+            onFocus={() => prefetchRoute('/evidence-ledger')}
+            className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 hover:bg-emerald-500/20 transition-colors text-sm font-medium"
+          >
             <CheckCircle className="h-4 w-4" /> Add Evidence
           </Link>
-          <Link to="/assessment" className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 hover:bg-cyan-500/20 transition-colors text-sm font-medium">
+          <Link
+            to="/assessment"
+            onMouseEnter={() => prefetchRoute('/assessment')}
+            onFocus={() => prefetchRoute('/assessment')}
+            className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 hover:bg-cyan-500/20 transition-colors text-sm font-medium"
+          >
             <Target className="h-4 w-4" /> Assessment
           </Link>
-          <Link to="/strategy-engine" className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-indigo-500/10 border border-indigo-500/25 text-indigo-300 hover:bg-indigo-500/20 transition-colors text-sm font-medium">
+          <Link
+            to="/strategy-engine"
+            onMouseEnter={() => prefetchRoute('/strategy-engine')}
+            onFocus={() => prefetchRoute('/strategy-engine')}
+            className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-indigo-500/10 border border-indigo-500/25 text-indigo-300 hover:bg-indigo-500/20 transition-colors text-sm font-medium"
+          >
             <BarChart3 className="h-4 w-4" /> Strategy
           </Link>
         </div>

@@ -5,7 +5,7 @@
  * API: GET /api/v1/ventures/profile
  *      GET /api/v1/ventures/active
  */
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { Link } from 'react-router'
 import apiService from '../services/api'
 import { downloadDeliverableExport } from '../services/deliverableExport.js'
@@ -461,18 +461,25 @@ function PhaseDataPreview({ phase, data }) {
 }
 
 export default function VentureProfilePage() {
-  const [profile, setProfile]             = useState(null)
-  const [venture, setVenture]             = useState(null)
-  const [loading, setLoading]             = useState(true)
+  const [profile, setProfile]             = useState(() => {
+    const cached = apiService.peekCache?.('/v1/ventures/profile')
+    return cached?.success ? cached.data : null
+  })
+  const [venture, setVenture]             = useState(() => {
+    const cached = apiService.peekCache?.('/v1/ventures/active')
+    return cached?.success ? (cached.data?.venture || null) : null
+  })
+  const [loading, setLoading]             = useState(() => !apiService.peekCache?.('/v1/ventures/profile')?.success)
   const [err, setErr]                     = useState('')
   const [historyPhase, setHistoryPhase]   = useState(null) // TASK-10
   const { ventureState, deliverables: ventureDeliverables, phaseGates, refresh: refreshVentureState } = useVentureState()
 
   const [refreshing, setRefreshing]       = useState(false)
+  const hasLoadedRef                      = useRef(Boolean(profile))
 
-  async function load(refresh = false) {
+  const load = useCallback(async (refresh = false) => {
     if (refresh) setRefreshing(true)
-    else setLoading(true)
+    else if (!hasLoadedRef.current) setLoading(true)
 
     const [profileRes, ventureRes] = await Promise.allSettled([
       apiService.request('/v1/ventures/profile'),
@@ -480,6 +487,7 @@ export default function VentureProfilePage() {
     ])
 
     if (profileRes.status === 'fulfilled' && profileRes.value.success) {
+      hasLoadedRef.current = true
       setProfile(profileRes.value.data)
     } else {
       setErr('Could not load venture profile. Complete Phase 1 to generate your profile.')
@@ -489,9 +497,9 @@ export default function VentureProfilePage() {
     }
     setLoading(false)
     setRefreshing(false)
-  }
+  }, [])
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { load() }, [load])
 
   if (loading) {
     return (

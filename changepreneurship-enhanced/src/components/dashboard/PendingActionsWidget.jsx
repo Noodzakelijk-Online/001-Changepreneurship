@@ -14,6 +14,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router'
 import apiService from '../../services/api'
+import { prefetchRoute } from '../../lib/routePrefetch.js'
 import { useI18n } from '../../contexts/I18nContext.jsx'
 import { actionReviewPath } from '../../lib/actionReview.js'
 import { useActionReview } from '../../lib/useActionReview.js'
@@ -87,6 +88,8 @@ function ActionCard({ action, onReject, processing }) {
       <div className="flex items-center gap-2 mt-3 pt-3 border-t border-border">
         <Link
           to={actionReviewPath(action)}
+          onMouseEnter={() => prefetchRoute(actionReviewPath(action))}
+          onFocus={() => prefetchRoute(actionReviewPath(action))}
           className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/20 text-emerald-700 text-xs font-medium transition-colors disabled:opacity-50"
         >
           <CheckCircle2 className="h-3 w-3" />
@@ -209,6 +212,8 @@ export default function PendingActionsWidget({ onCountChange, onPendingActionsCh
       {actions.length === 0 && executedCount > 0 && (
         <Link
           to="/action-center"
+          onMouseEnter={() => prefetchRoute('/action-center')}
+          onFocus={() => prefetchRoute('/action-center')}
           className="flex items-center justify-between px-3 py-2 rounded-lg border border-primary/20 bg-primary/5 text-xs text-primary hover:bg-primary/10 transition-colors"
         >
           <span>{executedCount} action{executedCount !== 1 ? 's' : ''} awaiting outcome recording</span>
@@ -220,6 +225,8 @@ export default function PendingActionsWidget({ onCountChange, onPendingActionsCh
       {overflow > 0 && (
         <Link
           to="/action-center"
+          onMouseEnter={() => prefetchRoute('/action-center')}
+          onFocus={() => prefetchRoute('/action-center')}
           className="mt-3 flex items-center justify-center gap-1.5 w-full py-2 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:border-border text-xs transition-colors"
         >
           <ClipboardList className="h-3.5 w-3.5" />

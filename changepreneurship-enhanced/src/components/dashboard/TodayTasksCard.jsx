@@ -2,6 +2,7 @@ import React from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, CheckCircle2, ClipboardList, ShieldAlert, Zap } from 'lucide-react'
 import { useI18n } from '../../contexts/I18nContext'
+import { prefetchRoute } from '../../lib/routePrefetch.js'
 
 const TASK_STYLE = {
   recommended: { icon: Zap, color: 'text-cyan-300', border: 'border-cyan-500/20' },
@@ -33,7 +34,12 @@ export default function TodayTasksCard({ tasks }) {
             const Icon = style.icon
             return (
               <li key={task.id}>
-                <Link to={task.href} className={`flex items-center justify-between gap-3 rounded-xl border ${style.border} bg-white/[0.02] px-3 py-3 transition-colors hover:bg-white/[0.05]`}>
+                <Link
+                  to={task.href}
+                  onMouseEnter={() => prefetchRoute(task.href)}
+                  onFocus={() => prefetchRoute(task.href)}
+                  className={`flex items-center justify-between gap-3 rounded-xl border ${style.border} bg-white/[0.02] px-3 py-3 transition-colors hover:bg-white/[0.05]`}
+                >
                   <span className="flex min-w-0 items-start gap-3">
                     <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${style.color}`} />
                     <span className="min-w-0">

@@ -5,7 +5,7 @@
  * CEO requirement: Strategy Engine must be a decision cockpit, not a report viewer.
  * Answers: mode, why, evidence, blockers, options, CTA, sensitivity.
  */
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import apiService from '../services/api'
 import {
@@ -264,15 +264,21 @@ function SensitivityPanel({ sensitivity }) {
 
 // ── Main component ─────────────────────────────────────────────────────────
 export default function StrategyEnginePage() {
-  const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
+  const initialCache = apiService.peekCache?.('/v1/venture/strategy')
+  const initialData = initialCache?.success ? initialCache.data : null
+
+  const [data, setData]       = useState(() => initialData)
+  const [loading, setLoading] = useState(() => !initialData)
+  const [error, setError]     = useState(null)
+  const hasLoadedRef          = useRef(Boolean(initialData))
 
   const load = async () => {
-    setLoading(true); setError(null)
+    if (!hasLoadedRef.current) setLoading(true)
+    setError(null)
     try {
       const res = await apiService.request('/v1/venture/strategy')
       if (res.success) {
+        hasLoadedRef.current = true
         setData(res.data)
       } else {
         setError('Could not load strategy data.')

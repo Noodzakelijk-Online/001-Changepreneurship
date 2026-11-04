@@ -395,12 +395,17 @@ function EvidenceRow({ entry }) {
 // ---------------------------------------------------------------------------
 export default function EvidenceLedgerPage() {
   const [searchParams] = useSearchParams()
-  const [entries, setEntries] = useState([])
-  const [gaps, setGaps] = useState(null)
-  const [dist, setDist] = useState(null)
-  const [summary, setSummary] = useState(null)
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
+  const initialCache = (!searchParams.get('phase')
+    ? (apiService.peekCache?.('/v1/evidence?sort=newest&page=1&per_page=25') || apiService.peekCache?.('/v1/evidence'))
+    : null)
+  const initialData = initialCache?.success ? initialCache.data : null
+
+  const [entries, setEntries] = useState(() => initialData?.entries || [])
+  const [gaps, setGaps] = useState(() => initialData?.gaps || null)
+  const [dist, setDist] = useState(() => initialData?.summary?.strength_distribution || initialData?.strength_distribution || null)
+  const [summary, setSummary] = useState(() => initialData?.summary || null)
+  const [total, setTotal] = useState(() => initialData?.total ?? 0)
+  const [loading, setLoading] = useState(() => !initialData)
   const [showForm, setShowForm] = useState(false)
   const [filterStrength, setFilterStrength] = useState('')
   const [filterPhase, setFilterPhase] = useState(searchParams.get('phase') || '')
@@ -408,13 +413,20 @@ export default function EvidenceLedgerPage() {
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState('newest')
   const [page, setPage] = useState(1)
-  const [pageInfo, setPageInfo] = useState({ pages: 0, has_next: false, has_previous: false })
+  const [pageInfo, setPageInfo] = useState(() => ({
+    pages: initialData?.pages ?? 0,
+    has_next: Boolean(initialData?.has_next),
+    has_previous: Boolean(initialData?.has_previous),
+  }))
   const [listError, setListError] = useState(null)
   const loadSequence = useRef(0)
+  const hasLoadedRef = useRef(Boolean(initialData))
 
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current
-    setLoading(true)
+    if (!hasLoadedRef.current) {
+      setLoading(true)
+    }
     setListError(null)
     try {
       const params = new URLSearchParams()
@@ -432,6 +444,7 @@ export default function EvidenceLedgerPage() {
       if (!evResp.success) {
         setListError(evResp.error || 'Evidence could not be loaded')
       } else {
+        hasLoadedRef.current = true
         setEntries(evResp.data?.entries || [])
         setTotal(evResp.data?.total ?? 0)
         setSummary(evResp.data?.summary || null)

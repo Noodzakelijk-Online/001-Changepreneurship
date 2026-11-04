@@ -24,7 +24,11 @@ const ROUTE_DATA_PREFETCH = {
   '/dashboard': ['/v1/user/runway', '/v1/actions/pending', '/v1/vos/assumptions'],
   '/action-center': ['/v1/actions/pending'],
   '/venture-builder': ['/v1/venture-builder/components'],
-  '/venture-profile': ['/v1/venture-profile'],
+  '/venture-profile': ['/v1/ventures/profile', '/v1/ventures/active'],
+  '/evidence-ledger': ['/v1/evidence?sort=newest&page=1&per_page=25', '/v1/evidence'],
+  '/assumption-tracker': ['/v1/vos/assumptions?page=1&per_page=20&sort=newest', '/v1/vos/assumptions'],
+  '/strategy-engine': ['/v1/venture/strategy'],
+  '/mind-mapping': ['/v1/mind-map'],
 };
 
 const prefetched = new Set();

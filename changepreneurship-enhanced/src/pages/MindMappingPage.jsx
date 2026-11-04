@@ -5,7 +5,7 @@
  * Shows nodes (venture entities), edges (relationships), gaps, and recommended action.
  * No local state decisions — all statuses come from backend VentureState + EvidenceLedger.
  */
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { Link } from 'react-router'
 import apiService from '../services/api'
 import VentureGuidancePanel from '../components/VentureGuidancePanel'
@@ -554,20 +554,25 @@ function NodeInspector({ node, edges, nodes, onClose }) {
 }
 
 export default function MindMappingPage() {
-  const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const initialCache = apiService.peekCache?.('/v1/mind-map')
+  const initialData = initialCache?.success ? initialCache.data : null
+
+  const [data, setData] = useState(() => initialData)
+  const [loading, setLoading] = useState(() => !initialData)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState(null)
   const [selectedNode, setSelectedNode] = useState(null)
+  const hasLoadedRef = useRef(Boolean(initialData))
 
   const fetchMindMap = useCallback(async (force = false) => {
     if (force) setRefreshing(true)
-    else setLoading(true)
+    else if (!hasLoadedRef.current) setLoading(true)
     setError(null)
     try {
       const endpoint = force ? '/v1/mind-map/refresh' : '/v1/mind-map'
       const res = await apiService.request(endpoint, { method: force ? 'POST' : 'GET' })
       if (res.success) {
+        hasLoadedRef.current = true
         setData(res.data)
       } else {
         setError(res.error || 'Failed to load Mind Map.')

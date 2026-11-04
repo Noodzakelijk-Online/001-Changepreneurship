@@ -3,6 +3,7 @@ import { useNavigate, useLocation, Link } from "react-router";
 import { Button } from "@/components/ui/button.jsx";
 import { Brain, Home, ArrowLeft } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import { prefetchRoute } from "../lib/routePrefetch.js";
 
 const NavBar = () => {
   const navigate = useNavigate();
@@ -39,7 +40,11 @@ const NavBar = () => {
         
         {isAuthenticated && (
           <div className="flex gap-2">
-            <Link to="/ai-insights">
+            <Link
+              to="/ai-insights"
+              onMouseEnter={() => prefetchRoute('/ai-insights')}
+              onFocus={() => prefetchRoute('/ai-insights')}
+            >
               <Button
                 variant={location.pathname.includes('/ai-insights') || location.pathname.includes('/dashboard/executive-summary') ? "default" : "outline"}
                 size="sm"

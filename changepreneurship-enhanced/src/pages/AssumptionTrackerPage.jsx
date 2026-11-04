@@ -134,26 +134,44 @@ function AssumptionCard({ assumption, onStatusChange, onDelete }) {
 }
 
 export default function AssumptionTrackerPage() {
-  const [assumptions, setAssumptions] = useState([])
-  const [loading, setLoading] = useState(true)
+  const initialCache = (apiService.peekCache?.('/v1/vos/assumptions?page=1&per_page=20&sort=newest') || apiService.peekCache?.('/v1/vos/assumptions'))
+  const initialData = initialCache?.success ? initialCache.data : null
+
+  const [assumptions, setAssumptions] = useState(() => Array.isArray(initialData?.assumptions) ? initialData.assumptions : [])
+  const [loading, setLoading] = useState(() => !initialData)
   const [error, setError] = useState(null)
   const [actionError, setActionError] = useState(null)
   const [showAdd, setShowAdd] = useState(false)
   const [newText, setNewText] = useState('')
   const [newType, setNewType] = useState('HYPOTHESIS')
   const [adding, setAdding] = useState(false)
-  const [expandedGroups, setExpandedGroups] = useState({})
+  const [expandedGroups, setExpandedGroups] = useState(() => {
+    if (Array.isArray(initialData?.assumptions)) {
+      const groups = {}
+      initialData.assumptions.forEach(a => { groups[a.assumption_type] = true })
+      return groups
+    }
+    return {}
+  })
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [typeFilter, setTypeFilter] = useState('')
   const [sort, setSort] = useState('newest')
   const [page, setPage] = useState(1)
-  const [pageInfo, setPageInfo] = useState({ pages: 0, has_next: false, has_previous: false, total: 0, tested_count: 0 })
+  const [pageInfo, setPageInfo] = useState(() => ({
+    pages: initialData?.pages ?? 0,
+    has_next: Boolean(initialData?.has_next),
+    has_previous: Boolean(initialData?.has_previous),
+    total: initialData?.count ?? 0,
+    tested_count: initialData?.tested_count ?? 0,
+  }))
   const loadSequence = useRef(0)
+  const hasLoadedRef = useRef(Boolean(initialData))
 
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current
-    setLoading(true); setError(null)
+    if (!hasLoadedRef.current) setLoading(true)
+    setError(null)
     try {
       const params = new URLSearchParams({ page: String(page), per_page: '20', sort })
       if (search) params.set('search', search)
@@ -162,6 +180,7 @@ export default function AssumptionTrackerPage() {
       const res = await apiService.request(`/v1/vos/assumptions?${params}`)
       if (sequence !== loadSequence.current) return
       if (res.success && Array.isArray(res.data?.assumptions)) {
+        hasLoadedRef.current = true
         setAssumptions(res.data.assumptions)
         if (res.data?.page && res.data.page !== page) setPage(res.data.page)
         setPageInfo({
