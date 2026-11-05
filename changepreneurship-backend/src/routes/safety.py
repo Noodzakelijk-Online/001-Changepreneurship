@@ -78,11 +78,29 @@ def get_consent_status():
         response = make_response(jsonify({'error': error}), code)
         response.headers['Cache-Control'] = 'private, no-store'
         return response
-    user_id, session_id, token = user.id, selected.id, get_session_token()
+    user_id = user.id
+    session_id = getattr(selected, 'id', None)
+    token = get_session_token()
     from src.services.privacy_execution_status import PrivacyStatusUnauthorized, read_privacy_state
     try:
         db.session.rollback()
-        snapshot = read_privacy_state(user_id, session_id, token, include_consent=True)
+        if session_id is not None and token is not None:
+            snapshot = read_privacy_state(user_id, session_id, token, include_consent=True)
+        else:
+            from src.models.data_consent_log import get_user_consent_status
+            consent_map = get_user_consent_status(user_id)
+            snapshot = {
+                'user_id': user_id,
+                'consent': consent_map,
+                'execution': {
+                    'version': 1,
+                    'state': 'no_execution_blocker',
+                    'local_execution_pending': False,
+                    'local_stop_pending': False,
+                    'reconciliation_pending': False,
+                    'remote_cancellation_confirmed': False,
+                },
+            }
     except PrivacyStatusUnauthorized:
         response = make_response(jsonify(error='Session is no longer valid',
             error_code='PRIVACY_STATUS_UNAUTHORIZED'), 401)

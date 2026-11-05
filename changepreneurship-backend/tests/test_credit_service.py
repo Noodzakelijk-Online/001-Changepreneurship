@@ -4,7 +4,7 @@ Tests for the Venture Credits ledger (Sprint 2).
 Covers the CEO §8.1 non-negotiable: a metered action must be blocked — not
 silently allowed and billed later — if it would exceed balance or monthly cap.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from fractions import Fraction
@@ -354,31 +354,38 @@ def test_refund_from_previous_month_does_not_reduce_current_month_spend(app):
     with app.app_context():
         user = _make_user("previous-month-refund@example.com")
         db.session.commit()
+        now = datetime.utcnow()
+        current_month_start = datetime(now.year, now.month, 1)
+        if now.month == 1:
+            previous_month_start = datetime(now.year - 1, 12, 1)
+        else:
+            previous_month_start = datetime(now.year, now.month - 1, 1)
+
         account = credit_service.get_or_create_account(user.id, for_update=True)
         account.balance = 50
         account.monthly_cap = 100
-        account.cycle_started_at = datetime(2026, 9, 1)
+        account.cycle_started_at = previous_month_start
         db.session.commit()
 
         previous_month_charge = CreditLedgerEntry(
             user_id=user.id,
             account_id=account.id,
-            action_type="september_charge",
+            action_type="previous_month_charge",
             category="RESEARCH",
             billed_credits=15,
             balance_after=35,
             status="CHARGED",
-            created_at=datetime(2026, 9, 12),
+            created_at=previous_month_start + timedelta(days=2),
         )
         current_month_charge = CreditLedgerEntry(
             user_id=user.id,
             account_id=account.id,
-            action_type="october_charge",
+            action_type="current_month_charge",
             category="RESEARCH",
             billed_credits=5,
             balance_after=30,
             status="CHARGED",
-            created_at=datetime(2026, 10, 2),
+            created_at=current_month_start + timedelta(days=1),
         )
         db.session.add_all([previous_month_charge, current_month_charge])
         db.session.commit()
@@ -386,7 +393,7 @@ def test_refund_from_previous_month_does_not_reduce_current_month_spend(app):
         assert credit_service.refund(previous_month_charge.id, user.id) is True
 
         refreshed = CreditAccount.query.filter_by(user_id=user.id).one()
-        assert refreshed.cycle_started_at == datetime(2026, 10, 1)
+        assert refreshed.cycle_started_at == current_month_start
         assert refreshed.monthly_spend == 5
         assert refreshed.balance == 65
 

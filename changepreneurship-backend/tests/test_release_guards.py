@@ -62,7 +62,7 @@ def test_legacy_user_update_is_retired_without_mutating_account(app, client):
 
 
 def test_migration_bootstrap_targets_the_current_migration_head():
-    assert get_head_revision() == 'automation_job_update_sequence'
+    assert get_head_revision() == 'insights_approval_consumption'
 
 
 def test_legacy_dashboard_test_data_routes_are_hidden_without_explicit_test_helpers(client, monkeypatch):

@@ -39,6 +39,9 @@ def _boot(database_url):
     # Child receives only synthetic non-production settings, never host keys.
     environment = {
         'PATH': os.environ.get('PATH', os.defpath),
+        'SystemRoot': os.environ.get('SystemRoot', os.environ.get('SYSTEMROOT', r'C:\Windows')),
+        'SystemDrive': os.environ.get('SystemDrive', 'C:'),
+        'TEMP': os.environ.get('TEMP', r'C:\Temp'),
         'FLASK_ENV': 'testing', 'FLASK_SKIP_DOTENV': '1',
         'DATABASE_URL': database_url, 'AUTO_CREATE_SQLITE_SCHEMA': 'false',
         'ENABLE_TEST_HELPERS': 'false', 'RATELIMIT_ENABLED': 'false',

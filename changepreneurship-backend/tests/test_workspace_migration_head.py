@@ -51,6 +51,10 @@ MIGRATIONS = (
     "20260906_01_component_identity.py",
     "20261020_01_readiness_snapshot_provenance.py",
     "20261020_02_automation_job_update_sequence.py",
+    "20261023_01_ai_execution_registry.py",
+    "20261023_02_ai_input_disposition.py",
+    "20261023_03_owner_http_operation.py",
+    "20261023_04_insights_approval_consumption.py",
 )
 
 
@@ -76,7 +80,7 @@ def test_reviewed_workspace_upgrade_chain_covers_the_current_alembic_head():
     )
     for previous, current in zip(reviewed, reviewed[1:]):
         assert current.down_revision == previous.revision
-    assert reviewed[-1].revision == 'automation_job_update_sequence'
+    assert reviewed[-1].revision == 'insights_approval_consumption'
 
 
 def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
@@ -112,6 +116,9 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
         sa.Column('billed_credits', sa.Integer, nullable=False),
         sa.Column('balance_after', sa.Integer, nullable=False),
         sa.Column("user_id", sa.Integer),
+        sa.Column("action_type", sa.String(80)),
+        sa.Column("status", sa.String(40)),
+        sa.Column("description", sa.String(255)),
         sa.Column("created_at", sa.DateTime),
     )
     sa.Table(
@@ -244,7 +251,7 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
             migrations.append(migration)
 
         inspector = sa.inspect(connection)
-        assert migrations[-1].revision == get_head_revision() == "automation_job_update_sequence"
+        assert migrations[-1].revision == get_head_revision() == "insights_approval_consumption"
         assert connection.exec_driver_sql('PRAGMA foreign_key_check').all() == []
         assert connection.exec_driver_sql(
             'SELECT balance, monthly_cap, monthly_spend FROM credit_account WHERE id=1'

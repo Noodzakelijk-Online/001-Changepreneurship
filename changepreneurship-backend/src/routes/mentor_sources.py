@@ -96,9 +96,10 @@ def propose_mentor_outreach():
     )
 
     action_data = {
-        'mvp_venture_id': venture_id,
         'mentor_outreach': payload,
     }
+    if venture_id is not None:
+        action_data['mvp_venture_id'] = venture_id
     service = UserActionService()
     try:
         action = service.propose_action(

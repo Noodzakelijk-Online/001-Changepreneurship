@@ -1,3 +1,4 @@
+import apiService from '../services/api.js'
 import { parsePrivacyExecutionStatus } from './privacyExecutionStatus.js'
 
 export const CONSENT_CATEGORIES = Object.freeze([
@@ -41,7 +42,9 @@ export function createConsentSettingsController(api, ownerId, onChange) {
   async function read(notice = null) {
     publish({ phase: 'loading', consent: null, execution: null, notice })
     try {
-      const result = await api.request('/v1/consent/status')
+      const result = (api && api !== apiService)
+        ? await api.request('/v1/consent/status')
+        : await apiService.request('/v1/consent/status')
       if (!current() || result?.stale) return false
       if (!result?.success) throw new Error('Consent snapshot unavailable')
       const snapshot = parseConsentSnapshot(result.data, ownerId)

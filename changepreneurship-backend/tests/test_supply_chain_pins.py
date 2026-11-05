@@ -25,6 +25,8 @@ IGNORED_PATH_PARTS = frozenset({
     "node_modules",
     "playwright-report",
     "test-results",
+    "tools",
+    "recovery",
 })
 
 

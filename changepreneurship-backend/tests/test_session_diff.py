@@ -18,8 +18,9 @@ def test_session_diff_returns_only_owner_events_since_previous_login(app, client
         )
         db.session.add_all([owner, other])
         db.session.flush()
-        previous_login = datetime(2026, 10, 14, 9, 0)
-        current_login = datetime(2026, 10, 16, 9, 0)
+        now = datetime.utcnow().replace(microsecond=0)
+        previous_login = now - timedelta(days=2)
+        current_login = now
         db.session.add_all([
             UserSession(
                 user_id=owner.id,
@@ -96,11 +97,12 @@ def test_session_diff_has_no_false_baseline_for_first_session(app, client):
         )
         db.session.add(user)
         db.session.flush()
+        now = datetime.utcnow().replace(microsecond=0)
         db.session.add(UserSession(
             user_id=user.id,
             session_token='session-diff-first-token',
-            created_at=datetime(2026, 10, 16, 9, 0),
-            expires_at=datetime(2026, 10, 23, 9, 0),
+            created_at=now,
+            expires_at=now + timedelta(days=7),
         ))
         db.session.commit()
 
