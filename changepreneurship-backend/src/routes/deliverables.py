@@ -544,6 +544,190 @@ def regenerate_deliverable(phase_key: str):
 
 
 # ---------------------------------------------------------------------------
+# S7-04: Audience-specific document generation + branding modes
+# GET /api/v1/export/audience/<target>
+# GET /api/v1/export/audience
+# POST /api/v1/deliverables/audience-export
+# ---------------------------------------------------------------------------
+@deliverables_bp.route('/export/audience/<target>', methods=['GET'])
+@deliverables_bp.route('/export/audience', methods=['GET'])
+@deliverables_bp.route('/deliverables/audience-export', methods=['POST'])
+@limiter.limit('30 per hour')
+def export_audience_document(target: str = None):
+    """
+    S7-04: Generate and export audience-tailored venture blueprint documents.
+    Supports MENTOR_BRIEF, INVESTOR_PITCH_DECK, BANK_BUSINESS_PLAN,
+    GRANT_PROPOSAL, PARTNER_PROPOSAL, and COFOUNDER_BRIEF with branding modes
+    (NO_BRANDING, CO_BRANDED, WHITE_LABEL).
+    Returns PDF (format=pdf), HTML (format=html), Markdown (format=markdown|md),
+    or JSON (format=json).
+    """
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    # Never let a regulated venture export audience deliverables before qualified review
+    try:
+        from src.services.professional_review_service import ProfessionalReviewService
+        review = ProfessionalReviewService().detect_for_user(user.id)
+    except Exception as exc:
+        logger.error(
+            '[Deliverables] professional-review gate failed user_id=%s error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Could not verify professional review requirements.',
+            'error_code': 'PROFESSIONAL_REVIEW_CHECK_UNAVAILABLE',
+        }), 503
+
+    if review['is_regulated']:
+        return jsonify({
+            'error': 'A qualified professional review is required before exporting this audience document.',
+            'error_code': 'PROFESSIONAL_REVIEW_REQUIRED',
+            'external_ready_blocked': True,
+            'domain': review['domain'],
+            'review_pack': review['review_pack'],
+        }), 403
+
+    # Parse request data from query params or JSON body
+    post_data = request.get_json(silent=True) if request.method == 'POST' else {}
+    if not isinstance(post_data, dict):
+        post_data = {}
+
+    target_val = (
+        target
+        or request.args.get('target')
+        or post_data.get('target')
+        or ''
+    )
+    if not target_val:
+        return jsonify({
+            'error': 'Audience target is required. Choose from MENTOR_BRIEF, INVESTOR_PITCH_DECK, BANK_BUSINESS_PLAN, GRANT_PROPOSAL, PARTNER_PROPOSAL, COFOUNDER_BRIEF.',
+            'error_code': 'MISSING_AUDIENCE_TARGET',
+        }), 400
+
+    from src.services.audience_document_service import (
+        AUDIENCE_TARGETS,
+        AudienceDocumentService,
+        normalize_target_key,
+        normalize_branding_mode,
+    )
+
+    canonical_target = normalize_target_key(target_val)
+    if not canonical_target:
+        return jsonify({
+            'error': f'Unsupported audience target: {target_val}. Must be one of {list(AUDIENCE_TARGETS.keys())}',
+            'error_code': 'INVALID_AUDIENCE_TARGET',
+        }), 400
+
+    output_format = (
+        request.args.get('format')
+        or post_data.get('format')
+        or 'pdf'
+    ).strip().lower()
+
+    if output_format not in {'pdf', 'html', 'json', 'markdown', 'md'}:
+        return jsonify({
+            'error': 'Choose pdf, html, markdown, or json for the export format.',
+            'error_code': 'INVALID_EXPORT_FORMAT',
+        }), 400
+
+    raw_branding = request.args.get('branding') or post_data.get('branding') or 'NO_BRANDING'
+    branding_mode = normalize_branding_mode(raw_branding)
+    brand_name = request.args.get('brand_name') or post_data.get('brand_name') or ''
+
+    svc = AudienceDocumentService()
+    try:
+        doc_data = svc.generate_audience_document(
+            user_id=user.id,
+            target=canonical_target,
+            branding=branding_mode,
+            brand_name=brand_name,
+        )
+    except ValueError as ve:
+        return jsonify({
+            'error': str(ve),
+            'error_code': 'AUDIENCE_DOCUMENT_GENERATION_FAILED',
+        }), 400
+
+    if output_format == 'json':
+        return jsonify({'document': doc_data}), 200
+
+    target_slug = AUDIENCE_TARGETS[canonical_target]['slug']
+    target_label = AUDIENCE_TARGETS[canonical_target]['label']
+
+    if output_format in {'markdown', 'md'}:
+        md_text = svc.render_audience_markdown(doc_data)
+        resp = make_response(md_text)
+        resp.headers['Content-Type'] = 'text/markdown; charset=utf-8'
+        resp.headers['Content-Disposition'] = (
+            f'attachment; filename="{target_slug}_{branding_mode.lower()}.md"'
+        )
+    elif output_format == 'html':
+        html_markup = svc.render_audience_html(doc_data)
+        resp = make_response(html_markup)
+        resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+        resp.headers['Content-Disposition'] = (
+            f'attachment; filename="{target_slug}_{branding_mode.lower()}.html"'
+        )
+    else:  # 'pdf'
+        html_markup = svc.render_audience_html(doc_data)
+        try:
+            from src.services.pdf_renderer import render_html_pdf
+            pdf_bytes = render_html_pdf(html_markup)
+        except Exception as exc:
+            logger.error(
+                '[Deliverables] Audience PDF rendering failed target=%s error=%s',
+                canonical_target,
+                type(exc).__name__,
+            )
+            fallback_url = (
+                f'/api/v1/export/audience/{canonical_target}?format=html&branding={branding_mode}'
+                + (f'&brand_name={brand_name}' if brand_name else '')
+            )
+            return jsonify({
+                'error': 'PDF export is temporarily unavailable. Download the HTML version instead.',
+                'error_code': 'PDF_EXPORT_UNAVAILABLE',
+                'html_fallback_url': fallback_url,
+            }), 503
+
+        resp = make_response(pdf_bytes)
+        resp.headers['Content-Type'] = 'application/pdf'
+        resp.headers['Content-Disposition'] = (
+            f'attachment; filename="{target_slug}_{branding_mode.lower()}.pdf"'
+        )
+
+    # Record VOS traceability entries (non-blocking)
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        _vos = VentureOperatingRecordService()
+        _now = datetime.now(timezone.utc)
+        _vos.record_deliverable_exported(
+            user.id,
+            None,
+            f'audience_{canonical_target.lower()}',
+            target_label,
+            phase=6,
+            deliverable_status='GENERATED',
+        )
+        _vos.record_version_created(
+            user.id,
+            None,
+            target_type='audience_export',
+            target_id=None,
+            source_version=f'{canonical_target.lower()}_{branding_mode.lower()}_{_now.strftime("%Y%m%dT%H%M%S")}',
+            previous_source_version=None,
+            change_reason='EXPORTED',
+            phase=6,
+        )
+    except Exception:
+        logger.warning('[Deliverables] VOS audience export tracking failed user_id=%d', user.id)
+
+    return resp
+
+
+# ---------------------------------------------------------------------------
 # GET /api/v1/export/<phase_key>
 # ---------------------------------------------------------------------------
 @deliverables_bp.route('/export/<phase_key>', methods=['GET'])
@@ -557,6 +741,10 @@ def export_deliverable(phase_key: str):
     user, session, error, code = verify_session_token()
     if error:
         return jsonify(error), code
+
+    if phase_key == 'audience' or phase_key.startswith('audience/'):
+        target_from_key = phase_key.split('/', 1)[1] if '/' in phase_key else None
+        return export_audience_document(target=target_from_key)
 
     # Never let a regulated/high-risk venture export an external-ready
     # deliverable before qualified review. If canonical venture data cannot be

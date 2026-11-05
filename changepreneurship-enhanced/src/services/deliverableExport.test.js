@@ -68,6 +68,26 @@ test('PDF and HTML downloads use the owner session and matching response type', 
   }
 });
 
+test('audience exports route through /v1/export/audience/ and preserve branding query parameters', async () => {
+  const state = setup({ contentType: 'application/pdf' });
+  const result = await downloadDeliverableExport({
+    ...state,
+    backendKey: 'audience/mentor_brief',
+    format: 'pdf',
+    queryParams: {
+      branding: 'CO_BRANDED',
+      brand_name: 'TechStars',
+    },
+  });
+
+  assert.equal(result.success, true);
+  assert.equal(
+    state.calls.fetch[0][0],
+    '/api/v1/export/audience/mentor_brief?format=pdf&branding=CO_BRANDED&brand_name=TechStars',
+  );
+  assert.equal(state.calls.downloads[0].filename, 'audience_mentor_brief_changepreneurship.pdf');
+});
+
 test('stale session results are discarded before download', async () => {
   const state = setup();
   state.apiService.isSessionCurrent = () => false;

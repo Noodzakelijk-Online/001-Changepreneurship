@@ -7,6 +7,7 @@ export async function downloadDeliverableExport({
   apiService,
   backendKey,
   format,
+  queryParams = {},
   fetcher = globalThis.fetch,
   documentRef = globalThis.document,
   urlApi = globalThis.URL,
@@ -16,8 +17,20 @@ export async function downloadDeliverableExport({
   if (!expectedType) return { success: false, error: 'Unsupported export format.' };
 
   const requestSession = apiService.captureSession();
+  const searchParams = new URLSearchParams({ format });
+  for (const [k, v] of Object.entries(queryParams)) {
+    if (v !== undefined && v !== null && v !== '') {
+      searchParams.set(k, String(v));
+    }
+  }
+
+  const isAudience = String(backendKey).startsWith('audience/');
+  const path = isAudience
+    ? `audience/${encodeURIComponent(String(backendKey).slice(9))}`
+    : encodeURIComponent(backendKey);
+
   const response = await fetcher(
-    `${apiService.getApiBaseUrl()}/v1/export/${encodeURIComponent(backendKey)}?format=${format}`,
+    `${apiService.getApiBaseUrl()}/v1/export/${path}?${searchParams.toString()}`,
     { headers: apiService.getHeaders(requestSession) },
   );
   if (!apiService.isSessionCurrent(requestSession)) {

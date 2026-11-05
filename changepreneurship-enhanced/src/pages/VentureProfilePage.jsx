@@ -18,7 +18,7 @@ import {
   Building2, TestTube, Briefcase, Rocket,
   CheckCircle2, Lock, ChevronRight, Target, TrendingUp,
   AlertTriangle, Zap, Tag, BarChart3, ShieldAlert,
-  ThumbsUp, RotateCcw, Download, FlaskConical, History,
+  ThumbsUp, RotateCcw, Download, FlaskConical, History, Sparkles,
 } from 'lucide-react'
 
 const STATUS_COLORS = {
@@ -460,6 +460,111 @@ function PhaseDataPreview({ phase, data }) {
   }
 }
 
+function AudienceBlueprintExportCard() {
+  const [target, setTarget] = useState('INVESTOR_PITCH_DECK')
+  const [branding, setBranding] = useState('NO_BRANDING')
+  const [brandName, setBrandName] = useState('')
+  const [exportingFormat, setExportingFormat] = useState(null)
+  const [exportError, setExportError] = useState(null)
+
+  const TARGETS = [
+    { value: 'INVESTOR_PITCH_DECK', label: 'Investor Pitch Deck & Brief' },
+    { value: 'BANK_BUSINESS_PLAN', label: 'Bank Business Plan' },
+    { value: 'MENTOR_BRIEF', label: 'Mentor Brief' },
+    { value: 'GRANT_PROPOSAL', label: 'Grant & Subsidy Proposal' },
+    { value: 'COFOUNDER_BRIEF', label: 'Co-Founder Alignment Brief' },
+    { value: 'PARTNER_PROPOSAL', label: 'Strategic Partner Proposal' },
+  ]
+
+  const handleExport = async (format) => {
+    setExportError(null)
+    setExportingFormat(format)
+    try {
+      const res = await downloadDeliverableExport({
+        apiService,
+        backendKey: `audience/${target.toLowerCase()}`,
+        format,
+        queryParams: {
+          branding,
+          brand_name: brandName,
+        },
+      })
+      if (!res.success && !res.stale) {
+        setExportError(res.error || `Unable to export ${format.toUpperCase()}.`)
+      }
+    } catch {
+      setExportError(`Unable to export ${format.toUpperCase()}.`)
+    } finally {
+      setExportingFormat(null)
+    }
+  }
+
+  return (
+    <div className="mb-8 rounded-xl border border-primary/20 bg-primary/5 p-5" data-testid="audience-blueprint-export-card">
+      <div className="flex items-center gap-2 mb-2">
+        <Sparkles className="h-5 w-5 text-primary" />
+        <h2 className="text-sm font-semibold text-foreground">Startup Blueprint & Stakeholder Briefs</h2>
+        <span className="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full border border-primary/30 bg-primary/10 text-primary uppercase">Audience Engine</span>
+      </div>
+      <p className="text-xs text-muted-foreground mb-4 leading-relaxed">
+        Export tailored startup blueprints formatted specifically for external stakeholders—banks, investors, mentors, grants, or co-founders—using your validated venture foundations and financial projections.
+      </p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-4">
+        <div>
+          <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block mb-1">Target Stakeholder</label>
+          <select value={target} onChange={e => setTarget(e.target.value)} className="w-full rounded-lg bg-card border border-border px-2.5 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary">
+            {TARGETS.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block mb-1">Branding Mode</label>
+          <select value={branding} onChange={e => setBranding(e.target.value)} className="w-full rounded-lg bg-card border border-border px-2.5 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary">
+            <option value="NO_BRANDING">Standard (Platform)</option>
+            <option value="CO_BRANDED">Co-Branded (Partner)</option>
+            <option value="WHITE_LABEL">White-Label (Executive)</option>
+          </select>
+        </div>
+        {branding !== 'NO_BRANDING' && (
+          <div>
+            <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block mb-1">
+              {branding === 'CO_BRANDED' ? 'Partner / Program Name' : 'Client / Recipient Name'}
+            </label>
+            <input
+              type="text"
+              value={brandName}
+              onChange={e => setBrandName(e.target.value)}
+              placeholder="e.g. Accelerator or Bank Name"
+              maxLength={120}
+              className="w-full rounded-lg bg-card border border-border px-2.5 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+          </div>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => handleExport('pdf')}
+          disabled={Boolean(exportingFormat)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors"
+        >
+          {exportingFormat === 'pdf' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+          Download PDF
+        </button>
+        <button
+          type="button"
+          onClick={() => handleExport('html')}
+          disabled={Boolean(exportingFormat)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors"
+        >
+          {exportingFormat === 'html' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+          Download HTML
+        </button>
+        {exportError && <p className="text-xs text-rose-400 ml-2" role="alert">{exportError}</p>}
+      </div>
+    </div>
+  )
+}
+
 export default function VentureProfilePage() {
   const [profile, setProfile]             = useState(() => {
     const cached = apiService.peekCache?.('/v1/ventures/profile')
@@ -737,6 +842,9 @@ export default function VentureProfilePage() {
             )}
           </div>
         )}
+
+        {/* Audience-Tailored Startup Blueprint Suite */}
+        <AudienceBlueprintExportCard />
 
         {/* Phase deliverables */}
         <div>

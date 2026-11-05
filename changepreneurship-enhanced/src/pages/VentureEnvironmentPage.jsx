@@ -37,6 +37,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button.jsx'
 import apiService from '@/services/api.js'
+import { downloadDeliverableExport } from '@/services/deliverableExport.js'
 import PitchDeckViewer from '@/components/phase6/PitchDeckViewer.jsx'
 import {
   AUDIENCE_DOCUMENT_TARGETS,
@@ -212,6 +213,8 @@ export default function VentureEnvironmentPage() {
   const [brandName, setBrandName] = useState('')
   const [generatedAudience, setGeneratedAudience] = useState(null)
   const [audienceError, setAudienceError] = useState('')
+  const [serverExportingFormat, setServerExportingFormat] = useState(null)
+  const [serverExportError, setServerExportError] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') || 'workspace')
@@ -281,6 +284,30 @@ export default function VentureEnvironmentPage() {
     link.click()
     link.remove()
     URL.revokeObjectURL(url)
+  }
+
+  const downloadAudienceServerExport = async (format) => {
+    if (!generatedAudience || audienceDraftStale) return
+    setServerExportError(null)
+    setServerExportingFormat(format)
+    try {
+      const res = await downloadDeliverableExport({
+        apiService,
+        backendKey: `audience/${generatedAudience.target.toLowerCase()}`,
+        format,
+        queryParams: {
+          branding: brandingMode,
+          brand_name: brandName,
+        },
+      })
+      if (!res.success && !res.stale) {
+        setServerExportError(res.error || `Unable to export ${format.toUpperCase()}.`)
+      }
+    } catch {
+      setServerExportError(`Unable to export ${format.toUpperCase()}.`)
+    } finally {
+      setServerExportingFormat(null)
+    }
   }
 
   return (
@@ -507,8 +534,28 @@ export default function VentureEnvironmentPage() {
                   <Button type="button" onClick={generateAudienceDraft} className="bg-indigo-500 hover:bg-indigo-600 text-white">Create draft <ArrowRight className="h-4 w-4 ml-2" /></Button>
                   {generatedAudience && (
                     <>
+                      <Button
+                        type="button"
+                        onClick={() => downloadAudienceServerExport('pdf')}
+                        disabled={audienceDraftStale || Boolean(serverExportingFormat)}
+                        className="bg-indigo-600 hover:bg-indigo-700 text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {serverExportingFormat === 'pdf' ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Download className="h-4 w-4 mr-2" />}
+                        Download PDF
+                      </Button>
+                      <Button
+                        type="button"
+                        onClick={() => downloadAudienceServerExport('html')}
+                        disabled={audienceDraftStale || Boolean(serverExportingFormat)}
+                        variant="outline"
+                        className="border-gray-700 text-gray-200 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {serverExportingFormat === 'html' ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Download className="h-4 w-4 mr-2" />}
+                        Download HTML
+                      </Button>
                       <Button type="button" onClick={downloadAudienceDraft} disabled={audienceDraftStale} variant="outline" className="border-gray-700 text-gray-200 disabled:cursor-not-allowed disabled:opacity-50"><Download className="h-4 w-4 mr-2" />Download Markdown</Button>
                       {audienceDraftStale && <p role="status" className="text-xs text-amber-200">Source documents changed or are no longer available. Create a fresh draft before downloading.</p>}
+                      {serverExportError && <p role="alert" className="text-xs text-rose-300">{serverExportError}</p>}
                     </>
                   )}
                   {audienceError && <p role="alert" className="text-xs text-amber-200">{audienceError}</p>}
