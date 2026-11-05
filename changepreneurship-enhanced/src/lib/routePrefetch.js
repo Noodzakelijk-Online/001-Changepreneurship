@@ -59,7 +59,17 @@ export function prefetchRoute(path) {
  * Prefetches primary critical routes when the browser has idle CPU time
  */
 export function prefetchCriticalRoutesOnIdle() {
-  const critical = ['/dashboard', '/action-center', '/venture-builder', '/assessment'];
+  const critical = [
+    '/dashboard',
+    '/action-center',
+    '/venture-builder',
+    '/assessment',
+    '/venture-profile',
+    '/evidence-ledger',
+    '/assumption-tracker',
+    '/strategy-engine',
+    '/mind-mapping',
+  ];
   const run = () => {
     critical.forEach(path => prefetchRoute(path));
   };
