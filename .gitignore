@@ -44,3 +44,11 @@ playwright/playwright-report/
 playwright/test-results/
 playwright/blob-report/
 playwright/.cache/
+
+
+# Standalone scanner binaries (downloaded via scripts/install_scanner_tools.ps1)
+tools/bin/*.exe
+tools/bin/*.zip
+tools/bin/contrib/
+tools/bin/docs/
+tools/bin/man/

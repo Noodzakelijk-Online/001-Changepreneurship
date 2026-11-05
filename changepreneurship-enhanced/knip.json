@@ -1,0 +1,14 @@
+{
+  "entry": [
+    "src/main.jsx!",
+    "index.html!"
+  ],
+  "project": [
+    "src/**/*.{js,jsx}"
+  ],
+  "ignore": [
+    "dist/**",
+    "build/**",
+    "node_modules/**"
+  ]
+}

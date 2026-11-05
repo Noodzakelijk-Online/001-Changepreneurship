@@ -14,6 +14,7 @@ export const toolNavigation = [
   { path: '/strategy-engine', nl: 'Richting & keuzes', en: 'Direction & decisions', icon: 'compass' },
   { path: '/venture-environment', nl: 'Ventureomgeving', en: 'Venture environment', icon: 'building' },
   { path: '/ai-insights', nl: 'Inzichten', en: 'Insights', icon: 'sparkles' },
+  { path: '/va-dashboard', nl: 'VA Kwaliteit & Scanners', en: 'VA Quality & Scanners', icon: 'sparkles' },
   { path: '/value-zone', nl: 'Jouw waarde', en: 'Your value', icon: 'lightbulb' },
   { path: '/mind-mapping', nl: 'Ideeën verbinden', en: 'Connect ideas', icon: 'network' },
   { path: '/post-journey', nl: 'Verder na de route', en: 'Beyond the journey', icon: 'flag' },

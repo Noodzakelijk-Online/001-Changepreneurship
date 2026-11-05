@@ -94,6 +94,7 @@ from src.routes.mentor_sources import mentor_sources_bp
 from src.routes.notifications import notifications_bp
 from src.routes.review_queue import review_queue_bp
 from src.routes.workspaces import workspaces_bp
+from src.routes.system_diagnostics import system_diagnostics_bp
 
 _flask_env = os.getenv("FLASK_ENV", "development").strip().lower()
 _test_helpers_enabled = os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes")
@@ -229,6 +230,7 @@ app.register_blueprint(mentor_sources_bp, url_prefix="/api/mvp/mentor-sources")
 app.register_blueprint(notifications_bp, url_prefix="/api/v1")
 app.register_blueprint(review_queue_bp, url_prefix="/api/v1")
 app.register_blueprint(workspaces_bp, url_prefix="/api/v1")
+app.register_blueprint(system_diagnostics_bp, url_prefix="/api/v1")
 if _sandbox_executor_enabled or _test_helpers_enabled:
     try:
         app.register_blueprint(_sandbox_bp, url_prefix='/api/v1')  # P2-2 sandbox executor

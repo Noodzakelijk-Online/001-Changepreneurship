@@ -109,6 +109,7 @@ const NotificationInboxPage = React.lazy(() => import('./pages/NotificationInbox
 const HelpCenterPage = React.lazy(() => import('./pages/HelpCenterPage.jsx'));
 const WorkspaceTeamPage = React.lazy(() => import('./pages/WorkspaceTeamPage.jsx'));
 const WorkspaceInvitationPage = React.lazy(() => import('./pages/WorkspaceInvitationPage.jsx'));
+const VADashboardPage = React.lazy(() => import('./pages/VADashboardPage.jsx'));
 import { useAuth } from "./contexts/AuthContext";
 
 // slugToPhaseId now imported from central mapping
@@ -612,6 +613,7 @@ function ApplicationRoutes() {
                 <Route path="/workspaces" element={<WorkspaceTeamPage />} />
                 <Route path="/profile" element={<ProfileSettings />} />
                 <Route path="/assessment-history" element={<AssessmentHistory />} />
+                <Route path="/va-dashboard" element={<VADashboardPage />} />
                 {/* Legacy redirects */}
                 <Route path="/actions" element={<Navigate to="/action-center" replace />} />
                 <Route path="/routing" element={<Navigate to="/strategy-engine" replace />} />
@@ -620,6 +622,7 @@ function ApplicationRoutes() {
                 <Route path="/dashboard/executive-summary" element={<Navigate to="/ai-insights" replace />} />
                 <Route path="/user-dashboard" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/ai-recommendations" element={<Navigate to="/ai-insights" replace />} />
+                <Route path="/system-health" element={<Navigate to="/va-dashboard" replace />} />
               </Route>
 
               <Route path="*" element={<Navigate to="/" replace />} />

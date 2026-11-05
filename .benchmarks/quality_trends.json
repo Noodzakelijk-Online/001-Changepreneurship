@@ -1,0 +1,80 @@
+[
+  {
+    "run_id": "run-96675788",
+    "timestamp": "2026-11-05T11:32:00.250436+00:00",
+    "health_score": 86,
+    "score_breakdown": {
+      "code_quality": 55,
+      "security": 100,
+      "architecture": 75,
+      "speed_and_resources": 100
+    },
+    "duration_ms": 77243,
+    "heal_count": 0
+  },
+  {
+    "run_id": "run-893cb95c",
+    "timestamp": "2026-11-05T11:33:15.196792+00:00",
+    "health_score": 86,
+    "score_breakdown": {
+      "code_quality": 55,
+      "security": 100,
+      "architecture": 75,
+      "speed_and_resources": 100
+    },
+    "duration_ms": 74745,
+    "heal_count": 7
+  },
+  {
+    "run_id": "run-1da59114",
+    "timestamp": "2026-11-05T11:40:22.346497+00:00",
+    "health_score": 86,
+    "score_breakdown": {
+      "code_quality": 55,
+      "security": 100,
+      "architecture": 75,
+      "speed_and_resources": 100
+    },
+    "duration_ms": 59642,
+    "heal_count": 0
+  },
+  {
+    "run_id": "run-e6fcf4f7",
+    "timestamp": "2026-11-05T11:41:27.743224+00:00",
+    "health_score": 86,
+    "score_breakdown": {
+      "code_quality": 55,
+      "security": 100,
+      "architecture": 75,
+      "speed_and_resources": 100
+    },
+    "duration_ms": 65236,
+    "heal_count": 7
+  },
+  {
+    "run_id": "run-bb0c5c43",
+    "timestamp": "2026-11-05T11:42:50.126710+00:00",
+    "health_score": 86,
+    "score_breakdown": {
+      "code_quality": 55,
+      "security": 100,
+      "architecture": 75,
+      "speed_and_resources": 100
+    },
+    "duration_ms": 58112,
+    "heal_count": 0
+  },
+  {
+    "run_id": "run-c9d5bcb4",
+    "timestamp": "2026-11-05T11:44:41.954562+00:00",
+    "health_score": 86,
+    "score_breakdown": {
+      "code_quality": 55,
+      "security": 100,
+      "architecture": 75,
+      "speed_and_resources": 100
+    },
+    "duration_ms": 57585,
+    "heal_count": 0
+  }
+]

@@ -1,0 +1,4831 @@
+{
+  "duplicates": [
+    {
+      "firstFile": {
+        "end": 238,
+        "endLoc": {
+          "column": 76,
+          "line": 238,
+          "position": 12508
+        },
+        "name": "components\\ProfileSettings.jsx",
+        "start": 233,
+        "startLoc": {
+          "column": 53,
+          "line": 233,
+          "position": 12314
+        }
+      },
+      "format": "jsx",
+      "fragment": "                  {(resumeAnalysis.founder_strengths || []).map((item, idx) => <li key={idx}>{item}</li>)}\n                </ul>\n              </div>\n\n              <div>\n                <div className=\"text-sm font-semibold text-foreground mb-2\">Likely Venture Fit</div>",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 245,
+        "endLoc": {
+          "column": 76,
+          "line": 245,
+          "position": 12881
+        },
+        "name": "components\\ProfileSettings.jsx",
+        "start": 240,
+        "startLoc": {
+          "column": 66,
+          "line": 240,
+          "position": 12687
+        }
+      },
+      "tokens": 51
+    },
+    {
+      "firstFile": {
+        "end": 238,
+        "endLoc": {
+          "column": 76,
+          "line": 238,
+          "position": 12508
+        },
+        "name": "components\\ProfileSettings.jsx",
+        "start": 233,
+        "startLoc": {
+          "column": 53,
+          "line": 233,
+          "position": 12314
+        }
+      },
+      "format": "jsx",
+      "fragment": "                  {(resumeAnalysis.founder_strengths || []).map((item, idx) => <li key={idx}>{item}</li>)}\n                </ul>\n              </div>\n\n              <div>\n                <div className=\"text-sm font-semibold text-foreground mb-2\">Likely Venture Fit</div>",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 252,
+        "endLoc": {
+          "column": 76,
+          "line": 252,
+          "position": 13233
+        },
+        "name": "components\\ProfileSettings.jsx",
+        "start": 247,
+        "startLoc": {
+          "column": 49,
+          "line": 247,
+          "position": 13039
+        }
+      },
+      "tokens": 51
+    },
+    {
+      "firstFile": {
+        "end": 22,
+        "endLoc": {
+          "column": 26,
+          "line": 22,
+          "position": 755
+        },
+        "name": "components\\SectionView.jsx",
+        "start": 17,
+        "startLoc": {
+          "column": 31,
+          "line": 17,
+          "position": 534
+        }
+      },
+      "format": "jsx",
+      "fragment": "  const { questions } = section;\n  const onScroll = (e) => setScrollTop(e.currentTarget.scrollTop);\n  const startIndex = Math.max(0, Math.floor(scrollTop / ITEM_HEIGHT) - 5);\n  const endIndex = Math.min(\n    questions.length,\n    Math.ceil((scrollTop + 400) / ITEM_HEIGHT) + 5",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 83,
+        "endLoc": {
+          "column": 26,
+          "line": 83,
+          "position": 2864
+        },
+        "name": "components\\navigation\\QuestionNavigator.jsx",
+        "start": 78,
+        "startLoc": {
+          "column": 47,
+          "line": 78,
+          "position": 2643
+        }
+      },
+      "tokens": 56
+    },
+    {
+      "firstFile": {
+        "end": 37,
+        "endLoc": {
+          "column": 57,
+          "line": 37,
+          "position": 1601
+        },
+        "name": "components\\assessment\\BusinessDevelopmentDecisionMaking.jsx",
+        "start": 32,
+        "startLoc": {
+          "column": 29,
+          "line": 32,
+          "position": 1254
+        }
+      },
+      "format": "jsx",
+      "fragment": "const EnvironmentResultPanel = ({ status, deliverable, error, retry }) => {\n  if (status === 'loading' || status === 'generating') {\n    return (\n      <div className=\"flex-1 flex flex-col items-center justify-center gap-4 py-16 text-muted-foreground\">\n        <Loader2 className=\"h-8 w-8 animate-spin text-primary\" />\n        <p className=\"text-sm\">{status === 'generating' ? 'Generating your Personalized Venture Environment…' : 'Loading…'}</p>",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 32,
+        "endLoc": {
+          "column": 57,
+          "line": 32,
+          "position": 1394
+        },
+        "name": "components\\assessment\\BusinessPrototypeTesting.jsx",
+        "start": 27,
+        "startLoc": {
+          "column": 24,
+          "line": 27,
+          "position": 1047
+        }
+      },
+      "tokens": 53
+    },
+    {
+      "firstFile": {
+        "end": 37,
+        "endLoc": {
+          "column": 57,
+          "line": 37,
+          "position": 1601
+        },
+        "name": "components\\assessment\\BusinessDevelopmentDecisionMaking.jsx",
+        "start": 32,
+        "startLoc": {
+          "column": 29,
+          "line": 32,
+          "position": 1254
+        }
+      },
+      "format": "jsx",
+      "fragment": "const EnvironmentResultPanel = ({ status, deliverable, error, retry }) => {\n  if (status === 'loading' || status === 'generating') {\n    return (\n      <div className=\"flex-1 flex flex-col items-center justify-center gap-4 py-16 text-muted-foreground\">\n        <Loader2 className=\"h-8 w-8 animate-spin text-primary\" />\n        <p className=\"text-sm\">{status === 'generating' ? 'Generating your Personalized Venture Environment…' : 'Loading…'}</p>",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 37,
+        "endLoc": {
+          "column": 57,
+          "line": 37,
+          "position": 1510
+        },
+        "name": "components\\assessment\\ProductConceptTesting.jsx",
+        "start": 32,
+        "startLoc": {
+          "column": 25,
+          "line": 32,
+          "position": 1163
+        }
+      },
+      "tokens": 53
+    },
+    {
+      "firstFile": {
+        "end": 54,
+        "endLoc": {
+          "column": 7,
+          "line": 54,
+          "position": 2223
+        },
+        "name": "components\\assessment\\BusinessDevelopmentDecisionMaking.jsx",
+        "start": 37,
+        "startLoc": {
+          "column": 112,
+          "line": 37,
+          "position": 1656
+        }
+      },
+      "format": "jsx",
+      "fragment": "        <p className=\"text-sm\">{status === 'generating' ? 'Generating your Personalized Venture Environment…' : 'Loading…'}</p>\n      </div>\n    )\n  }\n  if (status === 'error') {\n    return (\n      <div className=\"flex-1 flex flex-col items-center justify-center gap-4 py-16 text-center\">\n        <AlertTriangle className=\"h-8 w-8 text-amber-800\" />\n        <p className=\"text-sm text-muted-foreground max-w-sm\">{error || 'Could not generate your result yet.'}</p>\n        <button type=\"button\" onClick={retry} className=\"text-xs text-primary hover:text-primary underline\">\n          Try again\n        </button>\n      </div>\n    )\n  }\n  if (!deliverable) return null\n\n  const level = deliverable.readiness_level || 'LOW'",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 18,
+      "secondFile": {
+        "end": 49,
+        "endLoc": {
+          "column": 7,
+          "line": 49,
+          "position": 2014
+        },
+        "name": "components\\assessment\\BusinessPrototypeTesting.jsx",
+        "start": 32,
+        "startLoc": {
+          "column": 110,
+          "line": 32,
+          "position": 1447
+        }
+      },
+      "tokens": 88
+    },
+    {
+      "firstFile": {
+        "end": 54,
+        "endLoc": {
+          "column": 7,
+          "line": 54,
+          "position": 2223
+        },
+        "name": "components\\assessment\\BusinessDevelopmentDecisionMaking.jsx",
+        "start": 37,
+        "startLoc": {
+          "column": 112,
+          "line": 37,
+          "position": 1656
+        }
+      },
+      "format": "jsx",
+      "fragment": "        <p className=\"text-sm\">{status === 'generating' ? 'Generating your Personalized Venture Environment…' : 'Loading…'}</p>\n      </div>\n    )\n  }\n  if (status === 'error') {\n    return (\n      <div className=\"flex-1 flex flex-col items-center justify-center gap-4 py-16 text-center\">\n        <AlertTriangle className=\"h-8 w-8 text-amber-800\" />\n        <p className=\"text-sm text-muted-foreground max-w-sm\">{error || 'Could not generate your result yet.'}</p>\n        <button type=\"button\" onClick={retry} className=\"text-xs text-primary hover:text-primary underline\">\n          Try again\n        </button>\n      </div>\n    )\n  }\n  if (!deliverable) return null\n\n  const level = deliverable.readiness_level || 'LOW'",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 18,
+      "secondFile": {
+        "end": 54,
+        "endLoc": {
+          "column": 7,
+          "line": 54,
+          "position": 2127
+        },
+        "name": "components\\assessment\\ProductConceptTesting.jsx",
+        "start": 37,
+        "startLoc": {
+          "column": 107,
+          "line": 37,
+          "position": 1560
+        }
+      },
+      "tokens": 88
+    },
+    {
+      "firstFile": {
+        "end": 83,
+        "endLoc": {
+          "column": 9,
+          "line": 83,
+          "position": 3703
+        },
+        "name": "components\\assessment\\BusinessDevelopmentDecisionMaking.jsx",
+        "start": 65,
+        "startLoc": {
+          "column": 95,
+          "line": 65,
+          "position": 2837
+        }
+      },
+      "format": "jsx",
+      "fragment": "        <h2 className=\"text-xl font-bold text-foreground mb-1\">Personalized Venture Environment</h2>\n        <p className=\"text-muted-foreground text-sm\">{DECISION_LABEL[decision] || decision}</p>\n      </div>\n      <div className=\"bg-card border border-border rounded-xl p-5 space-y-3\">\n        <p className=\"text-sm text-foreground\">{deliverable.decision_rationale}</p>\n        {Array.isArray(deliverable.blockers) && deliverable.blockers.length > 0 && (\n          <div>\n            <p className=\"text-xs uppercase tracking-wide text-muted-foreground mb-1.5\">Blockers identified</p>\n            <ul className=\"space-y-1\">\n              {deliverable.blockers.map((b, i) => (\n                <li key={i} className=\"text-sm text-amber-800 flex items-start gap-2\">\n                  <AlertTriangle className=\"h-3.5 w-3.5 mt-0.5 flex-shrink-0\" />\n                  {b}\n                </li>\n              ))}\n            </ul>\n          </div>\n        )}\n        {Object.keys(components).length > 0 && (",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 19,
+      "secondFile": {
+        "end": 81,
+        "endLoc": {
+          "column": 9,
+          "line": 81,
+          "position": 3516
+        },
+        "name": "components\\assessment\\ProductConceptTesting.jsx",
+        "start": 63,
+        "startLoc": {
+          "column": 90,
+          "line": 63,
+          "position": 2650
+        }
+      },
+      "tokens": 153
+    },
+    {
+      "firstFile": {
+        "end": 149,
+        "endLoc": {
+          "column": 17,
+          "line": 149,
+          "position": 6197
+        },
+        "name": "components\\assessment\\BusinessDevelopmentDecisionMaking.jsx",
+        "start": 115,
+        "startLoc": {
+          "column": 85,
+          "line": 115,
+          "position": 5181
+        }
+      },
+      "format": "jsx",
+      "fragment": "  const questionSections = useMemo(() => Object.values(BUSINESS_DEVELOPMENT_QUESTIONS), []);\n  const sections = useMemo(() => ([\n    ...questionSections.map(s => ({ ...s, icon: SECTION_ICONS[s.id] })),\n    { id: 'results', title: 'Result', questions: [] },\n  ]), [questionSections]);\n\n  useEffect(() => {\n    const next = {}\n    questionSections.forEach(s => {\n      const answered = Object.keys(responses[s.id] || {}).length\n      next[s.id] = Math.round((answered / s.questions.length) * 100)\n    })\n    setSectionProgress(next)\n  }, [questionSections, responses]);\n\n  const overallProgress = questionSections.length\n    ? Math.round(questionSections.reduce((sum, s) => {\n      const answered = Object.keys(responses[s.id] || {}).length\n      return sum + Math.round((answered / s.questions.length) * 100)\n    }, 0) / questionSections.length)\n    : 0;\n  const isComplete = overallProgress >= 100;\n\n  const {\n    canAdvance,\n    deliverable,\n    status,\n    error,\n    syncResponse,\n    retry,\n    flush: flushDedicatedSave,\n    saveState,\n    retrySave,\n  } = usePhaseDeliverable({\n    dataEndpoint: '/v1/phase6/business-dev',",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 35,
+      "secondFile": {
+        "end": 147,
+        "endLoc": {
+          "column": 17,
+          "line": 147,
+          "position": 5952
+        },
+        "name": "components\\assessment\\ProductConceptTesting.jsx",
+        "start": 113,
+        "startLoc": {
+          "column": 88,
+          "line": 113,
+          "position": 4936
+        }
+      },
+      "tokens": 246
+    },
+    {
+      "firstFile": {
+        "end": 149,
+        "endLoc": {
+          "column": 17,
+          "line": 149,
+          "position": 6197
+        },
+        "name": "components\\assessment\\BusinessDevelopmentDecisionMaking.jsx",
+        "start": 118,
+        "startLoc": {
+          "column": 36,
+          "line": 118,
+          "position": 5334
+        }
+      },
+      "format": "jsx",
+      "fragment": "    { id: 'results', title: 'Result', questions: [] },\n  ]), [questionSections]);\n\n  useEffect(() => {\n    const next = {}\n    questionSections.forEach(s => {\n      const answered = Object.keys(responses[s.id] || {}).length\n      next[s.id] = Math.round((answered / s.questions.length) * 100)\n    })\n    setSectionProgress(next)\n  }, [questionSections, responses]);\n\n  const overallProgress = questionSections.length\n    ? Math.round(questionSections.reduce((sum, s) => {\n      const answered = Object.keys(responses[s.id] || {}).length\n      return sum + Math.round((answered / s.questions.length) * 100)\n    }, 0) / questionSections.length)\n    : 0;\n  const isComplete = overallProgress >= 100;\n\n  const {\n    canAdvance,\n    deliverable,\n    status,\n    error,\n    syncResponse,\n    retry,\n    flush: flushDedicatedSave,\n    saveState,\n    retrySave,\n  } = usePhaseDeliverable({\n    dataEndpoint: '/v1/phase6/business-dev',",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 32,
+      "secondFile": {
+        "end": 149,
+        "endLoc": {
+          "column": 17,
+          "line": 149,
+          "position": 6096
+        },
+        "name": "components\\assessment\\BusinessPrototypeTesting.jsx",
+        "start": 118,
+        "startLoc": {
+          "column": 36,
+          "line": 118,
+          "position": 5233
+        }
+      },
+      "tokens": 198
+    },
+    {
+      "firstFile": {
+        "end": 170,
+        "endLoc": {
+          "column": 16,
+          "line": 170,
+          "position": 7054
+        },
+        "name": "components\\assessment\\BusinessDevelopmentDecisionMaking.jsx",
+        "start": 159,
+        "startLoc": {
+          "column": 41,
+          "line": 159,
+          "position": 6587
+        }
+      },
+      "format": "jsx",
+      "fragment": "    updateResponse('business_development', questionId, answer, sectionId);\n    syncResponse(questionId, answer);\n    const section = questionSections.find(s => s.id === sectionId)\n    const total = section?.questions?.length || 1\n    const updated = { ...(responses[sectionId] || {}), [questionId]: answer }\n    const progress = Math.round((Object.keys(updated).length / total) * 100)\n    setSectionProgress(prev => ({ ...prev, [sectionId]: progress }))\n  };\n\n  return (\n    <AssessmentShell\n      phaseName=\"Business Development\"",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 170,
+        "endLoc": {
+          "column": 16,
+          "line": 170,
+          "position": 6963
+        },
+        "name": "components\\assessment\\BusinessPrototypeTesting.jsx",
+        "start": 159,
+        "startLoc": {
+          "column": 47,
+          "line": 159,
+          "position": 6496
+        }
+      },
+      "tokens": 108
+    },
+    {
+      "firstFile": {
+        "end": 170,
+        "endLoc": {
+          "column": 16,
+          "line": 170,
+          "position": 7054
+        },
+        "name": "components\\assessment\\BusinessDevelopmentDecisionMaking.jsx",
+        "start": 159,
+        "startLoc": {
+          "column": 41,
+          "line": 159,
+          "position": 6587
+        }
+      },
+      "format": "jsx",
+      "fragment": "    updateResponse('business_development', questionId, answer, sectionId);\n    syncResponse(questionId, answer);\n    const section = questionSections.find(s => s.id === sectionId)\n    const total = section?.questions?.length || 1\n    const updated = { ...(responses[sectionId] || {}), [questionId]: answer }\n    const progress = Math.round((Object.keys(updated).length / total) * 100)\n    setSectionProgress(prev => ({ ...prev, [sectionId]: progress }))\n  };\n\n  return (\n    <AssessmentShell\n      phaseName=\"Business Development\"",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 168,
+        "endLoc": {
+          "column": 16,
+          "line": 168,
+          "position": 6809
+        },
+        "name": "components\\assessment\\ProductConceptTesting.jsx",
+        "start": 157,
+        "startLoc": {
+          "column": 44,
+          "line": 157,
+          "position": 6342
+        }
+      },
+      "tokens": 108
+    },
+    {
+      "firstFile": {
+        "end": 184,
+        "endLoc": {
+          "column": 30,
+          "line": 184,
+          "position": 7535
+        },
+        "name": "components\\assessment\\BusinessDevelopmentDecisionMaking.jsx",
+        "start": 171,
+        "startLoc": {
+          "column": 20,
+          "line": 171,
+          "position": 7097
+        }
+      },
+      "format": "jsx",
+      "fragment": "      phaseNumber={6}\n      sections={sections}\n      currentSection={currentSection}\n      onSectionChange={setCurrentSection}\n      responses={responses}\n      onResponse={handleResponse}\n      saveState={saveState}\n      onRetrySave={retrySave}\n      sectionProgress={sectionProgress}\n      onNext={async () => {\n        if (!canAdvance) return\n        const result = await flushDedicatedSave()\n        if (result.success) {\n          await completePhase('business_development', () => updatePhase('business_prototype_testing'))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 14,
+      "secondFile": {
+        "end": 285,
+        "endLoc": {
+          "column": 30,
+          "line": 285,
+          "position": 11024
+        },
+        "name": "components\\assessment\\BusinessPillarsPlanning.jsx",
+        "start": 272,
+        "startLoc": {
+          "column": 20,
+          "line": 272,
+          "position": 10586
+        }
+      },
+      "tokens": 72
+    },
+    {
+      "firstFile": {
+        "end": 184,
+        "endLoc": {
+          "column": 30,
+          "line": 184,
+          "position": 7535
+        },
+        "name": "components\\assessment\\BusinessDevelopmentDecisionMaking.jsx",
+        "start": 171,
+        "startLoc": {
+          "column": 20,
+          "line": 171,
+          "position": 7097
+        }
+      },
+      "format": "jsx",
+      "fragment": "      phaseNumber={6}\n      sections={sections}\n      currentSection={currentSection}\n      onSectionChange={setCurrentSection}\n      responses={responses}\n      onResponse={handleResponse}\n      saveState={saveState}\n      onRetrySave={retrySave}\n      sectionProgress={sectionProgress}\n      onNext={async () => {\n        if (!canAdvance) return\n        const result = await flushDedicatedSave()\n        if (result.success) {\n          await completePhase('business_development', () => updatePhase('business_prototype_testing'))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 14,
+      "secondFile": {
+        "end": 184,
+        "endLoc": {
+          "column": 30,
+          "line": 184,
+          "position": 7450
+        },
+        "name": "components\\assessment\\BusinessPrototypeTesting.jsx",
+        "start": 171,
+        "startLoc": {
+          "column": 20,
+          "line": 171,
+          "position": 7012
+        }
+      },
+      "tokens": 72
+    },
+    {
+      "firstFile": {
+        "end": 184,
+        "endLoc": {
+          "column": 30,
+          "line": 184,
+          "position": 7535
+        },
+        "name": "components\\assessment\\BusinessDevelopmentDecisionMaking.jsx",
+        "start": 171,
+        "startLoc": {
+          "column": 20,
+          "line": 171,
+          "position": 7097
+        }
+      },
+      "format": "jsx",
+      "fragment": "      phaseNumber={6}\n      sections={sections}\n      currentSection={currentSection}\n      onSectionChange={setCurrentSection}\n      responses={responses}\n      onResponse={handleResponse}\n      saveState={saveState}\n      onRetrySave={retrySave}\n      sectionProgress={sectionProgress}\n      onNext={async () => {\n        if (!canAdvance) return\n        const result = await flushDedicatedSave()\n        if (result.success) {\n          await completePhase('business_development', () => updatePhase('business_prototype_testing'))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 14,
+      "secondFile": {
+        "end": 182,
+        "endLoc": {
+          "column": 30,
+          "line": 182,
+          "position": 7293
+        },
+        "name": "components\\assessment\\ProductConceptTesting.jsx",
+        "start": 169,
+        "startLoc": {
+          "column": 20,
+          "line": 169,
+          "position": 6855
+        }
+      },
+      "tokens": 72
+    },
+    {
+      "firstFile": {
+        "end": 120,
+        "endLoc": {
+          "column": 55,
+          "line": 120,
+          "position": 5285
+        },
+        "name": "components\\assessment\\BusinessPillarsPlanning.jsx",
+        "start": 100,
+        "startLoc": {
+          "column": 30,
+          "line": 100,
+          "position": 4775
+        }
+      },
+      "format": "jsx",
+      "fragment": "const BusinessPillarsPlanning = () => {\n  const {\n    assessmentData,\n    updateResponse,\n    updateProgress,\n    completePhase,\n    updatePhase,\n    getUserProfileType,\n    getProfileConfidence,\n    isProfileDetected,\n    getSkippedQuestions,\n    processQuestionsWithAdaptiveLogic,\n    saveStates,\n    retryFailedSaves,\n  } = useAssessment()\n\n  const profileType = getUserProfileType()\n  const profileConfidence = getProfileConfidence()\n  const profileDetected = isProfileDetected()\n\n  const [currentSection, setCurrentSection] = useState('customer-segmentation')",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 21,
+      "secondFile": {
+        "end": 30,
+        "endLoc": {
+          "column": 55,
+          "line": 30,
+          "position": 1022
+        },
+        "name": "components\\assessment\\MarketResearchTools.jsx",
+        "start": 10,
+        "startLoc": {
+          "column": 26,
+          "line": 10,
+          "position": 510
+        }
+      },
+      "tokens": 63
+    },
+    {
+      "firstFile": {
+        "end": 298,
+        "endLoc": {
+          "column": 77,
+          "line": 298,
+          "position": 11522
+        },
+        "name": "components\\assessment\\BusinessPillarsPlanning.jsx",
+        "start": 290,
+        "startLoc": {
+          "column": 6,
+          "line": 290,
+          "position": 11199
+        }
+      },
+      "format": "jsx",
+      "fragment": "      requireCompleteResponses\n      skippedQuestions={getSkippedQuestions(\n        sections.flatMap(s => s.questions || [])\n      ).map(q => q.id)}\n      processedSections={\n        profileDetected\n          ? sections.map(s => ({\n              ...s,\n              questions: processQuestionsWithAdaptiveLogic(s.questions || [], 'business_pillars'),",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 211,
+        "endLoc": {
+          "column": 77,
+          "line": 211,
+          "position": 7713
+        },
+        "name": "components\\assessment\\IdeaDiscoveryAssessment.jsx",
+        "start": 203,
+        "startLoc": {
+          "column": 6,
+          "line": 203,
+          "position": 7390
+        }
+      },
+      "tokens": 57
+    },
+    {
+      "firstFile": {
+        "end": 298,
+        "endLoc": {
+          "column": 77,
+          "line": 298,
+          "position": 11522
+        },
+        "name": "components\\assessment\\BusinessPillarsPlanning.jsx",
+        "start": 290,
+        "startLoc": {
+          "column": 6,
+          "line": 290,
+          "position": 11199
+        }
+      },
+      "format": "jsx",
+      "fragment": "      requireCompleteResponses\n      skippedQuestions={getSkippedQuestions(\n        sections.flatMap(s => s.questions || [])\n      ).map(q => q.id)}\n      processedSections={\n        profileDetected\n          ? sections.map(s => ({\n              ...s,\n              questions: processQuestionsWithAdaptiveLogic(s.questions || [], 'business_pillars'),",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 127,
+        "endLoc": {
+          "column": 77,
+          "line": 127,
+          "position": 4441
+        },
+        "name": "components\\assessment\\MarketResearchTools.jsx",
+        "start": 119,
+        "startLoc": {
+          "column": 6,
+          "line": 119,
+          "position": 4118
+        }
+      },
+      "tokens": 57
+    },
+    {
+      "firstFile": {
+        "end": 49,
+        "endLoc": {
+          "column": 29,
+          "line": 49,
+          "position": 2036
+        },
+        "name": "components\\assessment\\BusinessPrototypeTesting.jsx",
+        "start": 40,
+        "startLoc": {
+          "column": 9,
+          "line": 40,
+          "position": 1698
+        }
+      },
+      "format": "jsx",
+      "fragment": "        <p className=\"text-sm text-muted-foreground max-w-sm\">{error || 'Could not generate your result yet.'}</p>\n        <button type=\"button\" onClick={retry} className=\"text-xs text-primary hover:text-primary underline\">\n          Try again\n        </button>\n      </div>\n    )\n  }\n  if (!deliverable) return null\n\n  const signal = deliverable.scale_readiness || 'NONE'",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 54,
+        "endLoc": {
+          "column": 29,
+          "line": 54,
+          "position": 2149
+        },
+        "name": "components\\assessment\\ProductConceptTesting.jsx",
+        "start": 45,
+        "startLoc": {
+          "column": 9,
+          "line": 45,
+          "position": 1811
+        }
+      },
+      "tokens": 53
+    },
+    {
+      "firstFile": {
+        "end": 125,
+        "endLoc": {
+          "column": 40,
+          "line": 125,
+          "position": 4551
+        },
+        "name": "components\\assessment\\IdeaDiscoveryAssessment.jsx",
+        "start": 116,
+        "startLoc": {
+          "column": 27,
+          "line": 116,
+          "position": 4109
+        }
+      },
+      "format": "jsx",
+      "fragment": "      duration: '5 minutes',\n      questions: []\n    }\n  ], [])\n\n  const sectionProgress = useMemo(() => sectionProgressFromResponses(sections, responses), [sections, responses])\n  const totalSections = sections.length - 1\n  const completedSections = Object.values(sectionProgress).filter(progress => progress >= 100).length\n  const overallProgress = totalSections > 0 ? Math.round((completedSections / totalSections) * 100) : 0\n  const storedProgress = assessmentData.idea_discovery?.progress",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 93,
+        "endLoc": {
+          "column": 40,
+          "line": 93,
+          "position": 3112
+        },
+        "name": "components\\assessment\\MarketResearchTools.jsx",
+        "start": 84,
+        "startLoc": {
+          "column": 28,
+          "line": 84,
+          "position": 2670
+        }
+      },
+      "tokens": 86
+    },
+    {
+      "firstFile": {
+        "end": 142,
+        "endLoc": {
+          "column": 6,
+          "line": 142,
+          "position": 5673
+        },
+        "name": "components\\auth\\AuthModal.jsx",
+        "start": 137,
+        "startLoc": {
+          "column": 37,
+          "line": 137,
+          "position": 5465
+        }
+      },
+      "format": "jsx",
+      "fragment": "          <select id=\"auth-language\" value={locale} onChange={(event) => setLocale(event.target.value)}>\n            <option value=\"en\">English</option>\n            <option value=\"nl\">Nederlands</option>\n          </select>\n        </div>\n      </div>",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 191,
+        "endLoc": {
+          "column": 8,
+          "line": 191,
+          "position": 7845
+        },
+        "name": "pages\\LoginPage.jsx",
+        "start": 185,
+        "startLoc": {
+          "column": 38,
+          "line": 185,
+          "position": 7634
+        }
+      },
+      "tokens": 56
+    },
+    {
+      "firstFile": {
+        "end": 76,
+        "endLoc": {
+          "column": 13,
+          "line": 76,
+          "position": 2331
+        },
+        "name": "components\\auth\\LoginForm.jsx",
+        "start": 56,
+        "startLoc": {
+          "column": 44,
+          "line": 56,
+          "position": 1806
+        }
+      },
+      "format": "jsx",
+      "fragment": "      const result = await login(credentials);\n      if (result.success) {\n        onClose();\n      } else {\n        setErrors({ general: result.error || copy.failed });\n      }\n    } catch (error) {\n      setErrors({ general: error.message || copy.failed });\n    } finally {\n      setIsLoading(false);\n    }\n  };\n\n  return (\n    <div className=\"auth-form\">\n      <div className=\"login-brand\">\n        <span className=\"login-logo\"><ArrowUpRight aria-hidden=\"true\" /></span>\n        <span className=\"login-brand-name\">Changepreneurship</span>\n      </div>\n\n      <h2 id=\"login-dialog-title\" className=\"login-title\">{t('auth.login.title')}</h2>",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 21,
+      "secondFile": {
+        "end": 112,
+        "endLoc": {
+          "column": 13,
+          "line": 112,
+          "position": 3796
+        },
+        "name": "components\\auth\\RegisterForm.jsx",
+        "start": 92,
+        "startLoc": {
+          "column": 7,
+          "line": 92,
+          "position": 3271
+        }
+      },
+      "tokens": 119
+    },
+    {
+      "firstFile": {
+        "end": 135,
+        "endLoc": {
+          "column": 17,
+          "line": 135,
+          "position": 5029
+        },
+        "name": "components\\auth\\LoginForm.jsx",
+        "start": 124,
+        "startLoc": {
+          "column": 8,
+          "line": 124,
+          "position": 4397
+        }
+      },
+      "format": "jsx",
+      "fragment": "        <button\n          type=\"submit\"\n          disabled={isLoading}\n          className=\"login-btn\"\n        >\n          {isLoading ? (\n            <>\n              <svg className=\"animate-spin -ml-1 mr-3 h-4 w-4 text-white\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 24 24\">\n                <circle className=\"opacity-25\" cx=\"12\" cy=\"12\" r=\"10\" stroke=\"currentColor\" strokeWidth=\"4\"></circle>\n                <path className=\"opacity-75\" fill=\"currentColor\" d=\"M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z\"></path>\n              </svg>\n              {t('auth.login.submitting')}",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 188,
+        "endLoc": {
+          "column": 17,
+          "line": 188,
+          "position": 8161
+        },
+        "name": "components\\auth\\RegisterForm.jsx",
+        "start": 178,
+        "startLoc": {
+          "column": 8,
+          "line": 178,
+          "position": 7539
+        }
+      },
+      "tokens": 89
+    },
+    {
+      "firstFile": {
+        "end": 33,
+        "endLoc": {
+          "column": 5,
+          "line": 33,
+          "position": 1931
+        },
+        "name": "components\\dashboard\\StaleDataBanner.jsx",
+        "start": 19,
+        "startLoc": {
+          "column": 0,
+          "line": 19,
+          "position": 714
+        }
+      },
+      "format": "jsx",
+      "fragment": "const OUTPUT_META = {\n  FOUNDER_READINESS_PROFILE:  { label: 'Founder Readiness Profile', path: '/assessment/self-discovery-assessment' },\n  FINANCIAL_RUNWAY:           { label: 'Financial Runway',          path: '/assessment/self-discovery-assessment' },\n  MARKET_RESEARCH:            { label: 'Market Research',           path: '/assessment/market-research' },\n  COMPETITOR_ANALYSIS:        { label: 'Competitor Analysis',       path: '/assessment/market-research' },\n  PITCH_DECK:                 { label: 'Pitch Deck',                path: '/venture-profile' },\n  TASK_ROADMAP:               { label: 'Task Roadmap',              path: '/action-center' },\n  CLARIFIED_VENTURE_CONCEPT:  { label: 'Venture Concept',          path: '/assessment/idea-discovery' },\n  VALUE_PROPOSITION:          { label: 'Value Proposition',        path: '/assessment/business-pillars-planning' },\n  TARGET_USER_HYPOTHESIS:     { label: 'Target User Hypothesis',   path: '/assessment/market-research' },\n  ASSUMPTIONS:                { label: 'Assumptions',              path: '/assessment/market-research' },\n  BUSINESS_PLAN:              { label: 'Business Plan',            path: '/assessment/business-pillars-planning' },\n}\n\nconst INACTIVITY_COLOR = {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 15,
+      "secondFile": {
+        "end": 41,
+        "endLoc": {
+          "column": 5,
+          "line": 41,
+          "position": 1819
+        },
+        "name": "pages\\ReentryPage.jsx",
+        "start": 27,
+        "startLoc": {
+          "column": 0,
+          "line": 27,
+          "position": 602
+        }
+      },
+      "tokens": 138
+    },
+    {
+      "firstFile": {
+        "end": 361,
+        "endLoc": {
+          "column": 9,
+          "line": 361,
+          "position": 16379
+        },
+        "name": "components\\dashboard\\UnifiedDashboard.jsx",
+        "start": 352,
+        "startLoc": {
+          "column": 104,
+          "line": 352,
+          "position": 15931
+        }
+      },
+      "format": "jsx",
+      "fragment": "    <div className=\"rounded-xl border border-red-500/20 bg-red-500/5 p-4\" data-testid=\"cockpit-blockers\">\n      <div className=\"flex items-center gap-2 mb-3\">\n        <ShieldAlert className=\"h-4 w-4 text-red-700\" />\n        <span className=\"text-xs font-bold text-red-700 uppercase tracking-wide\">Active Blockers</span>\n        <span className=\"ml-auto text-xs font-bold text-red-700 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-full\">\n          {blockers.length}\n        </span>\n      </div>\n      <div className=\"space-y-2\">\n        {visible.map((b, i) => (",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 396,
+        "endLoc": {
+          "column": 9,
+          "line": 396,
+          "position": 18109
+        },
+        "name": "components\\dashboard\\UnifiedDashboard.jsx",
+        "start": 387,
+        "startLoc": {
+          "column": 78,
+          "line": 387,
+          "position": 17661
+        }
+      },
+      "tokens": 60
+    },
+    {
+      "firstFile": {
+        "end": 28,
+        "endLoc": {
+          "column": 37,
+          "line": 28,
+          "position": 5259
+        },
+        "name": "components\\venture\\AlternativeComparisonsEditor.jsx",
+        "start": 22,
+        "startLoc": {
+          "column": 47,
+          "line": 22,
+          "position": 5004
+        }
+      },
+      "format": "jsx",
+      "fragment": "  const { items, needsRepair } = comparisonView(value)\n  const selected = items.find(item => item.id === selectedId) || items[0]\n  const locked = disabled || needsRepair\n  const add = () => {\n    if (locked || items.length >= 50) return\n    const id = secureUuid()\n    onChange([...(value ?? []), { id, kind: 'unknown', comparison: 'unknown' }]); setSelectedId(id)",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 35,
+        "endLoc": {
+          "column": 37,
+          "line": 35,
+          "position": 7333
+        },
+        "name": "components\\venture\\EarlyWarningSignalsEditor.jsx",
+        "start": 29,
+        "startLoc": {
+          "column": 43,
+          "line": 29,
+          "position": 7078
+        }
+      },
+      "tokens": 67
+    },
+    {
+      "firstFile": {
+        "end": 67,
+        "endLoc": {
+          "column": 88,
+          "line": 67,
+          "position": 6686
+        },
+        "name": "components\\venture\\BusinessModelOfferingLinks.jsx",
+        "start": 54,
+        "startLoc": {
+          "column": 25,
+          "line": 54,
+          "position": 5991
+        }
+      },
+      "format": "jsx",
+      "fragment": "    if (isOfferingOptions(supplied)) { setOptions(supplied); setError(false) }\n    else setError(true)\n  }, [supplied])\n  useEffect(() => () => request.current?.abort(), [])\n  const refresh = async () => {\n    if (disabled || loading) return\n    const controller = new AbortController()\n    request.current?.abort(); request.current = controller\n    setLoading(true); setError(false)\n    try {\n      const response = await apiService.get('/v1/venture-builder/components', { signal: controller.signal })\n      if (controller.signal.aborted || request.current !== controller) return\n      const components = response.data?.components\n      const matches = Array.isArray(components) ? components.filter(item => item?.id === 'business_model') : []",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 14,
+      "secondFile": {
+        "end": 42,
+        "endLoc": {
+          "column": 88,
+          "line": 42,
+          "position": 8177
+        },
+        "name": "components\\venture\\CompetitionMarketLinks.jsx",
+        "start": 29,
+        "startLoc": {
+          "column": 23,
+          "line": 29,
+          "position": 7482
+        }
+      },
+      "tokens": 152
+    },
+    {
+      "firstFile": {
+        "end": 67,
+        "endLoc": {
+          "column": 88,
+          "line": 67,
+          "position": 6686
+        },
+        "name": "components\\venture\\BusinessModelOfferingLinks.jsx",
+        "start": 54,
+        "startLoc": {
+          "column": 25,
+          "line": 54,
+          "position": 5991
+        }
+      },
+      "format": "jsx",
+      "fragment": "    if (isOfferingOptions(supplied)) { setOptions(supplied); setError(false) }\n    else setError(true)\n  }, [supplied])\n  useEffect(() => () => request.current?.abort(), [])\n  const refresh = async () => {\n    if (disabled || loading) return\n    const controller = new AbortController()\n    request.current?.abort(); request.current = controller\n    setLoading(true); setError(false)\n    try {\n      const response = await apiService.get('/v1/venture-builder/components', { signal: controller.signal })\n      if (controller.signal.aborted || request.current !== controller) return\n      const components = response.data?.components\n      const matches = Array.isArray(components) ? components.filter(item => item?.id === 'business_model') : []",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 14,
+      "secondFile": {
+        "end": 442,
+        "endLoc": {
+          "column": 88,
+          "line": 442,
+          "position": 85274
+        },
+        "name": "components\\venture\\LegacyVentureDiscovery.jsx",
+        "start": 429,
+        "startLoc": {
+          "column": 34,
+          "line": 429,
+          "position": 84579
+        }
+      },
+      "tokens": 152
+    },
+    {
+      "firstFile": {
+        "end": 67,
+        "endLoc": {
+          "column": 88,
+          "line": 67,
+          "position": 6686
+        },
+        "name": "components\\venture\\BusinessModelOfferingLinks.jsx",
+        "start": 54,
+        "startLoc": {
+          "column": 25,
+          "line": 54,
+          "position": 5991
+        }
+      },
+      "format": "jsx",
+      "fragment": "    if (isOfferingOptions(supplied)) { setOptions(supplied); setError(false) }\n    else setError(true)\n  }, [supplied])\n  useEffect(() => () => request.current?.abort(), [])\n  const refresh = async () => {\n    if (disabled || loading) return\n    const controller = new AbortController()\n    request.current?.abort(); request.current = controller\n    setLoading(true); setError(false)\n    try {\n      const response = await apiService.get('/v1/venture-builder/components', { signal: controller.signal })\n      if (controller.signal.aborted || request.current !== controller) return\n      const components = response.data?.components\n      const matches = Array.isArray(components) ? components.filter(item => item?.id === 'business_model') : []",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 14,
+      "secondFile": {
+        "end": 70,
+        "endLoc": {
+          "column": 88,
+          "line": 70,
+          "position": 6741
+        },
+        "name": "components\\venture\\OfferingValueLinks.jsx",
+        "start": 57,
+        "startLoc": {
+          "column": 22,
+          "line": 57,
+          "position": 6046
+        }
+      },
+      "tokens": 152
+    },
+    {
+      "firstFile": {
+        "end": 67,
+        "endLoc": {
+          "column": 88,
+          "line": 67,
+          "position": 6686
+        },
+        "name": "components\\venture\\BusinessModelOfferingLinks.jsx",
+        "start": 54,
+        "startLoc": {
+          "column": 25,
+          "line": 54,
+          "position": 5991
+        }
+      },
+      "format": "jsx",
+      "fragment": "    if (isOfferingOptions(supplied)) { setOptions(supplied); setError(false) }\n    else setError(true)\n  }, [supplied])\n  useEffect(() => () => request.current?.abort(), [])\n  const refresh = async () => {\n    if (disabled || loading) return\n    const controller = new AbortController()\n    request.current?.abort(); request.current = controller\n    setLoading(true); setError(false)\n    try {\n      const response = await apiService.get('/v1/venture-builder/components', { signal: controller.signal })\n      if (controller.signal.aborted || request.current !== controller) return\n      const components = response.data?.components\n      const matches = Array.isArray(components) ? components.filter(item => item?.id === 'business_model') : []",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 14,
+      "secondFile": {
+        "end": 66,
+        "endLoc": {
+          "column": 88,
+          "line": 66,
+          "position": 6472
+        },
+        "name": "components\\venture\\ValueCustomerLinks.jsx",
+        "start": 53,
+        "startLoc": {
+          "column": 25,
+          "line": 53,
+          "position": 5777
+        }
+      },
+      "tokens": 152
+    },
+    {
+      "firstFile": {
+        "end": 66,
+        "endLoc": {
+          "column": 11,
+          "line": 66,
+          "position": 6558
+        },
+        "name": "components\\venture\\BusinessModelOfferingLinks.jsx",
+        "start": 61,
+        "startLoc": {
+          "column": 4,
+          "line": 61,
+          "position": 6257
+        }
+      },
+      "format": "jsx",
+      "fragment": "    request.current?.abort(); request.current = controller\n    setLoading(true); setError(false)\n    try {\n      const response = await apiService.get('/v1/venture-builder/components', { signal: controller.signal })\n      if (controller.signal.aborted || request.current !== controller) return\n      const components = response.data?.components",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 95,
+        "endLoc": {
+          "column": 11,
+          "line": 95,
+          "position": 20335
+        },
+        "name": "components\\venture\\StrategyDependencyLinks.jsx",
+        "start": 90,
+        "startLoc": {
+          "column": 46,
+          "line": 90,
+          "position": 20034
+        }
+      },
+      "tokens": 58
+    },
+    {
+      "firstFile": {
+        "end": 79,
+        "endLoc": {
+          "column": 61,
+          "line": 79,
+          "position": 7506
+        },
+        "name": "components\\venture\\BusinessModelOfferingLinks.jsx",
+        "start": 71,
+        "startLoc": {
+          "column": 49,
+          "line": 71,
+          "position": 7021
+        }
+      },
+      "format": "jsx",
+      "fragment": "      if (!response.success || !isOfferingOptions(rows)) setError(true)\n      else setOptions(rows)\n    } catch { if (!controller.signal.aborted && request.current === controller) setError(true) }\n    finally { if (!controller.signal.aborted && request.current === controller) setLoading(false) }\n  }\n  const option = options.find(row => row.id === selection)\n  const linked = option && links.find(row => row.id === option.id)\n  const locked = disabled || loading || error\n  return <section className=\"cp-discovery-links\" data-testid=\"offering-links\" aria-label={copy.title}>",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 54,
+        "endLoc": {
+          "column": 61,
+          "line": 54,
+          "position": 9079
+        },
+        "name": "components\\venture\\CompetitionMarketLinks.jsx",
+        "start": 46,
+        "startLoc": {
+          "column": 47,
+          "line": 46,
+          "position": 8594
+        }
+      },
+      "tokens": 109
+    },
+    {
+      "firstFile": {
+        "end": 79,
+        "endLoc": {
+          "column": 61,
+          "line": 79,
+          "position": 7506
+        },
+        "name": "components\\venture\\BusinessModelOfferingLinks.jsx",
+        "start": 71,
+        "startLoc": {
+          "column": 49,
+          "line": 71,
+          "position": 7021
+        }
+      },
+      "format": "jsx",
+      "fragment": "      if (!response.success || !isOfferingOptions(rows)) setError(true)\n      else setOptions(rows)\n    } catch { if (!controller.signal.aborted && request.current === controller) setError(true) }\n    finally { if (!controller.signal.aborted && request.current === controller) setLoading(false) }\n  }\n  const option = options.find(row => row.id === selection)\n  const linked = option && links.find(row => row.id === option.id)\n  const locked = disabled || loading || error\n  return <section className=\"cp-discovery-links\" data-testid=\"offering-links\" aria-label={copy.title}>",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 82,
+        "endLoc": {
+          "column": 61,
+          "line": 82,
+          "position": 7553
+        },
+        "name": "components\\venture\\OfferingValueLinks.jsx",
+        "start": 74,
+        "startLoc": {
+          "column": 46,
+          "line": 74,
+          "position": 7068
+        }
+      },
+      "tokens": 109
+    },
+    {
+      "firstFile": {
+        "end": 79,
+        "endLoc": {
+          "column": 61,
+          "line": 79,
+          "position": 7506
+        },
+        "name": "components\\venture\\BusinessModelOfferingLinks.jsx",
+        "start": 71,
+        "startLoc": {
+          "column": 49,
+          "line": 71,
+          "position": 7021
+        }
+      },
+      "format": "jsx",
+      "fragment": "      if (!response.success || !isOfferingOptions(rows)) setError(true)\n      else setOptions(rows)\n    } catch { if (!controller.signal.aborted && request.current === controller) setError(true) }\n    finally { if (!controller.signal.aborted && request.current === controller) setLoading(false) }\n  }\n  const option = options.find(row => row.id === selection)\n  const linked = option && links.find(row => row.id === option.id)\n  const locked = disabled || loading || error\n  return <section className=\"cp-discovery-links\" data-testid=\"offering-links\" aria-label={copy.title}>",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 78,
+        "endLoc": {
+          "column": 61,
+          "line": 78,
+          "position": 7346
+        },
+        "name": "components\\venture\\ValueCustomerLinks.jsx",
+        "start": 70,
+        "startLoc": {
+          "column": 49,
+          "line": 70,
+          "position": 6861
+        }
+      },
+      "tokens": 109
+    },
+    {
+      "firstFile": {
+        "end": 105,
+        "endLoc": {
+          "column": 1,
+          "line": 105,
+          "position": 10209
+        },
+        "name": "components\\venture\\BusinessModelOfferingLinks.jsx",
+        "start": 94,
+        "startLoc": {
+          "column": 234,
+          "line": 94,
+          "position": 9499
+        }
+      },
+      "format": "jsx",
+      "fragment": "        <button type=\"button\" className=\"cp-builder-button cp-builder-button-secondary\" data-testid={`offering-acknowledge-${option.id}`} disabled={locked || (!linked && links.length >= 50)} onClick={() => onChange(acknowledgeOffering(links, option))}>{copy.acknowledge}</button>\n      </>}\n    </details>}\n    {!!links.length && <div className=\"cp-discovery-linked-customers\"><h5>{copy.linked}</h5><ul>{links.map(link => {\n      const current = options.find(row => row.id === link.id)\n      return <li key={link.id}><span>{current?.title || `${copy.unavailable}: ${link.id}`}</span>\n        {current && <span> — {link.basis === current.basis ? copy[current.status] || copy.needs_review : copy.changed}</span>}\n        <button type=\"button\" className=\"cp-builder-text-button\" disabled={disabled || loading} onClick={() => onChange(links.filter(row => row.id !== link.id))}>{copy.remove}</button>\n      </li>\n    })}</ul></div>}\n  </section>\n}",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 108,
+        "endLoc": {
+          "column": 1,
+          "line": 108,
+          "position": 10268
+        },
+        "name": "components\\venture\\OfferingValueLinks.jsx",
+        "start": 97,
+        "startLoc": {
+          "column": 228,
+          "line": 97,
+          "position": 9558
+        }
+      },
+      "tokens": 225
+    },
+    {
+      "firstFile": {
+        "end": 105,
+        "endLoc": {
+          "column": 1,
+          "line": 105,
+          "position": 10209
+        },
+        "name": "components\\venture\\BusinessModelOfferingLinks.jsx",
+        "start": 94,
+        "startLoc": {
+          "column": 234,
+          "line": 94,
+          "position": 9499
+        }
+      },
+      "format": "jsx",
+      "fragment": "        <button type=\"button\" className=\"cp-builder-button cp-builder-button-secondary\" data-testid={`offering-acknowledge-${option.id}`} disabled={locked || (!linked && links.length >= 50)} onClick={() => onChange(acknowledgeOffering(links, option))}>{copy.acknowledge}</button>\n      </>}\n    </details>}\n    {!!links.length && <div className=\"cp-discovery-linked-customers\"><h5>{copy.linked}</h5><ul>{links.map(link => {\n      const current = options.find(row => row.id === link.id)\n      return <li key={link.id}><span>{current?.title || `${copy.unavailable}: ${link.id}`}</span>\n        {current && <span> — {link.basis === current.basis ? copy[current.status] || copy.needs_review : copy.changed}</span>}\n        <button type=\"button\" className=\"cp-builder-text-button\" disabled={disabled || loading} onClick={() => onChange(links.filter(row => row.id !== link.id))}>{copy.remove}</button>\n      </li>\n    })}</ul></div>}\n  </section>\n}",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 104,
+        "endLoc": {
+          "column": 1,
+          "line": 104,
+          "position": 10387
+        },
+        "name": "components\\venture\\ValueCustomerLinks.jsx",
+        "start": 93,
+        "startLoc": {
+          "column": 234,
+          "line": 93,
+          "position": 9677
+        }
+      },
+      "tokens": 225
+    },
+    {
+      "firstFile": {
+        "end": 13,
+        "endLoc": {
+          "column": 23,
+          "line": 13,
+          "position": 2191
+        },
+        "name": "components\\venture\\DataKnowledgeReview.jsx",
+        "start": 8,
+        "startLoc": {
+          "column": 567,
+          "line": 8,
+          "position": 1408
+        }
+      },
+      "format": "jsx",
+      "fragment": "  nl: { title: 'Informatie en kennis in beeld', intro: 'Dit vat plannen en meldingen samen. Er wordt geen dataset of persoonsdossier bekeken.', invalid: 'Het informatieoverzicht kan niet veilig worden getoond.', scope: 'Scope van de onderneming', role: 'Verantwoordelijke rol', status: 'Gemelde status', date: 'Datum van melding', source: 'Bronstatus', planned: 'Gepland', review: 'Te beoordelen', boundary: 'Bronkoppelingen zijn verwijzingen, geen onafhankelijke bevestiging. Er is geen data bekeken, naleving gecertificeerd of toegang- of bewaarbeleid uitgevoerd.' },\n}\nconst states = { unknown: ['Not established', 'Nog niet vastgesteld'], planned: ['Planned', 'Gepland'], reported_in_place: ['Reported in place', 'Gemeld als aanwezig'], needs_change: ['Change needed', 'Aanpassing nodig'], mixed: ['Mixed report', 'Gemengd beeld'], not_applicable: ['Not applicable', 'Niet van toepassing'] }\nconst sources = { current: ['Available and current', 'Beschikbaar en actueel'], unlinked: ['No source linked', 'Geen bron gekoppeld'], changed: ['Source has changed', 'Bron is gewijzigd'], expired: ['Source has expired', 'Bron is verlopen'], unavailable: ['Source is unavailable', 'Bron niet beschikbaar'], needs_review: ['Check this source', 'Controleer deze bron'], weak: ['Source needs review', 'Bron vraagt om beoordeling'] }\n\nexport default function DataKnowledgeReview({ review, locale, issueLabels }) {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 13,
+        "endLoc": {
+          "column": 23,
+          "line": 13,
+          "position": 2345
+        },
+        "name": "components\\venture\\IpInnovationReview.jsx",
+        "start": 8,
+        "startLoc": {
+          "column": 671,
+          "line": 8,
+          "position": 1562
+        }
+      },
+      "tokens": 118
+    },
+    {
+      "firstFile": {
+        "end": 32,
+        "endLoc": {
+          "column": 1,
+          "line": 32,
+          "position": 4446
+        },
+        "name": "components\\venture\\DataKnowledgeReview.jsx",
+        "start": 27,
+        "startLoc": {
+          "column": 159,
+          "line": 27,
+          "position": 4292
+        }
+      },
+      "format": "jsx",
+      "fragment": "        <p className=\"cp-quality-boundary\">{text.boundary}</p><StrategyDependencyReview value={row.dependency_review} locale={locale} context=\"data_knowledge\" />\n        <section><h4>{language === 'nl' ? 'Volgende stap' : 'Next step'}</h4><p>{row.next_action}</p></section>\n      </details>\n    })}\n  </section>\n}",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 37,
+        "endLoc": {
+          "column": 1,
+          "line": 37,
+          "position": 4641
+        },
+        "name": "components\\venture\\QualityManagementReview.jsx",
+        "start": 32,
+        "startLoc": {
+          "column": 163,
+          "line": 32,
+          "position": 4487
+        }
+      },
+      "tokens": 52
+    },
+    {
+      "firstFile": {
+        "end": 29,
+        "endLoc": {
+          "column": 18,
+          "line": 29,
+          "position": 1178
+        },
+        "name": "components\\venture\\discoveryKinds\\FounderReadinessKind.jsx",
+        "start": 19,
+        "startLoc": {
+          "column": 44,
+          "line": 19,
+          "position": 773
+        }
+      },
+      "format": "jsx",
+      "fragment": "export default function FounderReadinessKind(props) {\n  return <DiscoveryRegisterShell {...props} descriptor={descriptor} />\n}\n\nexport function DiscoveryReview({ review }) {\n  const { locale } = useI18n()\n  const language = locale === 'nl' ? 'nl' : 'en'\n  const isDutch = language === 'nl'\n  if (!review || !Array.isArray(review.items)) return null\n  return <section className=\"cp-discovery-review\" data-testid=\"discovery-review\">\n    <h3>{isDutch ? 'Capaciteit voor de volgende stap' : 'Capacity for the next step'}</h3>",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 11,
+      "secondFile": {
+        "end": 29,
+        "endLoc": {
+          "column": 18,
+          "line": 29,
+          "position": 1071
+        },
+        "name": "components\\venture\\discoveryKinds\\PurposeKind.jsx",
+        "start": 19,
+        "startLoc": {
+          "column": 35,
+          "line": 19,
+          "position": 666
+        }
+      },
+      "tokens": 86
+    },
+    {
+      "firstFile": {
+        "end": 1077,
+        "endLoc": {
+          "column": 14,
+          "line": 1077,
+          "position": 33228
+        },
+        "name": "contexts\\AssessmentContext.jsx",
+        "start": 1069,
+        "startLoc": {
+          "column": 57,
+          "line": 1069,
+          "position": 32893
+        }
+      },
+      "format": "jsx",
+      "fragment": "    processQuestionsWithAdaptiveLogic: (questions, _phase) => {\n      const allResponses = {};\n      Object.values(visibleState.assessmentData).forEach(phData => {\n        Object.values(phData.responses || {}).forEach(sectionMap => {\n          if (typeof sectionMap === 'object' && sectionMap !== null) Object.assign(allResponses, sectionMap);\n        });\n      });\n      try {\n        return adaptiveEngine.processQuestions(",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 1092,
+        "endLoc": {
+          "column": 14,
+          "line": 1092,
+          "position": 33775
+        },
+        "name": "contexts\\AssessmentContext.jsx",
+        "start": 1084,
+        "startLoc": {
+          "column": 35,
+          "line": 1084,
+          "position": 33440
+        }
+      },
+      "tokens": 69
+    },
+    {
+      "firstFile": {
+        "end": 110,
+        "endLoc": {
+          "column": 20,
+          "line": 110,
+          "position": 3732
+        },
+        "name": "contexts\\AuthContext.jsx",
+        "start": 98,
+        "startLoc": {
+          "column": 55,
+          "line": 98,
+          "position": 3279
+        }
+      },
+      "format": "jsx",
+      "fragment": "      const result = await apiService.register(userData);\n      if (result.success && result.data?.user) {\n        if (!apiService.isSessionCurrent(result.authSession)) return { success: false, stale: true };\n        verificationSequence.current += 1;\n        rotateDeletionSessionGeneration();\n        setSessionVerificationError(false);\n        setUser(result.data.user);\n        setIsAuthenticated(true);\n        setIsLoading(false);\n      }\n      return result;\n    } catch (error) {\n      console.error(\"Registration error:\", error.message);",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 13,
+      "secondFile": {
+        "end": 130,
+        "endLoc": {
+          "column": 20,
+          "line": 130,
+          "position": 4398
+        },
+        "name": "contexts\\AuthContext.jsx",
+        "start": 117,
+        "startLoc": {
+          "column": 55,
+          "line": 117,
+          "position": 3944
+        }
+      },
+      "tokens": 86
+    },
+    {
+      "firstFile": {
+        "end": 23,
+        "endLoc": {
+          "column": 17,
+          "line": 23,
+          "position": 872
+        },
+        "name": "contexts\\auth-verification-ownership.test.js",
+        "start": 15,
+        "startLoc": {
+          "column": 29,
+          "line": 15,
+          "position": 606
+        }
+      },
+      "format": "javascript",
+      "fragment": "  const listeners = new Map();\n  globalThis.window = {\n    sessionStorage: {\n      getItem: key => values.get(key) ?? null,\n      setItem: (key, value) => values.set(key, String(value)),\n      removeItem: key => values.delete(key),\n    },\n    localStorage: { removeItem() {} },\n    dispatchEvent(event) { listeners.get(event.type)?.(); return true; },",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 47,
+        "endLoc": {
+          "column": 17,
+          "line": 47,
+          "position": 2082
+        },
+        "name": "services\\__tests__\\api-auth-mutation-ownership.test.js",
+        "start": 39,
+        "startLoc": {
+          "column": 19,
+          "line": 39,
+          "position": 1816
+        }
+      },
+      "tokens": 66
+    },
+    {
+      "firstFile": {
+        "end": 84,
+        "endLoc": {
+          "column": 18,
+          "line": 84,
+          "position": 3950
+        },
+        "name": "contexts\\auth-verification-ownership.test.js",
+        "start": 78,
+        "startLoc": {
+          "column": 94,
+          "line": 78,
+          "position": 3724
+        }
+      },
+      "format": "javascript",
+      "fragment": "  test(`older same-session HTTP${oldStatus} cannot replace the latest successful verification`, async t => {\n    const f = await fixture(t);\n    const old = f.verification();\n    const current = f.verification();\n    f.resolve(1, { user: user(2), session: { expires_at: EXPIRY } });\n    await current;\n    f.resolve(0, { user: user(1), session: { expires_at: EXPIRY } }, oldStatus);",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 183,
+        "endLoc": {
+          "column": 16,
+          "line": 183,
+          "position": 7545
+        },
+        "name": "contexts\\auth-verification-ownership.test.js",
+        "start": 177,
+        "startLoc": {
+          "column": 80,
+          "line": 177,
+          "position": 7331
+        }
+      },
+      "tokens": 66
+    },
+    {
+      "firstFile": {
+        "end": 178,
+        "endLoc": {
+          "column": 34,
+          "line": 178,
+          "position": 5572
+        },
+        "name": "hooks\\phase-deliverable-save-channel.test.js",
+        "start": 170,
+        "startLoc": {
+          "column": 46,
+          "line": 170,
+          "position": 5317
+        }
+      },
+      "format": "javascript",
+      "fragment": "  const hungSave = enqueuePhaseDeliverableSave(\n    channel,\n    signal => new Promise((resolve) => {\n      signal.addEventListener('abort', () => {\n        aborted = true\n        resolve({ success: false, error: 'request aborted' })\n      }, { once: true })\n    }),\n    { timeoutMs: 10, timeoutError: 'save timed out' },",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 212,
+        "endLoc": {
+          "column": 34,
+          "line": 212,
+          "position": 6573
+        },
+        "name": "hooks\\phase-deliverable-save-channel.test.js",
+        "start": 204,
+        "startLoc": {
+          "column": 58,
+          "line": 204,
+          "position": 6318
+        }
+      },
+      "tokens": 56
+    },
+    {
+      "firstFile": {
+        "end": 349,
+        "endLoc": {
+          "column": 15,
+          "line": 349,
+          "position": 11862
+        },
+        "name": "lib\\account-deletion-state.test.js",
+        "start": 341,
+        "startLoc": {
+          "column": 86,
+          "line": 341,
+          "position": 11534
+        }
+      },
+      "format": "javascript",
+      "fragment": "test('owner-bound retry classification survives reload in the same session generation', () => {\n  const storage = new MemoryStorage()\n  const operationId = '123e4567-e89b-42d3-a456-426614174000'\n  const ownerSession = createDeletionSessionBinding(17, {\n    token: 'owner-a-session',\n  }, storage, cryptoFor(sessionGenerationA))\n  storeDeletionOperationId(operationId, ownerSession, storage, 1_000)\n\n  assert.equal(",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 451,
+        "endLoc": {
+          "column": 15,
+          "line": 451,
+          "position": 14980
+        },
+        "name": "lib\\account-deletion-state.test.js",
+        "start": 443,
+        "startLoc": {
+          "column": 83,
+          "line": 443,
+          "position": 14652
+        }
+      },
+      "tokens": 51
+    },
+    {
+      "firstFile": {
+        "end": 350,
+        "endLoc": {
+          "column": 46,
+          "line": 350,
+          "position": 11909
+        },
+        "name": "lib\\account-deletion-state.test.js",
+        "start": 341,
+        "startLoc": {
+          "column": 86,
+          "line": 341,
+          "position": 11534
+        }
+      },
+      "format": "javascript",
+      "fragment": "test('owner-bound retry classification survives reload in the same session generation', () => {\n  const storage = new MemoryStorage()\n  const operationId = '123e4567-e89b-42d3-a456-426614174000'\n  const ownerSession = createDeletionSessionBinding(17, {\n    token: 'owner-a-session',\n  }, storage, cryptoFor(sessionGenerationA))\n  storeDeletionOperationId(operationId, ownerSession, storage, 1_000)\n\n  assert.equal(\n    storeDeletionOperationRetryClassification(",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 506,
+        "endLoc": {
+          "column": 46,
+          "line": 506,
+          "position": 16733
+        },
+        "name": "lib\\account-deletion-state.test.js",
+        "start": 497,
+        "startLoc": {
+          "column": 83,
+          "line": 497,
+          "position": 16358
+        }
+      },
+      "tokens": 53
+    },
+    {
+      "firstFile": {
+        "end": 59,
+        "endLoc": {
+          "column": 1,
+          "line": 59,
+          "position": 2062
+        },
+        "name": "lib\\accountDeletionState.js",
+        "start": 54,
+        "startLoc": {
+          "column": 16,
+          "line": 54,
+          "position": 1770
+        }
+      },
+      "format": "javascript",
+      "fragment": "  cryptoProvider.getRandomValues(bytes)\n  bytes[6] = (bytes[6] & 0x0f) | 0x40\n  bytes[8] = (bytes[8] & 0x3f) | 0x80\n  const hex = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')\n  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`\n}",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 12,
+        "endLoc": {
+          "column": 1,
+          "line": 12,
+          "position": 736
+        },
+        "name": "lib\\secureUuid.js",
+        "start": 7,
+        "startLoc": {
+          "column": 10,
+          "line": 7,
+          "position": 444
+        }
+      },
+      "tokens": 112
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 493
+        },
+        "name": "lib\\advantageReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 93
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst identity = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)\nconst ISSUES = new Set([...Object.keys(ADVANTAGE_ISSUES), 'dependency_unavailable', 'dependency_needs_review', 'dependency_structure_malformed', 'mixed_findings', 'contradiction_reported', 'finding_not_established', 'review_due', 'needs_evidence', 'needs_input'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 529
+        },
+        "name": "lib\\brandReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 129
+        }
+      },
+      "tokens": 58
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 493
+        },
+        "name": "lib\\advantageReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 93
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst identity = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)\nconst ISSUES = new Set([...Object.keys(ADVANTAGE_ISSUES), 'dependency_unavailable', 'dependency_needs_review', 'dependency_structure_malformed', 'mixed_findings', 'contradiction_reported', 'finding_not_established', 'review_due', 'needs_evidence', 'needs_input'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 505
+        },
+        "name": "lib\\channelsReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 105
+        }
+      },
+      "tokens": 58
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 493
+        },
+        "name": "lib\\advantageReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 93
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst identity = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)\nconst ISSUES = new Set([...Object.keys(ADVANTAGE_ISSUES), 'dependency_unavailable', 'dependency_needs_review', 'dependency_structure_malformed', 'mixed_findings', 'contradiction_reported', 'finding_not_established', 'review_due', 'needs_evidence', 'needs_input'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 544
+        },
+        "name": "lib\\customerSuccessReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 144
+        }
+      },
+      "tokens": 58
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 39,
+          "line": 7,
+          "position": 527
+        },
+        "name": "lib\\advantageReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 93
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst identity = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)\nconst ISSUES = new Set([...Object.keys(ADVANTAGE_ISSUES), 'dependency_unavailable', 'dependency_needs_review', 'dependency_structure_malformed', 'mixed_findings', 'contradiction_reported', 'finding_not_established', 'review_due', 'needs_evidence', 'needs_input'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 39,
+          "line": 7,
+          "position": 523
+        },
+        "name": "lib\\economicReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 89
+        }
+      },
+      "tokens": 69
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 493
+        },
+        "name": "lib\\advantageReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 93
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst identity = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)\nconst ISSUES = new Set([...Object.keys(ADVANTAGE_ISSUES), 'dependency_unavailable', 'dependency_needs_review', 'dependency_structure_malformed', 'mixed_findings', 'contradiction_reported', 'finding_not_established', 'review_due', 'needs_evidence', 'needs_input'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 510
+        },
+        "name": "lib\\marketingReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 110
+        }
+      },
+      "tokens": 58
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 493
+        },
+        "name": "lib\\advantageReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 93
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst identity = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)\nconst ISSUES = new Set([...Object.keys(ADVANTAGE_ISSUES), 'dependency_unavailable', 'dependency_needs_review', 'dependency_structure_malformed', 'mixed_findings', 'contradiction_reported', 'finding_not_established', 'review_due', 'needs_evidence', 'needs_input'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 490
+        },
+        "name": "lib\\salesReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 90
+        }
+      },
+      "tokens": 58
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 493
+        },
+        "name": "lib\\advantageReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 93
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst identity = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)\nconst ISSUES = new Set([...Object.keys(ADVANTAGE_ISSUES), 'dependency_unavailable', 'dependency_needs_review', 'dependency_structure_malformed', 'mixed_findings', 'contradiction_reported', 'finding_not_established', 'review_due', 'needs_evidence', 'needs_input'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 529
+        },
+        "name": "lib\\valueStreamsReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 129
+        }
+      },
+      "tokens": 58
+    },
+    {
+      "firstFile": {
+        "end": 23,
+        "endLoc": {
+          "column": 1,
+          "line": 23,
+          "position": 2466
+        },
+        "name": "lib\\advantageReview.js",
+        "start": 10,
+        "startLoc": {
+          "column": 51,
+          "line": 10,
+          "position": 961
+        }
+      },
+      "format": "javascript",
+      "fragment": "  if (!object(value) || value.kind !== 'advantage' || value.malformed !== false || value.launch_authorized !== false\n    || typeof value.evaluated_on !== 'string' || !value.evaluated_on || !validComparisonDate(value.evaluated_on)\n    || !Array.isArray(value.items) || value.items.length > 50 || new Set(value.items.map(row => row?.id)).size !== value.items.length\n    || !(value.next_item_id === null || (identity(value.next_item_id) && value.items.some(row => row?.id === value.next_item_id)))) return false\n  return value.items.every(row => object(row) && identity(row.id) && typeof row.title === 'string'\n    && ['needs_input', 'needs_review'].includes(row.status) && typeof row.next_action === 'string'\n    && Array.isArray(row.issues) && row.issues.every(issue => ISSUES.has(issue))\n    && object(row.field_errors) && Object.entries(row.field_errors).every(([key, error]) => FIELDS.has(key) && typeof error === 'string')\n    && row.status === (Object.keys(row.field_errors).length ? 'needs_input' : 'needs_review')\n    && EVIDENCE_STATUSES.includes(row.evidence_status) && isEvidenceRecords(row.linked_evidence, 20)\n    && (row.evidence_status === 'unlinked' ? !row.linked_evidence.length : row.evidence_status === 'unavailable' || row.linked_evidence.length > 0)\n    && (row.evidence_status !== 'current' || row.linked_evidence.every(source => source.condition === 'current' && ['DIRECT', 'BEHAVIORAL'].includes(source.strength) && source.collected_at !== null && source.stale_at !== null))\n    && isStrategyDependencyReview(row.dependency_review))\n}",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 14,
+      "secondFile": {
+        "end": 23,
+        "endLoc": {
+          "column": 1,
+          "line": 23,
+          "position": 2468
+        },
+        "name": "lib\\economicReview.js",
+        "start": 10,
+        "startLoc": {
+          "column": 50,
+          "line": 10,
+          "position": 963
+        }
+      },
+      "tokens": 349
+    },
+    {
+      "firstFile": {
+        "end": 22,
+        "endLoc": {
+          "column": 56,
+          "line": 22,
+          "position": 2463
+        },
+        "name": "lib\\advantageReview.js",
+        "start": 16,
+        "startLoc": {
+          "column": 33,
+          "line": 16,
+          "position": 1650
+        }
+      },
+      "format": "javascript",
+      "fragment": "    && Array.isArray(row.issues) && row.issues.every(issue => ISSUES.has(issue))\n    && object(row.field_errors) && Object.entries(row.field_errors).every(([key, error]) => FIELDS.has(key) && typeof error === 'string')\n    && row.status === (Object.keys(row.field_errors).length ? 'needs_input' : 'needs_review')\n    && EVIDENCE_STATUSES.includes(row.evidence_status) && isEvidenceRecords(row.linked_evidence, 20)\n    && (row.evidence_status === 'unlinked' ? !row.linked_evidence.length : row.evidence_status === 'unavailable' || row.linked_evidence.length > 0)\n    && (row.evidence_status !== 'current' || row.linked_evidence.every(source => source.condition === 'current' && ['DIRECT', 'BEHAVIORAL'].includes(source.strength) && source.collected_at !== null && source.stale_at !== null))\n    && isStrategyDependencyReview(row.dependency_review))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 44,
+        "endLoc": {
+          "column": 56,
+          "line": 44,
+          "position": 5464
+        },
+        "name": "lib\\brandReview.js",
+        "start": 38,
+        "startLoc": {
+          "column": 83,
+          "line": 38,
+          "position": 4651
+        }
+      },
+      "tokens": 178
+    },
+    {
+      "firstFile": {
+        "end": 23,
+        "endLoc": {
+          "column": 25,
+          "line": 23,
+          "position": 1696
+        },
+        "name": "lib\\alternativeComparisons.js",
+        "start": 15,
+        "startLoc": {
+          "column": 30,
+          "line": 15,
+          "position": 1323
+        }
+      },
+      "format": "javascript",
+      "fragment": "export function comparisonView(value) {\n  if (value === undefined) return { items: [], needsRepair: false }\n  if (!Array.isArray(value)) return { items: [], needsRepair: true }\n  let needsRepair = value.length > 50\n  const seen = new Set()\n  const items = value.flatMap(row => {\n    if (!validRow(row) || seen.has(row.id)) { needsRepair = true; return [] }\n    seen.add(row.id)\n    return [{ id: row.id, kind: row.kind ?? 'unknown', comparison: row.comparison ?? 'unknown', ...Object.fromEntries(COMPARISON_FIELDS.map(key => [key, row[key] ?? ''])) }]",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 21,
+        "endLoc": {
+          "column": 25,
+          "line": 21,
+          "position": 1600
+        },
+        "name": "lib\\earlyWarningSignals.js",
+        "start": 13,
+        "startLoc": {
+          "column": 26,
+          "line": 13,
+          "position": 1227
+        }
+      },
+      "tokens": 110
+    },
+    {
+      "firstFile": {
+        "end": 9,
+        "endLoc": {
+          "column": 142,
+          "line": 9,
+          "position": 909
+        },
+        "name": "lib\\brandReview.js",
+        "start": 3,
+        "startLoc": {
+          "column": 7,
+          "line": 3,
+          "position": 210
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { isStrategyDependencyReview } from './strategyDependencies.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst identity = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))\nconst WRAPPER_KEYS = ['kind', 'items', 'evaluated_on', 'next_item_id', 'malformed', 'launch_authorized']\nconst ROW_KEYS = ['id', 'title', 'status', 'issues', 'field_errors', 'next_action', 'evidence_status', 'linked_evidence', 'dependency_review', 'brand_review']",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 9,
+        "endLoc": {
+          "column": 142,
+          "line": 9,
+          "position": 885
+        },
+        "name": "lib\\channelsReview.js",
+        "start": 3,
+        "startLoc": {
+          "column": 7,
+          "line": 3,
+          "position": 186
+        }
+      },
+      "tokens": 128
+    },
+    {
+      "firstFile": {
+        "end": 9,
+        "endLoc": {
+          "column": 142,
+          "line": 9,
+          "position": 909
+        },
+        "name": "lib\\brandReview.js",
+        "start": 3,
+        "startLoc": {
+          "column": 7,
+          "line": 3,
+          "position": 210
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { isStrategyDependencyReview } from './strategyDependencies.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst identity = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))\nconst WRAPPER_KEYS = ['kind', 'items', 'evaluated_on', 'next_item_id', 'malformed', 'launch_authorized']\nconst ROW_KEYS = ['id', 'title', 'status', 'issues', 'field_errors', 'next_action', 'evidence_status', 'linked_evidence', 'dependency_review', 'brand_review']",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 9,
+        "endLoc": {
+          "column": 134,
+          "line": 9,
+          "position": 907
+        },
+        "name": "lib\\customerSuccessReview.js",
+        "start": 3,
+        "startLoc": {
+          "column": 7,
+          "line": 3,
+          "position": 225
+        }
+      },
+      "tokens": 128
+    },
+    {
+      "firstFile": {
+        "end": 9,
+        "endLoc": {
+          "column": 142,
+          "line": 9,
+          "position": 909
+        },
+        "name": "lib\\brandReview.js",
+        "start": 3,
+        "startLoc": {
+          "column": 7,
+          "line": 3,
+          "position": 210
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { isStrategyDependencyReview } from './strategyDependencies.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst identity = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))\nconst WRAPPER_KEYS = ['kind', 'items', 'evaluated_on', 'next_item_id', 'malformed', 'launch_authorized']\nconst ROW_KEYS = ['id', 'title', 'status', 'issues', 'field_errors', 'next_action', 'evidence_status', 'linked_evidence', 'dependency_review', 'brand_review']",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 9,
+        "endLoc": {
+          "column": 142,
+          "line": 9,
+          "position": 890
+        },
+        "name": "lib\\marketingReview.js",
+        "start": 3,
+        "startLoc": {
+          "column": 7,
+          "line": 3,
+          "position": 191
+        }
+      },
+      "tokens": 128
+    },
+    {
+      "firstFile": {
+        "end": 9,
+        "endLoc": {
+          "column": 142,
+          "line": 9,
+          "position": 909
+        },
+        "name": "lib\\brandReview.js",
+        "start": 3,
+        "startLoc": {
+          "column": 7,
+          "line": 3,
+          "position": 210
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { isStrategyDependencyReview } from './strategyDependencies.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst identity = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))\nconst WRAPPER_KEYS = ['kind', 'items', 'evaluated_on', 'next_item_id', 'malformed', 'launch_authorized']\nconst ROW_KEYS = ['id', 'title', 'status', 'issues', 'field_errors', 'next_action', 'evidence_status', 'linked_evidence', 'dependency_review', 'brand_review']",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 9,
+        "endLoc": {
+          "column": 134,
+          "line": 9,
+          "position": 857
+        },
+        "name": "lib\\salesReview.js",
+        "start": 3,
+        "startLoc": {
+          "column": 7,
+          "line": 3,
+          "position": 171
+        }
+      },
+      "tokens": 128
+    },
+    {
+      "firstFile": {
+        "end": 9,
+        "endLoc": {
+          "column": 142,
+          "line": 9,
+          "position": 909
+        },
+        "name": "lib\\brandReview.js",
+        "start": 3,
+        "startLoc": {
+          "column": 7,
+          "line": 3,
+          "position": 210
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { isStrategyDependencyReview } from './strategyDependencies.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst identity = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))\nconst WRAPPER_KEYS = ['kind', 'items', 'evaluated_on', 'next_item_id', 'malformed', 'launch_authorized']\nconst ROW_KEYS = ['id', 'title', 'status', 'issues', 'field_errors', 'next_action', 'evidence_status', 'linked_evidence', 'dependency_review', 'brand_review']",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 9,
+        "endLoc": {
+          "column": 134,
+          "line": 9,
+          "position": 892
+        },
+        "name": "lib\\valueStreamsReview.js",
+        "start": 3,
+        "startLoc": {
+          "column": 7,
+          "line": 3,
+          "position": 210
+        }
+      },
+      "tokens": 128
+    },
+    {
+      "firstFile": {
+        "end": 45,
+        "endLoc": {
+          "column": 6,
+          "line": 45,
+          "position": 5471
+        },
+        "name": "lib\\brandReview.js",
+        "start": 34,
+        "startLoc": {
+          "column": 126,
+          "line": 34,
+          "position": 4180
+        }
+      },
+      "format": "javascript",
+      "fragment": "    || !Array.isArray(value.items) || value.items.length > 50 || new Set(value.items.map(row => row?.id)).size !== value.items.length\n    || !(value.next_item_id === null || (identity(value.next_item_id) && value.items.some(row => row?.id === value.next_item_id)))) return false\n  return value.items.every(row => exact(row, ROW_KEYS) && identity(row.id) && typeof row.title === 'string' && row.title.length <= 2000\n    && ['needs_input', 'needs_review'].includes(row.status) && typeof row.next_action === 'string'\n    && Array.isArray(row.issues) && new Set(row.issues).size === row.issues.length && row.issues.every(issue => ISSUES.has(issue))\n    && object(row.field_errors) && Object.entries(row.field_errors).every(([key, error]) => FIELDS.has(key) && typeof error === 'string')\n    && row.status === (Object.keys(row.field_errors).length ? 'needs_input' : 'needs_review')\n    && EVIDENCE_STATUSES.includes(row.evidence_status) && isEvidenceRecords(row.linked_evidence, 20)\n    && (row.evidence_status === 'unlinked' ? !row.linked_evidence.length : row.evidence_status === 'unavailable' || row.linked_evidence.length > 0)\n    && (row.evidence_status !== 'current' || row.linked_evidence.every(source => source.condition === 'current' && ['DIRECT', 'BEHAVIORAL'].includes(source.strength) && source.collected_at !== null && source.stale_at !== null))\n    && isStrategyDependencyReview(row.dependency_review)\n    && isBrandConditions(row.brand_review, value.evaluated_on, row.issues, row.field_errors))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 66,
+        "endLoc": {
+          "column": 6,
+          "line": 66,
+          "position": 8005
+        },
+        "name": "lib\\channelsReview.js",
+        "start": 55,
+        "startLoc": {
+          "column": 126,
+          "line": 55,
+          "position": 6714
+        }
+      },
+      "tokens": 301
+    },
+    {
+      "firstFile": {
+        "end": 45,
+        "endLoc": {
+          "column": 6,
+          "line": 45,
+          "position": 5471
+        },
+        "name": "lib\\brandReview.js",
+        "start": 34,
+        "startLoc": {
+          "column": 126,
+          "line": 34,
+          "position": 4180
+        }
+      },
+      "format": "javascript",
+      "fragment": "    || !Array.isArray(value.items) || value.items.length > 50 || new Set(value.items.map(row => row?.id)).size !== value.items.length\n    || !(value.next_item_id === null || (identity(value.next_item_id) && value.items.some(row => row?.id === value.next_item_id)))) return false\n  return value.items.every(row => exact(row, ROW_KEYS) && identity(row.id) && typeof row.title === 'string' && row.title.length <= 2000\n    && ['needs_input', 'needs_review'].includes(row.status) && typeof row.next_action === 'string'\n    && Array.isArray(row.issues) && new Set(row.issues).size === row.issues.length && row.issues.every(issue => ISSUES.has(issue))\n    && object(row.field_errors) && Object.entries(row.field_errors).every(([key, error]) => FIELDS.has(key) && typeof error === 'string')\n    && row.status === (Object.keys(row.field_errors).length ? 'needs_input' : 'needs_review')\n    && EVIDENCE_STATUSES.includes(row.evidence_status) && isEvidenceRecords(row.linked_evidence, 20)\n    && (row.evidence_status === 'unlinked' ? !row.linked_evidence.length : row.evidence_status === 'unavailable' || row.linked_evidence.length > 0)\n    && (row.evidence_status !== 'current' || row.linked_evidence.every(source => source.condition === 'current' && ['DIRECT', 'BEHAVIORAL'].includes(source.strength) && source.collected_at !== null && source.stale_at !== null))\n    && isStrategyDependencyReview(row.dependency_review)\n    && isBrandConditions(row.brand_review, value.evaluated_on, row.issues, row.field_errors))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 99,
+        "endLoc": {
+          "column": 4,
+          "line": 99,
+          "position": 11085
+        },
+        "name": "lib\\customerSuccessReview.js",
+        "start": 88,
+        "startLoc": {
+          "column": 122,
+          "line": 88,
+          "position": 9830
+        }
+      },
+      "tokens": 301
+    },
+    {
+      "firstFile": {
+        "end": 45,
+        "endLoc": {
+          "column": 6,
+          "line": 45,
+          "position": 5471
+        },
+        "name": "lib\\brandReview.js",
+        "start": 34,
+        "startLoc": {
+          "column": 126,
+          "line": 34,
+          "position": 4180
+        }
+      },
+      "format": "javascript",
+      "fragment": "    || !Array.isArray(value.items) || value.items.length > 50 || new Set(value.items.map(row => row?.id)).size !== value.items.length\n    || !(value.next_item_id === null || (identity(value.next_item_id) && value.items.some(row => row?.id === value.next_item_id)))) return false\n  return value.items.every(row => exact(row, ROW_KEYS) && identity(row.id) && typeof row.title === 'string' && row.title.length <= 2000\n    && ['needs_input', 'needs_review'].includes(row.status) && typeof row.next_action === 'string'\n    && Array.isArray(row.issues) && new Set(row.issues).size === row.issues.length && row.issues.every(issue => ISSUES.has(issue))\n    && object(row.field_errors) && Object.entries(row.field_errors).every(([key, error]) => FIELDS.has(key) && typeof error === 'string')\n    && row.status === (Object.keys(row.field_errors).length ? 'needs_input' : 'needs_review')\n    && EVIDENCE_STATUSES.includes(row.evidence_status) && isEvidenceRecords(row.linked_evidence, 20)\n    && (row.evidence_status === 'unlinked' ? !row.linked_evidence.length : row.evidence_status === 'unavailable' || row.linked_evidence.length > 0)\n    && (row.evidence_status !== 'current' || row.linked_evidence.every(source => source.condition === 'current' && ['DIRECT', 'BEHAVIORAL'].includes(source.strength) && source.collected_at !== null && source.stale_at !== null))\n    && isStrategyDependencyReview(row.dependency_review)\n    && isBrandConditions(row.brand_review, value.evaluated_on, row.issues, row.field_errors))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 59,
+        "endLoc": {
+          "column": 6,
+          "line": 59,
+          "position": 6910
+        },
+        "name": "lib\\marketingReview.js",
+        "start": 48,
+        "startLoc": {
+          "column": 126,
+          "line": 48,
+          "position": 5619
+        }
+      },
+      "tokens": 301
+    },
+    {
+      "firstFile": {
+        "end": 45,
+        "endLoc": {
+          "column": 6,
+          "line": 45,
+          "position": 5471
+        },
+        "name": "lib\\brandReview.js",
+        "start": 34,
+        "startLoc": {
+          "column": 126,
+          "line": 34,
+          "position": 4180
+        }
+      },
+      "format": "javascript",
+      "fragment": "    || !Array.isArray(value.items) || value.items.length > 50 || new Set(value.items.map(row => row?.id)).size !== value.items.length\n    || !(value.next_item_id === null || (identity(value.next_item_id) && value.items.some(row => row?.id === value.next_item_id)))) return false\n  return value.items.every(row => exact(row, ROW_KEYS) && identity(row.id) && typeof row.title === 'string' && row.title.length <= 2000\n    && ['needs_input', 'needs_review'].includes(row.status) && typeof row.next_action === 'string'\n    && Array.isArray(row.issues) && new Set(row.issues).size === row.issues.length && row.issues.every(issue => ISSUES.has(issue))\n    && object(row.field_errors) && Object.entries(row.field_errors).every(([key, error]) => FIELDS.has(key) && typeof error === 'string')\n    && row.status === (Object.keys(row.field_errors).length ? 'needs_input' : 'needs_review')\n    && EVIDENCE_STATUSES.includes(row.evidence_status) && isEvidenceRecords(row.linked_evidence, 20)\n    && (row.evidence_status === 'unlinked' ? !row.linked_evidence.length : row.evidence_status === 'unavailable' || row.linked_evidence.length > 0)\n    && (row.evidence_status !== 'current' || row.linked_evidence.every(source => source.condition === 'current' && ['DIRECT', 'BEHAVIORAL'].includes(source.strength) && source.collected_at !== null && source.stale_at !== null))\n    && isStrategyDependencyReview(row.dependency_review)\n    && isBrandConditions(row.brand_review, value.evaluated_on, row.issues, row.field_errors))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 100,
+        "endLoc": {
+          "column": 4,
+          "line": 100,
+          "position": 11902
+        },
+        "name": "lib\\salesReview.js",
+        "start": 89,
+        "startLoc": {
+          "column": 124,
+          "line": 89,
+          "position": 10637
+        }
+      },
+      "tokens": 301
+    },
+    {
+      "firstFile": {
+        "end": 16,
+        "endLoc": {
+          "column": 5,
+          "line": 16,
+          "position": 1461
+        },
+        "name": "lib\\businessModelOfferingSources.js",
+        "start": 11,
+        "startLoc": {
+          "column": 14,
+          "line": 11,
+          "position": 958
+        }
+      },
+      "format": "javascript",
+      "fragment": "const ENUMS = {\n  applicability: ['active_internally', 'partner_provided', 'outsourced', 'automated', 'planned', 'experimenting', 'deliberately_deferred', 'not_applicable', 'unknown'],\n  finding: ['unknown', 'supports', 'mixed', 'contradicts'], lifecycle_stage: ['unknown', 'planned', 'pilot', 'active', 'deprecating', 'retired'],\n  evidence_status: ['unlinked', 'unavailable', 'stale', 'undated', 'weak', 'changed', 'current'], value_status: ['unlinked', 'unavailable', 'changed', 'needs_review', 'current'],\n}\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 32,
+        "endLoc": {
+          "column": 2,
+          "line": 32,
+          "position": 2274
+        },
+        "name": "lib\\businessModelOfferingSources.test.js",
+        "start": 27,
+        "startLoc": {
+          "column": 46,
+          "line": 27,
+          "position": 1774
+        }
+      },
+      "tokens": 84
+    },
+    {
+      "firstFile": {
+        "end": 22,
+        "endLoc": {
+          "column": 15,
+          "line": 22,
+          "position": 2068
+        },
+        "name": "lib\\businessModelOfferingSources.js",
+        "start": 14,
+        "startLoc": {
+          "column": 110,
+          "line": 14,
+          "position": 1385
+        }
+      },
+      "format": "javascript",
+      "fragment": "  evidence_status: ['unlinked', 'unavailable', 'stale', 'undated', 'weak', 'changed', 'current'], value_status: ['unlinked', 'unavailable', 'changed', 'needs_review', 'current'],\n}\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst validLinks = (links, numeric) => Array.isArray(links) && links.length <= (numeric ? 20 : 50)\n  && links.every(link => object(link) && Object.keys(link).every(key => ['id', 'basis'].includes(key))\n    && (numeric ? Number.isSafeInteger(link.id) && link.id > 0 && link.id <= 2_147_483_647 : typeof link.id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(link.id))\n    && typeof link.basis === 'string' && /^[a-f0-9]{64}$/.test(link.basis))\n  && new Set(links.map(link => link.id)).size === links.length\nexport function isOfferingOptions(options) {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 28,
+        "endLoc": {
+          "column": 15,
+          "line": 28,
+          "position": 2082
+        },
+        "name": "lib\\offeringValueSources.js",
+        "start": 19,
+        "startLoc": {
+          "column": 17,
+          "line": 19,
+          "position": 1398
+        }
+      },
+      "tokens": 177
+    },
+    {
+      "firstFile": {
+        "end": 41,
+        "endLoc": {
+          "column": 1,
+          "line": 41,
+          "position": 3648
+        },
+        "name": "lib\\businessModelOfferingSources.js",
+        "start": 36,
+        "startLoc": {
+          "column": 24,
+          "line": 36,
+          "position": 3349
+        }
+      },
+      "format": "javascript",
+      "fragment": "  if (!isOfferingOptions([option])) return links\n  const existing = links.some(link => link.id === option.id)\n  if (!existing && links.length >= 50) return links\n  const reviewed = { id: option.id, basis: option.basis }\n  return existing ? links.map(link => link.id === option.id ? reviewed : link) : [...links, reviewed]\n}",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 48,
+        "endLoc": {
+          "column": 1,
+          "line": 48,
+          "position": 3534
+        },
+        "name": "lib\\offeringValueSources.js",
+        "start": 43,
+        "startLoc": {
+          "column": 21,
+          "line": 43,
+          "position": 3235
+        }
+      },
+      "tokens": 83
+    },
+    {
+      "firstFile": {
+        "end": 29,
+        "endLoc": {
+          "column": 59,
+          "line": 29,
+          "position": 2004
+        },
+        "name": "lib\\businessModelOfferingSources.test.js",
+        "start": 24,
+        "startLoc": {
+          "column": 170,
+          "line": 24,
+          "position": 1704
+        }
+      },
+      "format": "javascript",
+      "fragment": "    [{ ...option, preview: { ...option.preview, id: 'different' } }], [{ ...option, preview: { ...option.preview, title: 'different' } }]]) assert.equal(isOfferingOptions(malformed), false)\n})\n\nfor (const [field, allowed] of Object.entries({\n  applicability: ['active_internally', 'partner_provided', 'outsourced', 'automated', 'planned', 'experimenting', 'deliberately_deferred', 'not_applicable', 'unknown'],\n  finding: ['unknown', 'supports', 'mixed', 'contradicts'], lifecycle_stage: ['unknown', 'planned', 'pilot', 'active', 'deprecating', 'retired'],",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 46,
+        "endLoc": {
+          "column": 59,
+          "line": 46,
+          "position": 3489
+        },
+        "name": "lib\\offeringValueSources.test.js",
+        "start": 41,
+        "startLoc": {
+          "column": 167,
+          "line": 41,
+          "position": 3189
+        }
+      },
+      "tokens": 56
+    },
+    {
+      "firstFile": {
+        "end": 83,
+        "endLoc": {
+          "column": 5,
+          "line": 83,
+          "position": 5474
+        },
+        "name": "lib\\businessModelOfferingSources.test.js",
+        "start": 78,
+        "startLoc": {
+          "column": 43,
+          "line": 78,
+          "position": 5285
+        }
+      },
+      "format": "javascript",
+      "fragment": "  for (const key of OFFERING_CONTEXT_FIELDS) assert.ok(facts.some(([field]) => field === key))\n  assert.equal(JSON.stringify(facts).includes('hidden'), false)\n  assert.equal(JSON.stringify(facts).includes('opaque'), false)\n})\n\ntest('business model picker fences stale responses and locks acknowledgment on unsafe refresh', () => {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 47,
+        "endLoc": {
+          "column": 5,
+          "line": 47,
+          "position": 5032
+        },
+        "name": "lib\\competitionMarketSources.test.js",
+        "start": 43,
+        "startLoc": {
+          "column": 44,
+          "line": 43,
+          "position": 4844
+        }
+      },
+      "tokens": 60
+    },
+    {
+      "firstFile": {
+        "end": 83,
+        "endLoc": {
+          "column": 5,
+          "line": 83,
+          "position": 5474
+        },
+        "name": "lib\\businessModelOfferingSources.test.js",
+        "start": 78,
+        "startLoc": {
+          "column": 43,
+          "line": 78,
+          "position": 5285
+        }
+      },
+      "format": "javascript",
+      "fragment": "  for (const key of OFFERING_CONTEXT_FIELDS) assert.ok(facts.some(([field]) => field === key))\n  assert.equal(JSON.stringify(facts).includes('hidden'), false)\n  assert.equal(JSON.stringify(facts).includes('opaque'), false)\n})\n\ntest('business model picker fences stale responses and locks acknowledgment on unsafe refresh', () => {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 91,
+        "endLoc": {
+          "column": 5,
+          "line": 91,
+          "position": 6392
+        },
+        "name": "lib\\offeringValueSources.test.js",
+        "start": 86,
+        "startLoc": {
+          "column": 40,
+          "line": 86,
+          "position": 6203
+        }
+      },
+      "tokens": 60
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 535
+        },
+        "name": "lib\\capabilitiesAssetsReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 76
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\nconst object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)\nconst exact=(value,keys)=>object(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key))\nconst states=new Set(['unknown','planned','reported_in_place','needs_change','mixed','not_applicable'])\nconst date=value=>value===null||typeof value==='string'&&/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&!Number.isNaN(Date.parse(`${value}T00:00:00Z`))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 8,
+        "endLoc": {
+          "column": 5,
+          "line": 8,
+          "position": 629
+        },
+        "name": "lib\\organisationPeopleReview.js",
+        "start": 3,
+        "startLoc": {
+          "column": 0,
+          "line": 3,
+          "position": 142
+        }
+      },
+      "tokens": 98
+    },
+    {
+      "firstFile": {
+        "end": 15,
+        "endLoc": {
+          "column": 12,
+          "line": 15,
+          "position": 1087
+        },
+        "name": "lib\\dataKnowledgeContract.js",
+        "start": 9,
+        "startLoc": {
+          "column": 35,
+          "line": 9,
+          "position": 650
+        }
+      },
+      "format": "javascript",
+      "fragment": "export const DATA_KNOWLEDGE_STATES = ['unknown', 'planned', 'reported_in_place', 'needs_change', 'mixed', 'not_applicable']\nconst stateLabels = {\n  unknown: ['Not established', 'Nog niet vastgesteld'], planned: ['Planned', 'Gepland'],\n  reported_in_place: ['Reported in place', 'Gemeld als aanwezig'], needs_change: ['Change needed', 'Aanpassing nodig'],\n  mixed: ['Mixed report', 'Gemengd beeld'], not_applicable: ['Not applicable', 'Niet van toepassing'],\n}\nexport const DATA_KNOWLEDGE_ENUMS = Object.fromEntries(DATA_KNOWLEDGE_AREAS.map(area => [`${area}_state`, Object.fromEntries(DATA_KNOWLEDGE_STATES.map(state => [state, stateLabels[state]]))]))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 15,
+        "endLoc": {
+          "column": 12,
+          "line": 15,
+          "position": 1141
+        },
+        "name": "lib\\ipInnovationContract.js",
+        "start": 9,
+        "startLoc": {
+          "column": 34,
+          "line": 9,
+          "position": 704
+        }
+      },
+      "tokens": 69
+    },
+    {
+      "firstFile": {
+        "end": 30,
+        "endLoc": {
+          "column": 73,
+          "line": 30,
+          "position": 3753
+        },
+        "name": "lib\\dataKnowledgeReview.js",
+        "start": 25,
+        "startLoc": {
+          "column": 101,
+          "line": 25,
+          "position": 3128
+        }
+      },
+      "format": "javascript",
+      "fragment": "    && Array.isArray(value.items) && value.items.length <= 50 && new Set(value.items.map(row => row?.id)).size === value.items.length\n    && (value.next_item_id === null || value.items.some(row => row.id === value.next_item_id))\n    && value.items.every(row => exact(row, keys) && typeof row.id === 'string' && typeof row.title === 'string'\n      && ['needs_input', 'needs_review'].includes(row.status) && typeof row.next_action === 'string' && Array.isArray(row.issues) && row.issues.every(issue => typeof issue === 'string')\n      && object(row.field_errors) && evidence({ evidence_status: row.evidence_status, linked_evidence: row.linked_evidence })\n      && isStrategyDependencyReview(row.dependency_review) && review(row.data_knowledge_review))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 23,
+        "endLoc": {
+          "column": 70,
+          "line": 23,
+          "position": 3391
+        },
+        "name": "lib\\technologyArchitectureReview.js",
+        "start": 20,
+        "startLoc": {
+          "column": 40,
+          "line": 20,
+          "position": 2826
+        }
+      },
+      "tokens": 144
+    },
+    {
+      "firstFile": {
+        "end": 18,
+        "endLoc": {
+          "column": 31,
+          "line": 18,
+          "position": 1639
+        },
+        "name": "lib\\discoveryDraft.test.js",
+        "start": 13,
+        "startLoc": {
+          "column": 109,
+          "line": 13,
+          "position": 1362
+        }
+      },
+      "format": "javascript",
+      "fragment": "    { key: 'transition_intent', label: 'Direction', kind: 'select', options: [{ value: 'grow', label: 'Grow' }] },\n    { key: 'dependency_relation_ids', label: 'Related components', kind: 'component_relation_links' },\n  ] }] }\n  assert.equal(isDiscoverySchema(input), true)\n  assert.equal(isDiscoverySchema({ ...input, register_type: 'problem' }), false)\n  const saved = { items: [{ id: 'plan', title: 'Maintain access', transition_intent: 'grow', dependency_relation_ids: ['relation-1'] }] }",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 31,
+        "endLoc": {
+          "column": 31,
+          "line": 31,
+          "position": 2696
+        },
+        "name": "lib\\discoveryDraft.test.js",
+        "start": 26,
+        "startLoc": {
+          "column": 130,
+          "line": 26,
+          "position": 2419
+        }
+      },
+      "tokens": 61
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 448
+        },
+        "name": "lib\\ethicsImpactReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\n\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))\nconst recordTypes = new Set(['plan', 'reported_concern', 'reported_review', 'reported_outcome'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 448
+        },
+        "name": "lib\\legalComplianceReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "tokens": 84
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 448
+        },
+        "name": "lib\\ethicsImpactReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\n\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))\nconst recordTypes = new Set(['plan', 'reported_concern', 'reported_review', 'reported_outcome'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 448
+        },
+        "name": "lib\\ownershipRightsReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "tokens": 84
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 448
+        },
+        "name": "lib\\ethicsImpactReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\n\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))\nconst recordTypes = new Set(['plan', 'reported_concern', 'reported_review', 'reported_outcome'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 447
+        },
+        "name": "lib\\performanceLearningReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "tokens": 84
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 448
+        },
+        "name": "lib\\ethicsImpactReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\n\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))\nconst recordTypes = new Set(['plan', 'reported_concern', 'reported_review', 'reported_outcome'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 448
+        },
+        "name": "lib\\physicalFootprintReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "tokens": 84
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 448
+        },
+        "name": "lib\\ethicsImpactReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\n\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))\nconst recordTypes = new Set(['plan', 'reported_concern', 'reported_review', 'reported_outcome'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 447
+        },
+        "name": "lib\\riskControlReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "tokens": 84
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 448
+        },
+        "name": "lib\\ethicsImpactReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\n\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))\nconst recordTypes = new Set(['plan', 'reported_concern', 'reported_review', 'reported_outcome'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 448
+        },
+        "name": "lib\\scalingLifecycleReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "tokens": 84
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 448
+        },
+        "name": "lib\\ethicsImpactReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { validComparisonDate } from './alternativeComparisons.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\n\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))\nconst recordTypes = new Set(['plan', 'reported_concern', 'reported_review', 'reported_outcome'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 448
+        },
+        "name": "lib\\securityPrivacyReview.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "tokens": 84
+    },
+    {
+      "firstFile": {
+        "end": 43,
+        "endLoc": {
+          "column": 15,
+          "line": 43,
+          "position": 1882
+        },
+        "name": "lib\\foundationDrafts.js",
+        "start": 34,
+        "startLoc": {
+          "column": 0,
+          "line": 34,
+          "position": 1458
+        }
+      },
+      "format": "javascript",
+      "fragment": "function sameValue(left, right) {\n  if (Object.is(left, right)) return true\n  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false\n  if (Array.isArray(left) !== Array.isArray(right)) return false\n  const keys = Object.keys(left)\n  return keys.length === Object.keys(right).length\n    && keys.every(key => Object.hasOwn(right, key) && sameValue(left[key], right[key]))\n}\n\nexport function isFoundationDraftDirty(draft) {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 13,
+        "endLoc": {
+          "column": 15,
+          "line": 13,
+          "position": 551
+        },
+        "name": "lib\\ventureBuilderDrafts.js",
+        "start": 4,
+        "startLoc": {
+          "column": 0,
+          "line": 4,
+          "position": 127
+        }
+      },
+      "tokens": 113
+    },
+    {
+      "firstFile": {
+        "end": 19,
+        "endLoc": {
+          "column": 15,
+          "line": 19,
+          "position": 1616
+        },
+        "name": "lib\\legalComplianceReview.js",
+        "start": 11,
+        "startLoc": {
+          "column": 138,
+          "line": 11,
+          "position": 1236
+        }
+      },
+      "format": "javascript",
+      "fragment": "const states = new Set(['unknown', 'researching', 'planned', 'in_progress', 'reported_complete', 'changed', 'overdue_reported', 'disputed'])\n\nfunction validSource(value) {\n  return exact(value, ['evidence_status', 'linked_evidence']) && EVIDENCE_STATUSES.includes(value.evidence_status)\n    && isEvidenceRecords(value.linked_evidence, 20)\n    && (value.evidence_status === 'unlinked' ? value.linked_evidence.length === 0 : value.evidence_status === 'unavailable' || value.linked_evidence.length > 0)\n}\n\nexport function isLegalComplianceReview(value) {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 19,
+        "endLoc": {
+          "column": 15,
+          "line": 19,
+          "position": 1224
+        },
+        "name": "lib\\ownershipRightsReview.js",
+        "start": 10,
+        "startLoc": {
+          "column": 120,
+          "line": 10,
+          "position": 838
+        }
+      },
+      "tokens": 70
+    },
+    {
+      "firstFile": {
+        "end": 19,
+        "endLoc": {
+          "column": 15,
+          "line": 19,
+          "position": 1616
+        },
+        "name": "lib\\legalComplianceReview.js",
+        "start": 11,
+        "startLoc": {
+          "column": 138,
+          "line": 11,
+          "position": 1236
+        }
+      },
+      "format": "javascript",
+      "fragment": "const states = new Set(['unknown', 'researching', 'planned', 'in_progress', 'reported_complete', 'changed', 'overdue_reported', 'disputed'])\n\nfunction validSource(value) {\n  return exact(value, ['evidence_status', 'linked_evidence']) && EVIDENCE_STATUSES.includes(value.evidence_status)\n    && isEvidenceRecords(value.linked_evidence, 20)\n    && (value.evidence_status === 'unlinked' ? value.linked_evidence.length === 0 : value.evidence_status === 'unavailable' || value.linked_evidence.length > 0)\n}\n\nexport function isLegalComplianceReview(value) {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 20,
+        "endLoc": {
+          "column": 15,
+          "line": 20,
+          "position": 1570
+        },
+        "name": "lib\\scalingLifecycleReview.js",
+        "start": 12,
+        "startLoc": {
+          "column": 160,
+          "line": 12,
+          "position": 1190
+        }
+      },
+      "tokens": 70
+    },
+    {
+      "firstFile": {
+        "end": 19,
+        "endLoc": {
+          "column": 15,
+          "line": 19,
+          "position": 1616
+        },
+        "name": "lib\\legalComplianceReview.js",
+        "start": 11,
+        "startLoc": {
+          "column": 138,
+          "line": 11,
+          "position": 1236
+        }
+      },
+      "format": "javascript",
+      "fragment": "const states = new Set(['unknown', 'researching', 'planned', 'in_progress', 'reported_complete', 'changed', 'overdue_reported', 'disputed'])\n\nfunction validSource(value) {\n  return exact(value, ['evidence_status', 'linked_evidence']) && EVIDENCE_STATUSES.includes(value.evidence_status)\n    && isEvidenceRecords(value.linked_evidence, 20)\n    && (value.evidence_status === 'unlinked' ? value.linked_evidence.length === 0 : value.evidence_status === 'unavailable' || value.linked_evidence.length > 0)\n}\n\nexport function isLegalComplianceReview(value) {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 18,
+        "endLoc": {
+          "column": 15,
+          "line": 18,
+          "position": 1097
+        },
+        "name": "lib\\securityPrivacyReview.js",
+        "start": 9,
+        "startLoc": {
+          "column": 74,
+          "line": 9,
+          "position": 711
+        }
+      },
+      "tokens": 70
+    },
+    {
+      "firstFile": {
+        "end": 42,
+        "endLoc": {
+          "column": 61,
+          "line": 42,
+          "position": 4472
+        },
+        "name": "lib\\legalComplianceReview.js",
+        "start": 35,
+        "startLoc": {
+          "column": 68,
+          "line": 35,
+          "position": 3766
+        }
+      },
+      "format": "javascript",
+      "fragment": "    && new Set(value.items.map(row => row?.id)).size === value.items.length\n    && (value.next_item_id === null || (identity(value.next_item_id) && value.items.some(row => row.id === value.next_item_id)))\n    && value.items.every(row => exact(row, common) && identity(row.id) && typeof row.title === 'string'\n      && ['needs_input', 'needs_review'].includes(row.status) && typeof row.next_action === 'string'\n      && Array.isArray(row.issues) && row.issues.every(issue => typeof issue === 'string') && object(row.field_errors)\n      && Object.values(row.field_errors).every(error => typeof error === 'string')\n      && validSource({ evidence_status: row.evidence_status, linked_evidence: row.linked_evidence })\n      && isStrategyDependencyReview(row.dependency_review) && isLegalComplianceReview(row.legal_compliance_review))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 46,
+        "endLoc": {
+          "column": 61,
+          "line": 46,
+          "position": 3718
+        },
+        "name": "lib\\ownershipRightsReview.js",
+        "start": 39,
+        "startLoc": {
+          "column": 68,
+          "line": 39,
+          "position": 3012
+        }
+      },
+      "tokens": 159
+    },
+    {
+      "firstFile": {
+        "end": 42,
+        "endLoc": {
+          "column": 61,
+          "line": 42,
+          "position": 4472
+        },
+        "name": "lib\\legalComplianceReview.js",
+        "start": 35,
+        "startLoc": {
+          "column": 68,
+          "line": 35,
+          "position": 3766
+        }
+      },
+      "format": "javascript",
+      "fragment": "    && new Set(value.items.map(row => row?.id)).size === value.items.length\n    && (value.next_item_id === null || (identity(value.next_item_id) && value.items.some(row => row.id === value.next_item_id)))\n    && value.items.every(row => exact(row, common) && identity(row.id) && typeof row.title === 'string'\n      && ['needs_input', 'needs_review'].includes(row.status) && typeof row.next_action === 'string'\n      && Array.isArray(row.issues) && row.issues.every(issue => typeof issue === 'string') && object(row.field_errors)\n      && Object.values(row.field_errors).every(error => typeof error === 'string')\n      && validSource({ evidence_status: row.evidence_status, linked_evidence: row.linked_evidence })\n      && isStrategyDependencyReview(row.dependency_review) && isLegalComplianceReview(row.legal_compliance_review))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 33,
+        "endLoc": {
+          "column": 61,
+          "line": 33,
+          "position": 3188
+        },
+        "name": "lib\\performanceLearningReview.js",
+        "start": 26,
+        "startLoc": {
+          "column": 68,
+          "line": 26,
+          "position": 2488
+        }
+      },
+      "tokens": 159
+    },
+    {
+      "firstFile": {
+        "end": 42,
+        "endLoc": {
+          "column": 61,
+          "line": 42,
+          "position": 4472
+        },
+        "name": "lib\\legalComplianceReview.js",
+        "start": 35,
+        "startLoc": {
+          "column": 68,
+          "line": 35,
+          "position": 3766
+        }
+      },
+      "format": "javascript",
+      "fragment": "    && new Set(value.items.map(row => row?.id)).size === value.items.length\n    && (value.next_item_id === null || (identity(value.next_item_id) && value.items.some(row => row.id === value.next_item_id)))\n    && value.items.every(row => exact(row, common) && identity(row.id) && typeof row.title === 'string'\n      && ['needs_input', 'needs_review'].includes(row.status) && typeof row.next_action === 'string'\n      && Array.isArray(row.issues) && row.issues.every(issue => typeof issue === 'string') && object(row.field_errors)\n      && Object.values(row.field_errors).every(error => typeof error === 'string')\n      && validSource({ evidence_status: row.evidence_status, linked_evidence: row.linked_evidence })\n      && isStrategyDependencyReview(row.dependency_review) && isLegalComplianceReview(row.legal_compliance_review))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 38,
+        "endLoc": {
+          "column": 61,
+          "line": 38,
+          "position": 3890
+        },
+        "name": "lib\\physicalFootprintReview.js",
+        "start": 33,
+        "startLoc": {
+          "column": 126,
+          "line": 33,
+          "position": 3196
+        }
+      },
+      "tokens": 159
+    },
+    {
+      "firstFile": {
+        "end": 40,
+        "endLoc": {
+          "column": 16,
+          "line": 40,
+          "position": 4243
+        },
+        "name": "lib\\legalComplianceReview.js",
+        "start": 35,
+        "startLoc": {
+          "column": 68,
+          "line": 35,
+          "position": 3766
+        }
+      },
+      "format": "javascript",
+      "fragment": "    && new Set(value.items.map(row => row?.id)).size === value.items.length\n    && (value.next_item_id === null || (identity(value.next_item_id) && value.items.some(row => row.id === value.next_item_id)))\n    && value.items.every(row => exact(row, common) && identity(row.id) && typeof row.title === 'string'\n      && ['needs_input', 'needs_review'].includes(row.status) && typeof row.next_action === 'string'\n      && Array.isArray(row.issues) && row.issues.every(issue => typeof issue === 'string') && object(row.field_errors)\n      && Object.values(row.field_errors).every(error => typeof error === 'string')",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 45,
+        "endLoc": {
+          "column": 44,
+          "line": 45,
+          "position": 3795
+        },
+        "name": "lib\\qualityManagementReview.js",
+        "start": 40,
+        "startLoc": {
+          "column": 68,
+          "line": 40,
+          "position": 3319
+        }
+      },
+      "tokens": 118
+    },
+    {
+      "firstFile": {
+        "end": 42,
+        "endLoc": {
+          "column": 61,
+          "line": 42,
+          "position": 4472
+        },
+        "name": "lib\\legalComplianceReview.js",
+        "start": 35,
+        "startLoc": {
+          "column": 68,
+          "line": 35,
+          "position": 3766
+        }
+      },
+      "format": "javascript",
+      "fragment": "    && new Set(value.items.map(row => row?.id)).size === value.items.length\n    && (value.next_item_id === null || (identity(value.next_item_id) && value.items.some(row => row.id === value.next_item_id)))\n    && value.items.every(row => exact(row, common) && identity(row.id) && typeof row.title === 'string'\n      && ['needs_input', 'needs_review'].includes(row.status) && typeof row.next_action === 'string'\n      && Array.isArray(row.issues) && row.issues.every(issue => typeof issue === 'string') && object(row.field_errors)\n      && Object.values(row.field_errors).every(error => typeof error === 'string')\n      && validSource({ evidence_status: row.evidence_status, linked_evidence: row.linked_evidence })\n      && isStrategyDependencyReview(row.dependency_review) && isLegalComplianceReview(row.legal_compliance_review))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 34,
+        "endLoc": {
+          "column": 61,
+          "line": 34,
+          "position": 3320
+        },
+        "name": "lib\\riskControlReview.js",
+        "start": 27,
+        "startLoc": {
+          "column": 68,
+          "line": 27,
+          "position": 2620
+        }
+      },
+      "tokens": 159
+    },
+    {
+      "firstFile": {
+        "end": 42,
+        "endLoc": {
+          "column": 61,
+          "line": 42,
+          "position": 4472
+        },
+        "name": "lib\\legalComplianceReview.js",
+        "start": 35,
+        "startLoc": {
+          "column": 68,
+          "line": 35,
+          "position": 3766
+        }
+      },
+      "format": "javascript",
+      "fragment": "    && new Set(value.items.map(row => row?.id)).size === value.items.length\n    && (value.next_item_id === null || (identity(value.next_item_id) && value.items.some(row => row.id === value.next_item_id)))\n    && value.items.every(row => exact(row, common) && identity(row.id) && typeof row.title === 'string'\n      && ['needs_input', 'needs_review'].includes(row.status) && typeof row.next_action === 'string'\n      && Array.isArray(row.issues) && row.issues.every(issue => typeof issue === 'string') && object(row.field_errors)\n      && Object.values(row.field_errors).every(error => typeof error === 'string')\n      && validSource({ evidence_status: row.evidence_status, linked_evidence: row.linked_evidence })\n      && isStrategyDependencyReview(row.dependency_review) && isLegalComplianceReview(row.legal_compliance_review))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 42,
+        "endLoc": {
+          "column": 61,
+          "line": 42,
+          "position": 4299
+        },
+        "name": "lib\\scalingLifecycleReview.js",
+        "start": 35,
+        "startLoc": {
+          "column": 68,
+          "line": 35,
+          "position": 3593
+        }
+      },
+      "tokens": 159
+    },
+    {
+      "firstFile": {
+        "end": 42,
+        "endLoc": {
+          "column": 61,
+          "line": 42,
+          "position": 4472
+        },
+        "name": "lib\\legalComplianceReview.js",
+        "start": 35,
+        "startLoc": {
+          "column": 68,
+          "line": 35,
+          "position": 3766
+        }
+      },
+      "format": "javascript",
+      "fragment": "    && new Set(value.items.map(row => row?.id)).size === value.items.length\n    && (value.next_item_id === null || (identity(value.next_item_id) && value.items.some(row => row.id === value.next_item_id)))\n    && value.items.every(row => exact(row, common) && identity(row.id) && typeof row.title === 'string'\n      && ['needs_input', 'needs_review'].includes(row.status) && typeof row.next_action === 'string'\n      && Array.isArray(row.issues) && row.issues.every(issue => typeof issue === 'string') && object(row.field_errors)\n      && Object.values(row.field_errors).every(error => typeof error === 'string')\n      && validSource({ evidence_status: row.evidence_status, linked_evidence: row.linked_evidence })\n      && isStrategyDependencyReview(row.dependency_review) && isLegalComplianceReview(row.legal_compliance_review))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 45,
+        "endLoc": {
+          "column": 61,
+          "line": 45,
+          "position": 3584
+        },
+        "name": "lib\\securityPrivacyReview.js",
+        "start": 38,
+        "startLoc": {
+          "column": 68,
+          "line": 38,
+          "position": 2878
+        }
+      },
+      "tokens": 159
+    },
+    {
+      "firstFile": {
+        "end": 145,
+        "endLoc": {
+          "column": 14,
+          "line": 145,
+          "position": 4604
+        },
+        "name": "lib\\navigation.js",
+        "start": 133,
+        "startLoc": {
+          "column": 23,
+          "line": 133,
+          "position": 4151
+        }
+      },
+      "format": "javascript",
+      "fragment": "export function getNext(path, structure, level = 'question') {\n  if (!structure.length) return {};\n  const normalized = normalizePath(path, structure);\n  const { phaseNode, tabNode, sectionNode, questionNode } =\n    resolveNormalizedNodes(normalized, structure);\n\n  if (!phaseNode || !tabNode || !sectionNode || !questionNode) {\n    return normalized;\n  }\n\n  if (level === 'phase') {\n    const pIndex = structure.findIndex((phase) => phase.id === phaseNode.id);\n    if (pIndex >= 0 && pIndex < structure.length - 1) {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 13,
+      "secondFile": {
+        "end": 206,
+        "endLoc": {
+          "column": 14,
+          "line": 206,
+          "position": 6899
+        },
+        "name": "lib\\navigation.js",
+        "start": 194,
+        "startLoc": {
+          "column": 23,
+          "line": 194,
+          "position": 6446
+        }
+      },
+      "tokens": 98
+    },
+    {
+      "firstFile": {
+        "end": 20,
+        "endLoc": {
+          "column": 1,
+          "line": 20,
+          "position": 1468
+        },
+        "name": "lib\\offeringValueSources.js",
+        "start": 14,
+        "startLoc": {
+          "column": 14,
+          "line": 14,
+          "position": 991
+        }
+      },
+      "format": "javascript",
+      "fragment": "const ENUMS = {\n  applicability: ['active_internally', 'partner_provided', 'outsourced', 'automated', 'planned', 'experimenting', 'deliberately_deferred', 'not_applicable', 'unknown'],\n  finding: ['unknown', 'supports', 'mixed', 'contradicts'],\n  test_stage: ['unknown', 'planned', 'running', 'observed'],\n  evidence_status: ['unlinked', 'unavailable', 'stale', 'undated', 'weak', 'changed', 'current'],\n  customer_status: ['unlinked', 'unavailable', 'changed', 'needs_review', 'current'],\n}",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 49,
+        "endLoc": {
+          "column": 1,
+          "line": 49,
+          "position": 3734
+        },
+        "name": "lib\\offeringValueSources.test.js",
+        "start": 44,
+        "startLoc": {
+          "column": 46,
+          "line": 44,
+          "position": 3259
+        }
+      },
+      "tokens": 80
+    },
+    {
+      "firstFile": {
+        "end": 647,
+        "endLoc": {
+          "column": 4,
+          "line": 647,
+          "position": 23134
+        },
+        "name": "lib\\operationsCopy.js",
+        "start": 598,
+        "startLoc": {
+          "column": 4,
+          "line": 598,
+          "position": 22214
+        }
+      },
+      "format": "javascript",
+      "fragment": "    ]\n  },\n  \"delivery_state\": {\n    \"unknown\": [\n      \"Not established\",\n      \"Niet vastgesteld\"\n    ],\n    \"planned\": [\n      \"Planned\",\n      \"Gepland\"\n    ],\n    \"in_progress\": [\n      \"Reported in progress\",\n      \"Gemeld in uitvoering\"\n    ],\n    \"reported_delivered\": [\n      \"Reported delivered\",\n      \"Gemeld geleverd\"\n    ],\n    \"failed\": [\n      \"Reported failed\",\n      \"Gemeld mislukt\"\n    ],\n    \"cancelled\": [\n      \"Declared cancelled\",\n      \"Opgegeven geannuleerd\"\n    ]\n  },\n  \"acceptance_state\": {\n    \"unknown\": [\n      \"Not established\",\n      \"Niet vastgesteld\"\n    ],\n    \"pending\": [\n      \"Pending acceptance\",\n      \"Acceptatie in afwachting\"\n    ],\n    \"reported_accepted\": [\n      \"Reported accepted\",\n      \"Gemeld geaccepteerd\"\n    ],\n    \"rejected\": [\n      \"Reported rejected\",\n      \"Gemeld afgewezen\"\n    ],\n    \"disputed\": [\n      \"Reported disputed\",\n      \"Gemeld betwist\"\n    ]\n  },",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 50,
+      "secondFile": {
+        "end": 657,
+        "endLoc": {
+          "column": 4,
+          "line": 657,
+          "position": 20915
+        },
+        "name": "lib\\supplyChainCopy.js",
+        "start": 608,
+        "startLoc": {
+          "column": 4,
+          "line": 608,
+          "position": 19995
+        }
+      },
+      "tokens": 99
+    },
+    {
+      "firstFile": {
+        "end": 83,
+        "endLoc": {
+          "column": 4,
+          "line": 83,
+          "position": 10042
+        },
+        "name": "lib\\operationsReview.js",
+        "start": 73,
+        "startLoc": {
+          "column": 34,
+          "line": 73,
+          "position": 8797
+        }
+      },
+      "format": "javascript",
+      "fragment": "  && ['needs_input','needs_review'].includes(row.status) && typeof row.next_action==='string'\n  && Array.isArray(row.issues) && new Set(row.issues).size===row.issues.length && row.issues.every(issue=>typeof issue==='string' && ISSUES.has(issue))\n  && object(row.field_errors) && Object.entries(row.field_errors).every(([key,error])=>FIELDS.has(key) && typeof error==='string')\n  && row.status===(Object.keys(row.field_errors).length?'needs_input':'needs_review')\n  && EVIDENCE_STATUSES.includes(row.evidence_status) && isEvidenceRecords(row.linked_evidence,20)\n  && row.linked_evidence.every(source=>exact(source,['id','basis','description','strength','condition','collected_at','stale_at']))\n  && (row.evidence_status==='unlinked'?!row.linked_evidence.length:row.evidence_status==='unavailable'||row.linked_evidence.length>0)\n  && (row.evidence_status!=='current' || row.linked_evidence.every(source=>source.condition==='current' && ['DIRECT','BEHAVIORAL'].includes(source.strength) && source.collected_at!==null && source.stale_at!==null))\n  && isStrategyDependencyReview(row.dependency_review) && exact(row.dependency_review,['status','items'])\n  && row.dependency_review.items.every(link=>exact(link,['id','type','target_component_id','target_title','status','issues']))\n  && isOperationsConditions(row.operations_review,value.evaluated_on,row.issues,row.field_errors,row.evidence_status))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 11,
+      "secondFile": {
+        "end": 95,
+        "endLoc": {
+          "column": 4,
+          "line": 95,
+          "position": 10490
+        },
+        "name": "lib\\valueStreamsReview.js",
+        "start": 85,
+        "startLoc": {
+          "column": 34,
+          "line": 85,
+          "position": 9245
+        }
+      },
+      "tokens": 297
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 5,
+          "line": 7,
+          "position": 523
+        },
+        "name": "lib\\organisationPeopleReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 76
+        }
+      },
+      "format": "javascript",
+      "fragment": "import { validComparisonDate } from './alternativeComparisons.js'\nimport { EVIDENCE_STATUSES, isEvidenceRecords } from './sourceRecords.js'\nimport { isStrategyDependencyReview } from './strategyDependencies.js'\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))\nconst states = new Set(['unknown','planned','reported_in_place','needs_change','mixed','not_applicable'])",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 8,
+        "endLoc": {
+          "column": 5,
+          "line": 8,
+          "position": 508
+        },
+        "name": "lib\\qualityManagementReview.js",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 60
+        }
+      },
+      "tokens": 84
+    },
+    {
+      "firstFile": {
+        "end": 19,
+        "endLoc": {
+          "column": 15,
+          "line": 19,
+          "position": 1224
+        },
+        "name": "lib\\ownershipRightsReview.js",
+        "start": 10,
+        "startLoc": {
+          "column": 111,
+          "line": 10,
+          "position": 829
+        }
+      },
+      "format": "javascript",
+      "fragment": "const states = new Set(['unknown', 'being_discussed', 'proposed', 'reported_agreed', 'under_review', 'disputed', 'ended'])\n\nfunction validSource(value) {\n  return exact(value, ['evidence_status', 'linked_evidence']) && EVIDENCE_STATUSES.includes(value.evidence_status)\n    && isEvidenceRecords(value.linked_evidence, 20)\n    && (value.evidence_status === 'unlinked' ? value.linked_evidence.length === 0\n      : value.evidence_status === 'unavailable' || value.linked_evidence.length > 0)\n}\n\nexport function isOwnershipRightsReview(value) {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 18,
+        "endLoc": {
+          "column": 15,
+          "line": 18,
+          "position": 1213
+        },
+        "name": "lib\\physicalFootprintReview.js",
+        "start": 10,
+        "startLoc": {
+          "column": 112,
+          "line": 10,
+          "position": 824
+        }
+      },
+      "tokens": 72
+    },
+    {
+      "firstFile": {
+        "end": 13,
+        "endLoc": {
+          "column": 15,
+          "line": 13,
+          "position": 980
+        },
+        "name": "lib\\performanceLearningReview.js",
+        "start": 5,
+        "startLoc": {
+          "column": 72,
+          "line": 5,
+          "position": 284
+        }
+      },
+      "format": "javascript",
+      "fragment": "const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)\nconst exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value,key))\nconst statuses = new Set(['not_provided','needs_input','needs_review'])\nconst validDate = value => value === null || (typeof value === 'string' && validComparisonDate(value))\nconst validSource = value => exact(value,['evidence_status','linked_evidence']) && EVIDENCE_STATUSES.includes(value.evidence_status)\n  && isEvidenceRecords(value.linked_evidence,20)\n  && (value.evidence_status === 'unlinked' ? value.linked_evidence.length === 0 : value.evidence_status === 'unavailable' ? true : value.linked_evidence.length > 0)\n\nexport function isPerformanceLearningReview(value) {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 13,
+        "endLoc": {
+          "column": 15,
+          "line": 13,
+          "position": 980
+        },
+        "name": "lib\\riskControlReview.js",
+        "start": 5,
+        "startLoc": {
+          "column": 72,
+          "line": 5,
+          "position": 284
+        }
+      },
+      "tokens": 149
+    },
+    {
+      "firstFile": {
+        "end": 17,
+        "endLoc": {
+          "column": 5,
+          "line": 17,
+          "position": 1167
+        },
+        "name": "lib\\problemSources.js",
+        "start": 12,
+        "startLoc": {
+          "column": 14,
+          "line": 12,
+          "position": 831
+        }
+      },
+      "format": "javascript",
+      "fragment": "const ENUMS = {\n  applicability: ['active_internally', 'partner_provided', 'outsourced', 'automated', 'planned', 'experimenting', 'deliberately_deferred', 'not_applicable', 'unknown'],\n  finding: ['unknown', 'supports', 'mixed', 'contradicts'],\n  evidence_status: ['unlinked', 'unavailable', 'stale', 'undated', 'weak', 'changed', 'current'],\n}\nconst object = value => value !== null && typeof value === 'object' && !Array.isArray(value)",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 43,
+        "endLoc": {
+          "column": 2,
+          "line": 43,
+          "position": 2714
+        },
+        "name": "lib\\problemSources.test.js",
+        "start": 39,
+        "startLoc": {
+          "column": 44,
+          "line": 39,
+          "position": 2383
+        }
+      },
+      "tokens": 54
+    },
+    {
+      "firstFile": {
+        "end": 23,
+        "endLoc": {
+          "column": 1,
+          "line": 23,
+          "position": 1741
+        },
+        "name": "lib\\valueCustomerSources.js",
+        "start": 17,
+        "startLoc": {
+          "column": 20,
+          "line": 17,
+          "position": 1254
+        }
+      },
+      "format": "javascript",
+      "fragment": "const PREVIEW_ENUMS = {\n  applicability: ['active_internally', 'partner_provided', 'outsourced', 'automated', 'planned', 'experimenting', 'deliberately_deferred', 'not_applicable', 'unknown'],\n  finding: ['unknown', 'supports', 'mixed', 'contradicts'],\n  funding_model: ['unknown', 'commercial', 'noncommercial', 'mixed'],\n  evidence_status: ['unlinked', 'unavailable', 'stale', 'undated', 'weak', 'changed', 'current'],\n  problem_status: ['unlinked', 'unavailable', 'changed', 'needs_review', 'current'],\n}",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 25,
+        "endLoc": {
+          "column": 1,
+          "line": 25,
+          "position": 2132
+        },
+        "name": "lib\\valueCustomerSources.test.js",
+        "start": 19,
+        "startLoc": {
+          "column": 21,
+          "line": 19,
+          "position": 1645
+        }
+      },
+      "tokens": 81
+    },
+    {
+      "firstFile": {
+        "end": 175,
+        "endLoc": {
+          "column": 7,
+          "line": 175,
+          "position": 6543
+        },
+        "name": "pages\\AIInsightsPage.jsx",
+        "start": 167,
+        "startLoc": {
+          "column": 24,
+          "line": 167,
+          "position": 6279
+        }
+      },
+      "format": "jsx",
+      "fragment": "  const { t } = useI18n();\n  return (\n    <div className=\"ai7-page\">\n    <div className=\"ai7-bg\" />\n    <div className=\"ai7-container\" style={{\n      display: \"flex\", flexDirection: \"column\", alignItems: \"center\",\n      justifyContent: \"center\", minHeight: \"60vh\", gap: 16\n    }}>\n      <Loader2 className=\"animate-spin\" style={{ width: 40, height: 40, color: \"#a855f7\" }} />",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 198,
+        "endLoc": {
+          "column": 7,
+          "line": 198,
+          "position": 7571
+        },
+        "name": "pages\\AIInsightsPage.jsx",
+        "start": 190,
+        "startLoc": {
+          "column": 88,
+          "line": 190,
+          "position": 7307
+        }
+      },
+      "tokens": 56
+    },
+    {
+      "firstFile": {
+        "end": 797,
+        "endLoc": {
+          "column": 20,
+          "line": 797,
+          "position": 32755
+        },
+        "name": "pages\\AIInsightsPage.jsx",
+        "start": 791,
+        "startLoc": {
+          "column": 166,
+          "line": 791,
+          "position": 32531
+        }
+      },
+      "format": "jsx",
+      "fragment": "            { label: t('insights.yourScore'),      data: entSeries,   borderColor: \"#087f75\", backgroundColor: \"rgba(8,127,117,0.15)\", pointBackgroundColor: \"#087f75\", pointRadius: 3, borderWidth: 2 },\n          ],\n        },\n        options: { ...radarOptions, plugins: { legend: { display: true, labels: { color: \"#536775\", font: { size: 13 } } } } },\n      });\n    }\n    if (expandedPane === \"ven\" && venFullRef.current && !fullCharts.current.ven) {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 809,
+        "endLoc": {
+          "column": 20,
+          "line": 809,
+          "position": 33410
+        },
+        "name": "pages\\AIInsightsPage.jsx",
+        "start": 803,
+        "startLoc": {
+          "column": 167,
+          "line": 803,
+          "position": 33186
+        }
+      },
+      "tokens": 56
+    },
+    {
+      "firstFile": {
+        "end": 1035,
+        "endLoc": {
+          "column": 42,
+          "line": 1035,
+          "position": 44014
+        },
+        "name": "pages\\AIInsightsPage.jsx",
+        "start": 1028,
+        "startLoc": {
+          "column": 42,
+          "line": 1028,
+          "position": 43668
+        }
+      },
+      "format": "jsx",
+      "fragment": "                      {makePills(entPhases).map((p) => (\n                        <span key={p.label} className={`phase-pill ${p.state}`}>{p.label}</span>\n                      ))}\n                    </div>\n                    <div style={{ marginTop: 8 }}>\n                      <MiniBar\n                        label={t('insights.completion')}\n                        value={Math.round(entPhases.filter((p) => p.completed).length / Math.max(entPhases.length, 1) * 100)}",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 1246,
+        "endLoc": {
+          "column": 42,
+          "line": 1246,
+          "position": 56769
+        },
+        "name": "pages\\AIInsightsPage.jsx",
+        "start": 1239,
+        "startLoc": {
+          "column": 42,
+          "line": 1239,
+          "position": 56423
+        }
+      },
+      "tokens": 76
+    },
+    {
+      "firstFile": {
+        "end": 1091,
+        "endLoc": {
+          "column": 64,
+          "line": 1091,
+          "position": 47441
+        },
+        "name": "pages\\AIInsightsPage.jsx",
+        "start": 1082,
+        "startLoc": {
+          "column": 70,
+          "line": 1082,
+          "position": 46906
+        }
+      },
+      "format": "jsx",
+      "fragment": "                      <span className=\"eph-icon\">{phase.icon || \"📋\"}</span>\n                      <h3>{phase.title}</h3>\n                      <span className=\"eph-score\" style={{ color: phase.score != null ? scoreColorHex(phase.score) : \"#536775\" }}>\n                        {phase.score ?? \"—\"}\n                      </span>\n                    </div>\n                    {(!phase.completed && !phase.cards?.length) ? (\n                      <div className=\"locked-phase\">\n                        🔒 {t('insights.phaseNotStarted')}\n                        <br /><span style={{ fontSize: 13 }}>{t('insights.completeForAnalysis')}</span>",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 1285,
+        "endLoc": {
+          "column": 64,
+          "line": 1285,
+          "position": 59072
+        },
+        "name": "pages\\AIInsightsPage.jsx",
+        "start": 1276,
+        "startLoc": {
+          "column": 70,
+          "line": 1276,
+          "position": 58537
+        }
+      },
+      "tokens": 115
+    },
+    {
+      "firstFile": {
+        "end": 1097,
+        "endLoc": {
+          "column": 72,
+          "line": 1097,
+          "position": 47826
+        },
+        "name": "pages\\AIInsightsPage.jsx",
+        "start": 1091,
+        "startLoc": {
+          "column": 94,
+          "line": 1091,
+          "position": 47471
+        }
+      },
+      "format": "jsx",
+      "fragment": "                        <br /><span style={{ fontSize: 13 }}>{t('insights.completeForAnalysis')}</span>\n                        <br /><Link to=\"/assessment\" className=\"lock-btn\">{t('insights.beginPhase')}</Link>\n                      </div>\n                    ) : (\n                      <div className=\"exp-grid\">\n                        {(phase.cards || []).map((card) => (\n                          <PhaseCard key={card.name} card={card} accent=\"#087f75\" />",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 1291,
+        "endLoc": {
+          "column": 72,
+          "line": 1291,
+          "position": 59454
+        },
+        "name": "pages\\AIInsightsPage.jsx",
+        "start": 1285,
+        "startLoc": {
+          "column": 91,
+          "line": 1285,
+          "position": 59099
+        }
+      },
+      "tokens": 78
+    },
+    {
+      "firstFile": {
+        "end": 175,
+        "endLoc": {
+          "column": 1,
+          "line": 175,
+          "position": 8507
+        },
+        "name": "pages\\ActionCenterPage.jsx",
+        "start": 148,
+        "startLoc": {
+          "column": 0,
+          "line": 148,
+          "position": 7681
+        }
+      },
+      "format": "jsx",
+      "fragment": "const EMAIL_EXECUTION_TYPES = new Set([\n  'SEND_VALIDATION_OUTREACH',\n  'VALIDATION_OUTREACH',\n  'SEND_MESSAGE',\n  'SEND_OUTREACH',\n])\n\nfunction emailReviewPayload(action) {\n  if (!EMAIL_EXECUTION_TYPES.has(action?.action_type)) return null\n  const data = action?.action_data && typeof action.action_data === 'object'\n    ? action.action_data\n    : {}\n  const recipient = typeof data.recipient_email === 'string' ? data.recipient_email : ''\n  const subject = typeof data.subject === 'string' ? data.subject : ''\n  const message = typeof data.message_body === 'string' ? data.message_body : ''\n  return {\n    recipient,\n    subject,\n    message,\n    contentHash: action?.content_hash || '',\n    complete: Boolean(\n      recipient.trim()\n      && subject.trim()\n      && message.trim()\n      && action?.content_hash\n    ),\n  }\n}",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 28,
+      "secondFile": {
+        "end": 47,
+        "endLoc": {
+          "column": 1,
+          "line": 47,
+          "position": 1655
+        },
+        "name": "pages\\WorkspaceTeamPage.jsx",
+        "start": 20,
+        "startLoc": {
+          "column": 0,
+          "line": 20,
+          "position": 829
+        }
+      },
+      "tokens": 147
+    },
+    {
+      "firstFile": {
+        "end": 164,
+        "endLoc": {
+          "column": 53,
+          "line": 164,
+          "position": 7791
+        },
+        "name": "pages\\AssumptionTrackerPage.jsx",
+        "start": 158,
+        "startLoc": {
+          "column": 34,
+          "line": 158,
+          "position": 7504
+        }
+      },
+      "format": "jsx",
+      "fragment": "  const [typeFilter, setTypeFilter] = useState('')\n  const [sort, setSort] = useState('newest')\n  const [page, setPage] = useState(1)\n  const [pageInfo, setPageInfo] = useState(() => ({\n    pages: initialData?.pages ?? 0,\n    has_next: Boolean(initialData?.has_next),\n    has_previous: Boolean(initialData?.has_previous),",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 419,
+        "endLoc": {
+          "column": 53,
+          "line": 419,
+          "position": 18637
+        },
+        "name": "pages\\EvidenceLedgerPage.jsx",
+        "start": 413,
+        "startLoc": {
+          "column": 26,
+          "line": 413,
+          "position": 18350
+        }
+      },
+      "tokens": 68
+    },
+    {
+      "firstFile": {
+        "end": 49,
+        "endLoc": {
+          "column": 5,
+          "line": 49,
+          "position": 1783
+        },
+        "name": "pages\\GraduationPage.jsx",
+        "start": 42,
+        "startLoc": {
+          "column": 6,
+          "line": 42,
+          "position": 1470
+        }
+      },
+      "format": "jsx",
+      "fragment": "      const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' })\n      const url = URL.createObjectURL(blob)\n      const a = document.createElement('a')\n      a.href = url\n      a.download = `changepreneurship-export-${Date.now()}.json`\n      a.click()\n      URL.revokeObjectURL(url)\n    } catch { /* silent — non-blocking */ }",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 591,
+        "endLoc": {
+          "column": 5,
+          "line": 591,
+          "position": 27483
+        },
+        "name": "pages\\PostJourneyCockpitPage.jsx",
+        "start": 584,
+        "startLoc": {
+          "column": 6,
+          "line": 584,
+          "position": 27170
+        }
+      },
+      "tokens": 73
+    },
+    {
+      "firstFile": {
+        "end": 69,
+        "endLoc": {
+          "column": 17,
+          "line": 69,
+          "position": 3654
+        },
+        "name": "pages\\MindMappingPage.jsx",
+        "start": 60,
+        "startLoc": {
+          "column": 17,
+          "line": 60,
+          "position": 3296
+        }
+      },
+      "format": "jsx",
+      "fragment": "function NodeCard({ node, selected, onSelect }) {\n  const typeCfg = NODE_TYPE_CONFIG[node.type] || { icon: Circle, color: 'indigo' }\n  const c = COLOR_CLASSES[typeCfg.color] || COLOR_CLASSES.indigo\n  const Icon = typeCfg.icon\n  const badgeClass = STATUS_BADGE[node.status] || STATUS_BADGE.MISSING\n\n  return (\n    <button\n      onClick={() => onSelect(node)}\n      className={`text-left w-full rounded-xl border ${c.border} ${c.bg} p-4 transition-all ${",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 107,
+        "endLoc": {
+          "column": 17,
+          "line": 107,
+          "position": 5176
+        },
+        "name": "pages\\MindMappingPage.jsx",
+        "start": 98,
+        "startLoc": {
+          "column": 20,
+          "line": 98,
+          "position": 4818
+        }
+      },
+      "tokens": 79
+    },
+    {
+      "firstFile": {
+        "end": 772,
+        "endLoc": {
+          "column": 9,
+          "line": 772,
+          "position": 32576
+        },
+        "name": "pages\\MindMappingPage.jsx",
+        "start": 759,
+        "startLoc": {
+          "column": 28,
+          "line": 759,
+          "position": 32256
+        }
+      },
+      "format": "jsx",
+      "fragment": "              {evidenceNodes.map(n => (\n                <CompactNode\n                  key={n.id}\n                  node={n}\n                  selected={selectedNode?.id === n.id}\n                  onSelect={handleSelectNode}\n                />\n              ))}\n            </div>\n          </div>\n        )}\n\n        {/* Competitors */}\n        {competitorNodes.length > 0 && (",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 14,
+      "secondFile": {
+        "end": 791,
+        "endLoc": {
+          "column": 9,
+          "line": 791,
+          "position": 33261
+        },
+        "name": "pages\\MindMappingPage.jsx",
+        "start": 778,
+        "startLoc": {
+          "column": 30,
+          "line": 778,
+          "position": 32941
+        }
+      },
+      "tokens": 58
+    },
+    {
+      "firstFile": {
+        "end": 772,
+        "endLoc": {
+          "column": 9,
+          "line": 772,
+          "position": 32576
+        },
+        "name": "pages\\MindMappingPage.jsx",
+        "start": 759,
+        "startLoc": {
+          "column": 28,
+          "line": 759,
+          "position": 32256
+        }
+      },
+      "format": "jsx",
+      "fragment": "              {evidenceNodes.map(n => (\n                <CompactNode\n                  key={n.id}\n                  node={n}\n                  selected={selectedNode?.id === n.id}\n                  onSelect={handleSelectNode}\n                />\n              ))}\n            </div>\n          </div>\n        )}\n\n        {/* Competitors */}\n        {competitorNodes.length > 0 && (",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 14,
+      "secondFile": {
+        "end": 810,
+        "endLoc": {
+          "column": 9,
+          "line": 810,
+          "position": 33953
+        },
+        "name": "pages\\MindMappingPage.jsx",
+        "start": 797,
+        "startLoc": {
+          "column": 30,
+          "line": 797,
+          "position": 33626
+        }
+      },
+      "tokens": 58
+    },
+    {
+      "firstFile": {
+        "end": 507,
+        "endLoc": {
+          "column": 11,
+          "line": 507,
+          "position": 23948
+        },
+        "name": "pages\\PostJourneyCockpitPage.jsx",
+        "start": 501,
+        "startLoc": {
+          "column": 29,
+          "line": 501,
+          "position": 23737
+        }
+      },
+      "format": "jsx",
+      "fragment": "                {reportNext90.slice(0, 5).map((item, i) => (\n                  <li key={i} className=\"text-xs text-foreground leading-relaxed\">- {item}</li>\n                ))}\n              </ul>\n            </div>\n          )}\n          {reportEvidence.length > 0 && (",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 520,
+        "endLoc": {
+          "column": 11,
+          "line": 520,
+          "position": 24590
+        },
+        "name": "pages\\PostJourneyCockpitPage.jsx",
+        "start": 514,
+        "startLoc": {
+          "column": 31,
+          "line": 514,
+          "position": 24379
+        }
+      },
+      "tokens": 53
+    },
+    {
+      "firstFile": {
+        "end": 506,
+        "endLoc": {
+          "column": 12,
+          "line": 506,
+          "position": 23936
+        },
+        "name": "pages\\PostJourneyCockpitPage.jsx",
+        "start": 501,
+        "startLoc": {
+          "column": 29,
+          "line": 501,
+          "position": 23737
+        }
+      },
+      "format": "jsx",
+      "fragment": "                {reportNext90.slice(0, 5).map((item, i) => (\n                  <li key={i} className=\"text-xs text-foreground leading-relaxed\">- {item}</li>\n                ))}\n              </ul>\n            </div>\n          )}",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 532,
+        "endLoc": {
+          "column": 12,
+          "line": 532,
+          "position": 25214
+        },
+        "name": "pages\\PostJourneyCockpitPage.jsx",
+        "start": 527,
+        "startLoc": {
+          "column": 25,
+          "line": 527,
+          "position": 25015
+        }
+      },
+      "tokens": 51
+    },
+    {
+      "firstFile": {
+        "end": 365,
+        "endLoc": {
+          "column": 64,
+          "line": 365,
+          "position": 12655
+        },
+        "name": "pages\\PrivacyPage.jsx",
+        "start": 358,
+        "startLoc": {
+          "column": 48,
+          "line": 358,
+          "position": 12318
+        }
+      },
+      "format": "jsx",
+      "fragment": "      } else if (isDeletionOutcomeAmbiguous(res)) {\n        const recovered = await lookupDeletionReceipt(operationId)\n        if (recovered.quarantined) return\n        if (recovered.receipt) {\n          completeDeletion(recovered.receipt, operationId)\n        } else {\n          setDeleteRecovery(buildDeletionRecovery(\n            recovered.result.status === 429 ? recovered.result : res,",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 420,
+        "endLoc": {
+          "column": 64,
+          "line": 420,
+          "position": 14773
+        },
+        "name": "pages\\PrivacyPage.jsx",
+        "start": 413,
+        "startLoc": {
+          "column": 21,
+          "line": 413,
+          "position": 14436
+        }
+      },
+      "tokens": 51
+    },
+    {
+      "firstFile": {
+        "end": 428,
+        "endLoc": {
+          "column": 12,
+          "line": 428,
+          "position": 15127
+        },
+        "name": "pages\\PrivacyPage.jsx",
+        "start": 416,
+        "startLoc": {
+          "column": 8,
+          "line": 416,
+          "position": 14557
+        }
+      },
+      "format": "jsx",
+      "fragment": "        if (recovered.receipt) {\n          completeDeletion(recovered.receipt, operationId)\n        } else {\n          setDeleteRecovery(buildDeletionRecovery(\n            recovered.result.status === 429 ? recovered.result : null,\n            {\n              retryClassification: getDeletionOperationState(operationId)\n                ?.retryClassification,\n              executionPending: getDeletionOperationState(operationId)?.executionPending,\n              retryNotBefore: getDeletionOperationState(operationId)\n                ?.retryNotBefore,\n            },\n          ))",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 13,
+      "secondFile": {
+        "end": 460,
+        "endLoc": {
+          "column": 8,
+          "line": 460,
+          "position": 16152
+        },
+        "name": "pages\\PrivacyPage.jsx",
+        "start": 448,
+        "startLoc": {
+          "column": 4,
+          "line": 448,
+          "position": 15630
+        }
+      },
+      "tokens": 68
+    },
+    {
+      "firstFile": {
+        "end": 48,
+        "endLoc": {
+          "column": 4,
+          "line": 48,
+          "position": 2135
+        },
+        "name": "services\\__tests__\\api-auth-mutation-ownership.test.js",
+        "start": 38,
+        "startLoc": {
+          "column": 21,
+          "line": 38,
+          "position": 1795
+        }
+      },
+      "format": "javascript",
+      "fragment": "  const requests = [];\n  const events = [];\n  globalThis.window = {\n    sessionStorage: {\n      getItem: key => values.get(key) ?? null,\n      setItem: (key, value) => values.set(key, String(value)),\n      removeItem: key => values.delete(key),\n    },\n    localStorage: { removeItem() {} },\n    dispatchEvent: event => { events.push(event); return true; },\n  };",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 11,
+      "secondFile": {
+        "end": 25,
+        "endLoc": {
+          "column": 4,
+          "line": 25,
+          "position": 1146
+        },
+        "name": "services\\__tests__\\api-response-confirmation.test.js",
+        "start": 15,
+        "startLoc": {
+          "column": 76,
+          "line": 15,
+          "position": 806
+        }
+      },
+      "tokens": 90
+    },
+    {
+      "firstFile": {
+        "end": 49,
+        "endLoc": {
+          "column": 12,
+          "line": 49,
+          "position": 2148
+        },
+        "name": "services\\__tests__\\api-auth-mutation-ownership.test.js",
+        "start": 42,
+        "startLoc": {
+          "column": 33,
+          "line": 42,
+          "position": 1897
+        }
+      },
+      "format": "javascript",
+      "fragment": "      getItem: key => values.get(key) ?? null,\n      setItem: (key, value) => values.set(key, String(value)),\n      removeItem: key => values.delete(key),\n    },\n    localStorage: { removeItem() {} },\n    dispatchEvent: event => { events.push(event); return true; },\n  };\n  globalThis.fetch = (url, options) => new Promise(resolve => {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 26,
+        "endLoc": {
+          "column": 3,
+          "line": 26,
+          "position": 1150
+        },
+        "name": "services\\__tests__\\api-response-confirmation.test.js",
+        "start": 19,
+        "startLoc": {
+          "column": 33,
+          "line": 19,
+          "position": 908
+        }
+      },
+      "tokens": 67
+    },
+    {
+      "firstFile": {
+        "end": 78,
+        "endLoc": {
+          "column": 3,
+          "line": 78,
+          "position": 3362
+        },
+        "name": "services\\__tests__\\api-auth-mutation-ownership.test.js",
+        "start": 72,
+        "startLoc": {
+          "column": 26,
+          "line": 72,
+          "position": 3193
+        }
+      },
+      "format": "javascript",
+      "fragment": "  assert.equal(loginResult.success, true);\n  assert.equal(state.api.getSessionToken(), 'session-b');\n  assert.equal(state.api.getUserData().id, 2);\n  assert.equal(oldResult.stale, true);\n});\n\nfor (const method of ['login', 'register']) {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 91,
+        "endLoc": {
+          "column": 1,
+          "line": 91,
+          "position": 4099
+        },
+        "name": "services\\__tests__\\api-auth-mutation-ownership.test.js",
+        "start": 86,
+        "startLoc": {
+          "column": 24,
+          "line": 86,
+          "position": 3925
+        }
+      },
+      "tokens": 52
+    },
+    {
+      "firstFile": {
+        "end": 13,
+        "endLoc": {
+          "column": 5,
+          "line": 13,
+          "position": 338
+        },
+        "name": "services\\__tests__\\api-cache-performance.test.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "format": "javascript",
+      "fragment": "import assert from 'node:assert/strict';\nimport test from 'node:test';\n\nclass MemoryStorage {\n  constructor(entries = []) {\n    this.values = new Map(entries);\n  }\n  getItem(key) { return this.values.get(key) ?? null; }\n  setItem(key, value) { this.values.set(key, String(value)); }\n  removeItem(key) { this.values.delete(key); }\n}\n\ntest('in-flight GET requests are deduplicated into a single network call', async (t) => {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 13,
+      "secondFile": {
+        "end": 22,
+        "endLoc": {
+          "column": 5,
+          "line": 22,
+          "position": 359
+        },
+        "name": "services\\__tests__\\api-session-and-error-contract.test.js",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "tokens": 90
+    },
+    {
+      "firstFile": {
+        "end": 11,
+        "endLoc": {
+          "column": 1,
+          "line": 11,
+          "position": 331
+        },
+        "name": "services\\__tests__\\api-cache-performance.test.js",
+        "start": 6,
+        "startLoc": {
+          "column": 33,
+          "line": 6,
+          "position": 157
+        }
+      },
+      "format": "javascript",
+      "fragment": "    this.values = new Map(entries);\n  }\n  getItem(key) { return this.values.get(key) ?? null; }\n  setItem(key, value) { this.values.set(key, String(value)); }\n  removeItem(key) { this.values.delete(key); }\n}",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 18,
+        "endLoc": {
+          "column": 1,
+          "line": 18,
+          "position": 1026
+        },
+        "name": "services\\__tests__\\api-logout-session-race.test.js",
+        "start": 14,
+        "startLoc": {
+          "column": 66,
+          "line": 14,
+          "position": 854
+        }
+      },
+      "tokens": 59
+    },
+    {
+      "firstFile": {
+        "end": 26,
+        "endLoc": {
+          "column": 36,
+          "line": 26,
+          "position": 867
+        },
+        "name": "services\\__tests__\\api-cache-performance.test.js",
+        "start": 17,
+        "startLoc": {
+          "column": 73,
+          "line": 17,
+          "position": 636
+        }
+      },
+      "format": "javascript",
+      "fragment": "  const sessionStorage = new MemoryStorage([[tokenKey, 'cache-test-token']]);\n  const requests = [];\n\n  globalThis.window = {\n    localStorage: new MemoryStorage(),\n    sessionStorage,\n    dispatchEvent: () => true,\n  };\n  globalThis.fetch = async (url, options) => {\n    requests.push({ url, options });",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 83,
+        "endLoc": {
+          "column": 36,
+          "line": 83,
+          "position": 2886
+        },
+        "name": "services\\__tests__\\api-cache-performance.test.js",
+        "start": 74,
+        "startLoc": {
+          "column": 72,
+          "line": 74,
+          "position": 2655
+        }
+      },
+      "tokens": 56
+    },
+    {
+      "firstFile": {
+        "end": 88,
+        "endLoc": {
+          "column": 26,
+          "line": 88,
+          "position": 2985
+        },
+        "name": "services\\__tests__\\api-cache-performance.test.js",
+        "start": 79,
+        "startLoc": {
+          "column": 18,
+          "line": 79,
+          "position": 2765
+        }
+      },
+      "format": "javascript",
+      "fragment": "    sessionStorage,\n    dispatchEvent: () => true,\n  };\n  globalThis.fetch = async (url, options) => {\n    requests.push({ url, options });\n    return {\n      ok: true,\n      status: 200,\n      statusText: 'OK',\n      json: async () => ({ success: true, data: { items: [1, 2, 3] } }),",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 238,
+        "endLoc": {
+          "column": 26,
+          "line": 238,
+          "position": 7222
+        },
+        "name": "services\\__tests__\\api-session-and-error-contract.test.js",
+        "start": 229,
+        "startLoc": {
+          "column": 39,
+          "line": 229,
+          "position": 7002
+        }
+      },
+      "tokens": 55
+    }
+  ],
+  "statistics": {
+    "detectionDate": "2026-11-05T11:15:25.252Z",
+    "formats": {
+      "css": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 2372,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 18,
+        "tokens": 51714
+      },
+      "javascript": {
+        "clones": 69,
+        "duplicatedLines": 593,
+        "duplicatedTokens": 7660,
+        "lines": 30760,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 1.9278283485045515,
+        "percentageTokens": 2.9828311974548583,
+        "sources": 355,
+        "tokens": 256803
+      },
+      "json": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 38,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 1,
+        "tokens": 505
+      },
+      "jsx": {
+        "clones": 56,
+        "duplicatedLines": 662,
+        "duplicatedTokens": 5255,
+        "lines": 40829,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 1.6213965563692474,
+        "percentageTokens": 1.6262804444031813,
+        "sources": 216,
+        "tokens": 323130
+      },
+      "markup": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 813,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 1,
+        "tokens": 19254
+      }
+    },
+    "total": {
+      "clones": 125,
+      "duplicatedLines": 1255,
+      "duplicatedTokens": 12915,
+      "lines": 74812,
+      "newClones": 0,
+      "newDuplicatedLines": 0,
+      "percentage": 1.6775383628294924,
+      "percentageTokens": 1.9826344860194718,
+      "sources": 591,
+      "tokens": 651406
+    }
+  }
+}
