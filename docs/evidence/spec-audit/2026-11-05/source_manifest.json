@@ -1,0 +1,22 @@
+{
+  "revision": "4ef8679812bb3096c941c3996a62f2f30d4f49f1",
+  "observed_local_change": "Dockerfile brotli 1.2.0 to 1.2.1, not made by audit",
+  "sha256": {
+    "FULL - CHANGEPRENEURSHIP PLATFORM (1).txt": "7545ce817513c02a358338ea18d6f6f5cafa4dadd8fcc88dff5c1258fc33c516",
+    "changepreneurship-backend/Dockerfile": "f1ed2a2c5f535a677a03eb77740c0cc5ee83e16f29fcafb119a7d414170b20c1",
+    "changepreneurship-backend/requirements.txt": "ea4e54e9baca11c7be22820fe325da6e9445aac3786d93b14739eb382f62949d",
+    "changepreneurship-backend/src/main.py": "3f0fe3dac5fba64d1640287340c06d54992fd33ee937764279049527efd887a3",
+    "changepreneurship-backend/src/utils/api_policy.py": "0e6fd23e1457440ba53199442a7555d223bec92b1ca52e25d357422debc15d9e",
+    "changepreneurship-backend/src/routes/system_diagnostics.py": "961675f39f31ba264b824f9a686783fb77e621454c383d3884f7017581a89d0d",
+    "changepreneurship-backend/src/services/path_decision_engine.py": "117dcbb304ddb5b0d003cc4b544d5bc1398cb1c939ccd1c061144103498137dd",
+    "changepreneurship-backend/src/services/phase1_rule_engine.py": "a2789291a0e6f42c8097cc82dbd27bb0598ebcc7960fd0eceedec220562a26b1",
+    "changepreneurship-enhanced/src/pages/VADashboardPage.jsx": "57dba08aaef5cc13ba711615d569ccdcf4a9bf16cbd6af75c87fac348f54b4e6",
+    "changepreneurship-enhanced/src/services/api.js": "9497c655ca83987aa9f06f277f56afcea13e87ad71a85a988ac253bf3bcbea9b",
+    "changepreneurship-backend/src/services/scanner_engine/code_scanners.py": "53b8c11e8f2b567f1cfe43cdbe9746c6418768efb2403dbb81af4796b72c9923",
+    "changepreneurship-backend/src/services/scanner_engine/models.py": "8f71562f798bd03500dacec6e17ba562cdb7051727fe70424e1ceb5fa9fb76e4",
+    "changepreneurship-backend/src/services/scanner_engine/speed_profilers.py": "ad445015b3b55093648ed00e4d97da162cbf31dea60bb75c36d1941a6671d5dd",
+    "changepreneurship-backend/src/services/scanner_engine/__init__.py": "5454647b4d0cbc1a500cb53eef1feac9d3a08c4f1f1c70cbf14219b46804c8a1",
+    "changepreneurship-backend/src/services/scanner_engine/ai_evaluation.py": "65ba27b6ba33bfa9ae8d19451bc8a712d4934e00bc03a7fb1787ce54db64521c",
+    "changepreneurship-backend/src/services/scanner_engine/orchestrator.py": "ec0ef93f013b46e4833b5049fd8996f21011a0e278861fbc3b85fc1990db432d"
+  }
+}

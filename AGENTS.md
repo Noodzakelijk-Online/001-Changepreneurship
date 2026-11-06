@@ -136,3 +136,28 @@ docker-compose logs -f
 - Generated files were updated only when the task explicitly required them.
 - The final response includes changed files, verification evidence, and known
   residual risk.
+
+## Efficient context and local tools
+
+- Search filenames first (`rg --files`), then use targeted `rg -n` and bounded
+  excerpts. Read whole files only when needed for correctness. Exclude generated
+  bundles, dependency trees, lockfiles, databases and logs unless directly relevant.
+- Bound potentially large tool output (normally 2,000–4,000 tokens). For builds
+  and tests, capture full output to a temporary log, preserve the command's exit
+  status, and inspect the summary plus relevant failures. Never pipe a running
+  validation into `head`; truncation is not evidence that a check passed.
+- Prefer RTK for supported human-readable command output: `rtk git status`,
+  `rtk git diff`, `rtk git log`, and supported test/lint commands. Use raw commands
+  for machine parsing, exact counts, full diffs and any missing diagnostic detail.
+  Check `rtk <command> --help` if uncertain; do not blindly prefix all commands.
+- Use Serena for symbol lookup, references and focused code edits when it saves
+  exploration. Activate the actual repository by absolute path and read Serena's
+  initial instructions before using its tools. In a multi-repository workspace,
+  switch projects explicitly. Use ordinary text tools for Markdown and small edits.
+- Run the smallest meaningful checks after changes; run broader suites when the
+  affected behavior or repository requirements justify them. Preserve required
+  security, release and acceptance gates. Do not skip validation to save tokens.
+- Keep task handoffs short: goal, relevant paths, constraints, result and remaining
+  work. Avoid repeated broad exploration and repeated unchanged checks.
+
+@RTK.md

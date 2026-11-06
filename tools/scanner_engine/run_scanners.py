@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Standalone CLI runner for Changepreneurship Autonomous Operations.
 
-Runs Self-Check, Self-Heal, and Self-Improve suites:
+Runs read-only self-check; repairs and self-improvement are unsupported:
 - 22 Code Scanners
 - 10 Speed & Resource Profilers
-- 5 AI Evaluation targets
+- 5 unbenchmarked AI architecture candidates
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def main():
     parser = argparse.ArgumentParser(description="Changepreneurship Quality & Performance Scanner Engine")
     parser.add_argument(
         "--mode",
-        choices=["self_check", "self_heal", "self_improve"],
+        choices=["self_check"],
         default="self_check",
         help="Execution mode (default: self_check)",
     )
@@ -42,25 +42,24 @@ def main():
     )
     args = parser.parse_args()
 
-    print(f"\n=======================================================")
-    print(f" Changepreneurship Autonomous VA Engine [{args.mode.upper()}]")
-    print(f"=======================================================\n")
-
     report = ScannerOrchestrator.execute_diagnostics(mode=args.mode)
-
+    unavailable = any(item.status in {"UNAVAILABLE", "SKIPPED"}
+                      for item in [*report.scanners, *report.speed_metrics])
+    failed = any(item.status == "FAILED" for item in report.scanners)
+    exit_code = 1 if failed else (2 if unavailable else 0)
     if args.json:
         print(report.to_json())
-        return 0
+        return exit_code
 
     print(f"Run ID:            {report.run_id}")
     print(f"Timestamp:         {report.timestamp}")
     print(f"Duration:          {report.duration_total_ms}ms")
-    print(f"Overall Health:    {report.health_score}/100")
+    print(f"Overall Health:    {report.health_score if report.health_score is not None else 'unavailable'}")
     print(f"Score Breakdown:   {report.score_breakdown}")
     print(f"Scanners Audited:  {len(report.scanners)} tools")
     print(f"Speed Metrics:     {len(report.speed_metrics)} metrics")
-    print(f"AI Models Matrix:  {len(report.ai_evaluation)} models evaluated")
-    print(f"Self-Heal Actions: {len(report.self_heal_actions)} applied\n")
+    print(f"AI Models Matrix:  {len(report.ai_evaluation)} unbenchmarked candidates")
+    print(f"Self-Heal Actions: {sum(action.status == 'applied' for action in report.self_heal_actions)} applied\n")
 
     print("--- 22 Code Scanners Summary ---")
     for s in report.scanners:
@@ -70,19 +69,20 @@ def main():
     print("\n--- 10 Speed & Resource Profilers ---")
     for m in report.speed_metrics:
         mark = "OK" if m.status == "PASSED" else "WARN"
-        print(f" [{mark:^4}] {m.name:<34} {m.value:>6} {m.unit:<5} -> {m.details}")
+        value = f"{m.value} {m.unit}" if m.value is not None else "unavailable"
+        print(f" [{mark:^4}] {m.name:<34} {value} [{m.evidence_kind}] -> {m.details}")
 
-    print("\n--- Evaluated AI Models (5 Targets) ---")
+    print("\n--- Unbenchmarked AI Architecture Candidates ---")
     for ai in report.ai_evaluation:
-        print(f" * {ai.name:<26} [Tier: {ai.tier:<16}] Latency: {ai.latency_p50_ms}ms | Cost: ${ai.token_cost_per_m_in}/1M | Acceleration: {ai.windows_acceleration}")
+        print(f" * {ai.name:<26} [Tier: {ai.tier:<16}] {ai.assessment_status}: performance and prices unknown")
 
     print("\n--- Continuous Improvement Recommendations ---")
     for idx, rec in enumerate(report.recommendations, 1):
         print(f" {idx}. {rec}")
 
-    print("\nReport saved to: .benchmarks/latest_diagnostic_report.json")
-    print("Quality trends updated: .benchmarks/quality_trends.json\n")
-    return 0
+    from src.services.scanner_engine.layout import report_directory
+    print(f"\nReports stored outside source: {report_directory()}")
+    return exit_code
 
 
 if __name__ == "__main__":

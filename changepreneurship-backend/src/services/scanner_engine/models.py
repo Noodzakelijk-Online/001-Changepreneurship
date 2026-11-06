@@ -14,6 +14,8 @@ class ScannerStatus(str, Enum):
     FAILED = "FAILED"
     HEALED = "HEALED"
     SKIPPED = "SKIPPED"
+    UNAVAILABLE = "UNAVAILABLE"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
 
 
 class ScannerCategory(str, Enum):
@@ -55,11 +57,13 @@ class ScannerResult:
     status: ScannerStatus
     duration_ms: int
     summary: str
-    issues_count: int = 0
+    issues_count: int | None = 0
     findings: list[Finding] = field(default_factory=list)
     raw_output: str = ""
     healed: bool = False
     heal_description: str = ""
+    executed_at: str | None = None
+    exit_code: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -74,6 +78,8 @@ class ScannerResult:
             "raw_output": self.raw_output,
             "healed": self.healed,
             "heal_description": self.heal_description,
+            "executed_at": self.executed_at,
+            "exit_code": self.exit_code,
         }
 
 
@@ -82,11 +88,14 @@ class SpeedMetric:
     id: str
     name: str
     metric: str
-    value: float
+    value: float | None
     unit: str
     threshold: float | None = None
-    status: ScannerStatus = ScannerStatus.PASSED
+    status: ScannerStatus = ScannerStatus.UNAVAILABLE
     details: str = ""
+    source: str = ""
+    measured_at: str | None = None
+    evidence_kind: str = "unavailable"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -98,6 +107,9 @@ class SpeedMetric:
             "threshold": self.threshold,
             "status": self.status.value if hasattr(self.status, "value") else str(self.status),
             "details": self.details,
+            "source": self.source,
+            "measured_at": self.measured_at,
+            "evidence_kind": self.evidence_kind,
         }
 
 
@@ -126,16 +138,19 @@ class AIEvaluationItem:
     id: str
     name: str
     tier: str  # local, edge, routed, cloud
-    latency_p50_ms: int
-    latency_p95_ms: int
-    memory_footprint_mb: int
-    token_cost_per_m_in: float
-    token_cost_per_m_out: float
+    latency_p50_ms: int | None
+    latency_p95_ms: int | None
+    memory_footprint_mb: int | None
+    token_cost_per_m_in: float | None
+    token_cost_per_m_out: float | None
     windows_acceleration: str  # DirectML, Vulkan, CPU, CUDA
-    privacy_score: int  # 0-100
-    founder_readiness_score: int  # 0-100
+    privacy_score: int | None
+    founder_readiness_score: int | None
     recommendation: str
     best_for: str
+    assessment_status: str = "not_benchmarked"
+    source: str = "Architecture candidate catalog; no measurement"
+    measured_at: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -152,6 +167,9 @@ class AIEvaluationItem:
             "founder_readiness_score": self.founder_readiness_score,
             "recommendation": self.recommendation,
             "best_for": self.best_for,
+            "assessment_status": self.assessment_status,
+            "source": self.source,
+            "measured_at": self.measured_at,
         }
 
 
@@ -160,17 +178,19 @@ class DiagnosticReport:
     run_id: str
     timestamp: str
     duration_total_ms: int
-    health_score: int  # 0 - 100
-    score_breakdown: dict[str, int]  # code, security, speed, resources
+    health_score: int | None
+    score_breakdown: dict[str, int | None]
     scanners: list[ScannerResult]
     speed_metrics: list[SpeedMetric]
     self_heal_actions: list[SelfHealAction]
     ai_evaluation: list[AIEvaluationItem]
     recommendations: list[str]
+    evidence_version: int = 2
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "run_id": self.run_id,
+            "evidence_version": self.evidence_version,
             "timestamp": self.timestamp,
             "duration_total_ms": self.duration_total_ms,
             "health_score": self.health_score,

@@ -12,7 +12,7 @@ RUN apk add --no-cache build-base python3-dev && \
     python -m pip wheel \
         --no-deps \
         --wheel-dir /wheels \
-        brotli==1.2.0 \
+        brotli==1.2.1 \
         -c constraints-py315.txt && \
     python -m pip wheel \
         --only-binary=:all: \

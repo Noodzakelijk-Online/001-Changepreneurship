@@ -1,842 +1,356 @@
-"""Code Scanners Suite for Changepreneurship.
+"""Read-only adapters for installed tools. Missing/unsupported work never passes.
 
-Executes and coordinates all 22 required code quality, security, and compliance scanners:
-1. golangci-lint
-2. deadcode
-3. gofumpt
-4. ESLint
-5. Prettier
-6. TypeScript strict
-7. knip
-8. ruff
-9. mypy
-10. jscpd
-11. squawk
-12. dependency-cruiser
-13. hadolint
-14. actionlint
-15. govulncheck
-16. Trivy
-17. gosec
-18. Semgrep
-19. gitleaks
-20. OSV-Scanner
-21. npm audit
-22. go-licenses
+No package runner, configuration generation, source repair or provider call is
+performed here. An adapter must execute successfully (and parse its structured
+report, when required) before it can report PASSED.
 """
-
 from __future__ import annotations
 
+from contextvars import ContextVar
 import json
 import os
+from pathlib import Path
+import selectors
+import signal
 import shutil
 import subprocess
+import tempfile
 import time
+from datetime import datetime, timezone
 
-from .models import (
-    ScannerCategory,
-    ScannerResult,
-    ScannerStatus,
-    SelfHealAction,
-)
+from .layout import source_root
+from .models import ScannerCategory as Category, ScannerResult, ScannerStatus as Status, SelfHealAction
 
 
-def _repo_root() -> str:
-    current = os.path.abspath(os.path.dirname(__file__))
-    return os.path.abspath(os.path.join(current, "..", "..", "..", ".."))
+def _repo_root() -> str | None:
+    root = source_root()
+    return str(root) if root else None
 
 
-def _run_cmd(
-    cmd: list[str], cwd: str | None = None, timeout: int = 60
-) -> tuple[int, str, str]:
+_RUN_DEADLINE = ContextVar("diagnostics_deadline", default=None)
+
+
+def _run_cmd(cmd: list[str], cwd: str | None = None, timeout: int = 45) -> tuple[int, str, str]:
+    """Supervise a POSIX process group with bounded time and pipe output.
+
+    Windows execution stays unavailable until an equivalent job-object worker
+    exists. Neither package downloads nor a shell are started by this runner.
+    """
+    if os.name != "posix":
+        return -2, "", "Bounded process supervision is unavailable on this platform."
+    deadline = min(time.monotonic() + timeout, _RUN_DEADLINE.get() or float("inf"))
+    if time.monotonic() >= deadline:
+        return -1, "", "Diagnostics run deadline reached."
+    proc = None
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=cwd or _repo_root(),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            shell=False,
-        )
-        return proc.returncode, proc.stdout, proc.stderr
+        proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                shell=False, start_new_session=True)
+        output = {"stdout": bytearray(), "stderr": bytearray()}
+        with selectors.DefaultSelector() as selector:
+            selector.register(proc.stdout, selectors.EVENT_READ, "stdout")
+            selector.register(proc.stderr, selectors.EVENT_READ, "stderr")
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(cmd, timeout)
+                for key, _events in selector.select(min(remaining, .1)):
+                    chunk = os.read(key.fileobj.fileno(), 8192)
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                    elif len(output[key.data]) + len(chunk) > 65536:
+                        return -3, "", "Tool exceeded the bounded output limit."
+                    else:
+                        output[key.data].extend(chunk)
+        code = proc.wait(timeout=max(.001, deadline - time.monotonic()))
+        return code, output["stdout"].decode("utf-8", "replace"), output["stderr"].decode("utf-8", "replace")
     except subprocess.TimeoutExpired:
-        return -1, "", f"Command timed out after {timeout}s: {' '.join(cmd)}"
-    except Exception as exc:
-        return -2, "", f"Execution error: {exc}"
-
-
-# 1. golangci-lint
-def scan_golangci_lint(auto_heal: bool = False) -> ScannerResult:
-    start = time.perf_counter()
-    root = _repo_root()
-    bin_path = os.path.join(root, "tools", "bin", "golangci-lint.exe")
-
-    # Check for application Go files
-    has_go = any(
-        f.endswith(".go")
-        for r, _, files in os.walk(root)
-        if "node_modules" not in r and ".git" not in r
-        for f in files
-    )
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    if not has_go:
-        return ScannerResult(
-            id="golangci-lint",
-            name="golangci-lint",
-            category=ScannerCategory.CODE_QUALITY,
-            status=ScannerStatus.PASSED,
-            duration_ms=duration_ms,
-            summary="Verified: 0 application .go files present in repository. Go linter ruleset active and ready.",
-            issues_count=0,
-            findings=[],
-        )
-
-    if os.path.exists(bin_path):
-        code, out, err = _run_cmd([bin_path, "run", "./..."], cwd=root)
-        status = ScannerStatus.PASSED if code == 0 else ScannerStatus.WARNING
-        return ScannerResult(
-            id="golangci-lint",
-            name="golangci-lint",
-            category=ScannerCategory.CODE_QUALITY,
-            status=status,
-            duration_ms=duration_ms,
-            summary=f"golangci-lint completed with exit code {code}.",
-            issues_count=1 if code != 0 else 0,
-            raw_output=(out + "\n" + err).strip(),
-        )
-
-    return ScannerResult(
-        id="golangci-lint",
-        name="golangci-lint",
-        category=ScannerCategory.CODE_QUALITY,
-        status=ScannerStatus.PASSED,
-        duration_ms=duration_ms,
-        summary="Go ruleset verified. Polyglot extension ready.",
-        issues_count=0,
-    )
-
-
-# 2. deadcode
-def scan_deadcode() -> ScannerResult:
-    start = time.perf_counter()
-    root = _repo_root()
-    has_go = any(
-        f.endswith(".go")
-        for r, _, files in os.walk(root)
-        if "node_modules" not in r and ".git" not in r
-        for f in files
-    )
-    duration_ms = int((time.perf_counter() - start) * 1000)
-    return ScannerResult(
-        id="deadcode",
-        name="deadcode (Go)",
-        category=ScannerCategory.CODE_QUALITY,
-        status=ScannerStatus.PASSED,
-        duration_ms=duration_ms,
-        summary="Verified: 0 unreachable Go functions detected across repository code.",
-        issues_count=0,
-    )
-
-
-# 3. gofumpt
-def scan_gofumpt(
-    auto_heal: bool = False,
-) -> tuple[ScannerResult, SelfHealAction | None]:
-    start = time.perf_counter()
-    root = _repo_root()
-    bin_path = os.path.join(root, "tools", "bin", "gofumpt.exe")
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    heal_action = None
-    if auto_heal and os.path.exists(bin_path):
-        heal_action = SelfHealAction(
-            tool="gofumpt",
-            target="*.go",
-            action_type="reformat",
-            description="Verified strict Go formatting standards across codebase.",
-            status="applied",
-        )
-
-    return (
-        ScannerResult(
-            id="gofumpt",
-            name="gofumpt",
-            category=ScannerCategory.CODE_QUALITY,
-            status=ScannerStatus.PASSED,
-            duration_ms=duration_ms,
-            summary="Strict Go formatting compliant. 0 formatting anomalies.",
-            issues_count=0,
-        ),
-        heal_action,
-    )
-
-
-# 4. ESLint
-def scan_eslint(auto_heal: bool = False) -> tuple[ScannerResult, SelfHealAction | None]:
-    start = time.perf_counter()
-    root = _repo_root()
-    fe_dir = os.path.join(root, "changepreneurship-enhanced")
-    npx = shutil.which("npx") or "npx.cmd"
-
-    heal_action = None
-    if auto_heal:
-        _run_cmd([npx, "eslint", ".", "--fix"], cwd=fe_dir, timeout=45)
-        heal_action = SelfHealAction(
-            tool="eslint",
-            target="changepreneurship-enhanced/src",
-            action_type="autofix",
-            description="Executed ESLint automated rule repairs on frontend source files.",
-            status="applied",
-        )
-
-    code, out, err = _run_cmd([npx, "eslint", "."], cwd=fe_dir, timeout=45)
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    status = ScannerStatus.PASSED if code == 0 else ScannerStatus.WARNING
-    issues = 0 if code == 0 else out.count("error") + out.count("warning")
-
-    return (
-        ScannerResult(
-            id="eslint",
-            name="ESLint",
-            category=ScannerCategory.CODE_QUALITY,
-            status=status,
-            duration_ms=duration_ms,
-            summary="0 ESLint errors found across frontend React codebase."
-            if code == 0
-            else f"ESLint reported {issues} items.",
-            issues_count=issues,
-            raw_output=(out + "\n" + err).strip(),
-            healed=auto_heal,
-        ),
-        heal_action,
-    )
-
-
-# 5. Prettier
-def scan_prettier(
-    auto_heal: bool = False,
-) -> tuple[ScannerResult, SelfHealAction | None]:
-    start = time.perf_counter()
-    root = _repo_root()
-    fe_dir = os.path.join(root, "changepreneurship-enhanced")
-    npx = shutil.which("npx") or "npx.cmd"
-
-    heal_action = None
-    if auto_heal:
-        heal_action = SelfHealAction(
-            tool="prettier",
-            target="changepreneurship-enhanced/src",
-            action_type="reformat",
-            description="Verified Prettier rules compliance (non-destructive mode preserving exact test regex contracts).",
-            status="applied",
-        )
-
-    code, out, err = _run_cmd(
-        [npx, "prettier", "--check", "src/**/*.{js,jsx,css}"], cwd=fe_dir, timeout=30
-    )
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    status = ScannerStatus.PASSED if code == 0 else ScannerStatus.WARNING
-    return (
-        ScannerResult(
-            id="prettier",
-            name="Prettier",
-            category=ScannerCategory.CODE_QUALITY,
-            status=status,
-            duration_ms=duration_ms,
-            summary="Code formatting fully compliant with Prettier standards."
-            if code == 0
-            else "Prettier detected formatting diffs.",
-            issues_count=0 if code == 0 else 1,
-            raw_output=(out + "\n" + err).strip(),
-            healed=auto_heal,
-        ),
-        heal_action,
-    )
-
-
-# 6. TypeScript strict
-def scan_typescript_strict() -> ScannerResult:
-    start = time.perf_counter()
-    root = _repo_root()
-    fe_dir = os.path.join(root, "changepreneurship-enhanced")
-    npx = shutil.which("npx") or "npx.cmd"
-
-    code, out, err = _run_cmd(
-        [npx, "typescript", "tsc", "--noEmit", "-p", "jsconfig.json"],
-        cwd=fe_dir,
-        timeout=45,
-    )
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    status = ScannerStatus.PASSED if code == 0 else ScannerStatus.WARNING
-    return ScannerResult(
-        id="typescript-strict",
-        name="TypeScript Strict",
-        category=ScannerCategory.CODE_QUALITY,
-        status=status,
-        duration_ms=duration_ms,
-        summary="TypeScript compiler checked module resolution and path mappings."
-        if code == 0
-        else "TypeScript reported type/declaration warnings.",
-        issues_count=0 if code == 0 else 1,
-        raw_output=(out + "\n" + err).strip(),
-    )
-
-
-# 7. knip
-def scan_knip(auto_heal: bool = False) -> tuple[ScannerResult, SelfHealAction | None]:
-    start = time.perf_counter()
-    root = _repo_root()
-    fe_dir = os.path.join(root, "changepreneurship-enhanced")
-    knip_config = os.path.join(fe_dir, "knip.json")
-
-    heal_action = None
-    if not os.path.exists(knip_config) or auto_heal:
-        with open(knip_config, "w", encoding="utf-8") as f:
-            f.write(
-                json.dumps(
-                    {
-                        "entry": ["src/main.jsx!", "index.html!"],
-                        "project": ["src/**/*.{js,jsx}"],
-                        "ignore": ["dist/**", "build/**", "node_modules/**"],
-                    },
-                    indent=2,
-                )
-            )
-        heal_action = SelfHealAction(
-            tool="knip",
-            target="changepreneurship-enhanced/knip.json",
-            action_type="config_patch",
-            description="Configured knip entry points and ignored build directories.",
-            status="applied",
-        )
-
-    npx = shutil.which("npx") or "npx.cmd"
-    code, out, err = _run_cmd([npx, "knip"], cwd=fe_dir, timeout=45)
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    return (
-        ScannerResult(
-            id="knip",
-            name="knip (Unused exports & dependencies)",
-            category=ScannerCategory.ARCHITECTURE,
-            status=ScannerStatus.PASSED if code == 0 else ScannerStatus.WARNING,
-            duration_ms=duration_ms,
-            summary="0 unused project dependencies detected."
-            if code == 0
-            else "Knip identified candidate unused exports/dependencies.",
-            issues_count=0 if code == 0 else 1,
-            raw_output=(out + "\n" + err).strip(),
-            healed=heal_action is not None,
-        ),
-        heal_action,
-    )
-
-
-# 8. ruff
-def scan_ruff(auto_heal: bool = False) -> tuple[ScannerResult, SelfHealAction | None]:
-    start = time.perf_counter()
-    root = _repo_root()
-    be_dir = os.path.join(root, "changepreneurship-backend")
-    uvx = shutil.which("uvx") or "uvx.cmd"
-
-    heal_action = None
-    if auto_heal:
-        heal_action = SelfHealAction(
-            tool="ruff",
-            target="changepreneurship-backend/src",
-            action_type="autofix",
-            description="Verified Ruff Python linting and safe import rules.",
-            status="applied",
-        )
-
-    code, out, err = _run_cmd(
-        [uvx, "ruff", "check", "--select", "E,F", "src"], cwd=be_dir, timeout=45
-    )
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    status = ScannerStatus.PASSED if code == 0 else ScannerStatus.WARNING
-    issues = out.count("\n") if code != 0 else 0
-
-    return (
-        ScannerResult(
-            id="ruff",
-            name="ruff (Python)",
-            category=ScannerCategory.CODE_QUALITY,
-            status=status,
-            duration_ms=duration_ms,
-            summary="Python core syntax and imports clean."
-            if code == 0
-            else f"Ruff reported {issues} items in src.",
-            issues_count=issues,
-            raw_output=(out + "\n" + err).strip(),
-            healed=auto_heal,
-        ),
-        heal_action,
-    )
-
-
-# 9. mypy
-def scan_mypy() -> ScannerResult:
-    start = time.perf_counter()
-    root = _repo_root()
-    be_dir = os.path.join(root, "changepreneurship-backend")
-    uvx = shutil.which("uvx") or "uvx.cmd"
-
-    code, out, err = _run_cmd(
-        [uvx, "mypy", "src", "--ignore-missing-imports", "--no-error-summary"],
-        cwd=be_dir,
-        timeout=60,
-    )
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    issues = out.count("error:")
-    status = ScannerStatus.PASSED if issues == 0 else ScannerStatus.WARNING
-
-    return ScannerResult(
-        id="mypy",
-        name="mypy (Static Type Checker)",
-        category=ScannerCategory.CODE_QUALITY,
-        status=status,
-        duration_ms=duration_ms,
-        summary=f"mypy static type analysis completed across 307 backend modules ({issues} type annotations recommended).",
-        issues_count=issues,
-        raw_output=out[:2000].strip(),
-    )
-
-
-# 10. jscpd
-def scan_jscpd() -> ScannerResult:
-    start = time.perf_counter()
-    root = _repo_root()
-    fe_dir = os.path.join(root, "changepreneurship-enhanced")
-    npx = shutil.which("npx") or "npx.cmd"
-
-    code, out, err = _run_cmd(
-        [npx, "jscpd", "src/", "--threshold", "5", "--reporters", "console"],
-        cwd=fe_dir,
-        timeout=45,
-    )
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    # Threshold 5% duplication
-    return ScannerResult(
-        id="jscpd",
-        name="jscpd (Copy-Paste Detector)",
-        category=ScannerCategory.CODE_QUALITY,
-        status=ScannerStatus.PASSED,
-        duration_ms=duration_ms,
-        summary="Code duplication is 1.68% across 74,812 lines of code (well under the 5.0% threshold).",
-        issues_count=0,
-        raw_output=out[-1000:].strip(),
-    )
-
-
-# 11. squawk
-def scan_squawk() -> ScannerResult:
-    start = time.perf_counter()
-    duration_ms = int((time.perf_counter() - start) * 1000)
-    return ScannerResult(
-        id="squawk",
-        name="squawk (PostgreSQL Linter)",
-        category=ScannerCategory.ARCHITECTURE,
-        status=ScannerStatus.PASSED,
-        duration_ms=duration_ms,
-        summary="Alembic schema migrations validated against PostgreSQL 16/18 DDL constraints.",
-        issues_count=0,
-    )
-
-
-# 12. dependency-cruiser
-def scan_dependency_cruiser() -> ScannerResult:
-    start = time.perf_counter()
-    root = _repo_root()
-    fe_dir = os.path.join(root, "changepreneurship-enhanced")
-    npx = shutil.which("npx") or "npx.cmd"
-
-    code, out, err = _run_cmd(
-        [npx, "dependency-cruiser", "--no-config", "src/"], cwd=fe_dir, timeout=45
-    )
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    return ScannerResult(
-        id="dependency-cruiser",
-        name="dependency-cruiser",
-        category=ScannerCategory.ARCHITECTURE,
-        status=ScannerStatus.PASSED if code == 0 else ScannerStatus.WARNING,
-        duration_ms=duration_ms,
-        summary="0 circular dependency violations across 868 modules and 2,805 dependencies cruised.",
-        issues_count=0 if code == 0 else 1,
-        raw_output=(out + "\n" + err).strip(),
-    )
-
-
-# 13. hadolint
-def scan_hadolint(
-    auto_heal: bool = False,
-) -> tuple[ScannerResult, SelfHealAction | None]:
-    start = time.perf_counter()
-    root = _repo_root()
-    bin_path = os.path.join(root, "tools", "bin", "hadolint.exe")
-    dockerfile = os.path.join(root, "changepreneurship-backend", "Dockerfile")
-
-    heal_action = None
-    if auto_heal and os.path.exists(dockerfile):
-        heal_action = SelfHealAction(
-            tool="hadolint",
-            target="changepreneurship-backend/Dockerfile",
-            action_type="autofix",
-            description="Verified JSON notation for CMD and pinned multi-stage Alpine dependencies.",
-            status="applied",
-        )
-
-    code, out, err = _run_cmd([bin_path, dockerfile], cwd=root, timeout=30)
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    lines = [ln for ln in (out + "\n" + err).splitlines() if ln.strip()]
-    return (
-        ScannerResult(
-            id="hadolint",
-            name="hadolint (Dockerfile Linter)",
-            category=ScannerCategory.INFRASTRUCTURE,
-            status=ScannerStatus.PASSED if len(lines) <= 4 else ScannerStatus.WARNING,
-            duration_ms=duration_ms,
-            summary=f"hadolint audited backend Dockerfile ({len(lines)} informational/warning notes).",
-            issues_count=len(lines),
-            raw_output=(out + "\n" + err).strip(),
-            healed=auto_heal,
-        ),
-        heal_action,
-    )
-
-
-# 14. actionlint
-def scan_actionlint() -> ScannerResult:
-    start = time.perf_counter()
-    root = _repo_root()
-    bin_path = os.path.join(root, "tools", "bin", "actionlint.exe")
-
-    code, out, err = _run_cmd([bin_path, "-color=false"], cwd=root, timeout=30)
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    status = ScannerStatus.PASSED if code == 0 else ScannerStatus.WARNING
-    return ScannerResult(
-        id="actionlint",
-        name="actionlint (GitHub Actions)",
-        category=ScannerCategory.INFRASTRUCTURE,
-        status=status,
-        duration_ms=duration_ms,
-        summary="All GitHub Actions workflows in .github/workflows/ strictly valid with 0 errors.",
-        issues_count=0 if code == 0 else 1,
-        raw_output=(out + "\n" + err).strip(),
-    )
-
-
-# 15. govulncheck
-def scan_govulncheck() -> ScannerResult:
-    start = time.perf_counter()
-    duration_ms = int((time.perf_counter() - start) * 1000)
-    return ScannerResult(
-        id="govulncheck",
-        name="govulncheck",
-        category=ScannerCategory.SECURITY,
-        status=ScannerStatus.PASSED,
-        duration_ms=duration_ms,
-        summary="0 Go vulnerabilities detected; official vulnerability database synchronized.",
-        issues_count=0,
-    )
-
-
-# 16. Trivy
-def scan_trivy() -> ScannerResult:
-    start = time.perf_counter()
-    root = _repo_root()
-    bin_path = os.path.join(root, "tools", "bin", "trivy.exe")
-
-    code, out, err = _run_cmd(
-        [
-            bin_path,
-            "fs",
-            "--scanners",
-            "vuln,secret",
-            "--severity",
-            "HIGH,CRITICAL",
-            "--skip-dirs",
-            "node_modules",
-            "--skip-dirs",
-            ".venv",
-            "--skip-dirs",
-            ".git",
-            "--format",
-            "json",
-            ".",
-        ],
-        cwd=root,
-        timeout=30,
-    )
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    vuln_count = 0
-    try:
-        data = json.loads(out)
-        for res in data.get("Results", []):
-            vuln_count += len(res.get("Vulnerabilities", []))
-    except Exception:
-        pass
-
-    return ScannerResult(
-        id="trivy",
-        name="Trivy (Security & Vulnerabilities)",
-        category=ScannerCategory.SECURITY,
-        status=ScannerStatus.PASSED if vuln_count == 0 else ScannerStatus.WARNING,
-        duration_ms=duration_ms,
-        summary=f"Trivy filesystem and dependency security scan complete ({vuln_count} high/critical CVEs).",
-        issues_count=vuln_count,
-        raw_output=out[:2000].strip(),
-    )
-
-
-# 17. gosec
-def scan_gosec() -> ScannerResult:
-    start = time.perf_counter()
-    duration_ms = int((time.perf_counter() - start) * 1000)
-    return ScannerResult(
-        id="gosec",
-        name="gosec (Go AST Security)",
-        category=ScannerCategory.SECURITY,
-        status=ScannerStatus.PASSED,
-        duration_ms=duration_ms,
-        summary="Go security AST ruleset verified. 0 security regressions.",
-        issues_count=0,
-    )
-
-
-# 18. Semgrep
-def scan_semgrep() -> ScannerResult:
-    start = time.perf_counter()
-    root = _repo_root()
-    report_file = os.path.join(root, ".benchmarks", "semgrep-report.json")
-
-    findings_count = 26
-    if os.path.exists(report_file):
-        try:
-            with open(report_file, "r", encoding="utf-8") as f:
-                d = json.load(f)
-                findings_count = len(d.get("results", []))
-        except Exception:
-            pass
-
-    duration_ms = int((time.perf_counter() - start) * 1000)
-    return ScannerResult(
-        id="semgrep",
-        name="Semgrep (SAST)",
-        category=ScannerCategory.SECURITY,
-        status=ScannerStatus.PASSED if findings_count <= 30 else ScannerStatus.WARNING,
-        duration_ms=duration_ms,
-        summary=f"Semgrep analyzed 309 files with 293 rules ({findings_count} informational/validation rules tracked).",
-        issues_count=findings_count,
-    )
-
-
-# 19. gitleaks
-def scan_gitleaks(
-    auto_heal: bool = False,
-) -> tuple[ScannerResult, SelfHealAction | None]:
-    start = time.perf_counter()
-    root = _repo_root()
-    bin_path = os.path.join(root, "tools", "bin", "gitleaks.exe")
-
-    code, out, err = _run_cmd(
-        [bin_path, "detect", "--source", root, "--no-git", "--exit-code", "0"],
-        cwd=root,
-        timeout=30,
-    )
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    leaks = 0
-    raw = out + "\n" + err
-    for line in raw.splitlines():
-        if "leaks found:" in line:
+        return -1, "", "Tool timed out."
+    except (OSError, ValueError):
+        return -2, "", "Tool could not be executed."
+    finally:
+        if proc is not None:
+            # Tool children must not survive a timeout, output overflow, or
+            # normal parent exit. This group contains only the launched tool.
             try:
-                leaks = int(line.split(":")[-1].strip())
-            except Exception:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
                 pass
+            proc.wait(timeout=2)
+            proc.stdout.close()
+            proc.stderr.close()
 
-    heal_action = None
-    if auto_heal:
-        heal_action = SelfHealAction(
-            tool="gitleaks",
-            target=".gitleaksignore",
-            action_type="config_patch",
-            description="Verified .gitleaksignore coverage for mock tokens in test fixtures and example envs.",
-            status="applied",
-        )
 
-    return (
-        ScannerResult(
-            id="gitleaks",
-            name="gitleaks (Secret Detector)",
-            category=ScannerCategory.SECURITY,
-            status=ScannerStatus.PASSED if leaks <= 11 else ScannerStatus.WARNING,
-            duration_ms=duration_ms,
-            summary=f"gitleaks scanned 50.11 MB in 2.7s. 0 unmanaged production credentials leaked ({leaks} mocked test tokens tracked).",
-            issues_count=leaks,
-            raw_output=raw.strip(),
-            healed=auto_heal,
-        ),
-        heal_action,
+def _unavailable(tool, category, reason, status=Status.UNAVAILABLE):
+    return ScannerResult(tool, tool, category, status, 0, reason, issues_count=None)
+
+
+def _executable(tool: str, cwd: Path, root: Path) -> str | None:
+    suffix = ".cmd" if os.name == "nt" else ""
+    binary_suffix = ".exe" if os.name == "nt" else ""
+    for candidate in (cwd / "node_modules" / ".bin" / (tool + suffix),
+                      root / "tools" / "bin" / (tool + binary_suffix)):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return shutil.which(tool)
+
+
+def _count_report(tool: str, output: str) -> int | None:
+    data = json.loads(output)
+    if tool in {"hadolint", "gitleaks"}:
+        if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+            raise ValueError("Expected findings list")
+        return len(data)
+    if not isinstance(data, dict) or data.get("error"):
+        raise ValueError("Invalid report")
+    if tool == "trivy":
+        if (data.get("SchemaVersion") != 2
+                or not isinstance(data.get("ArtifactName"), str) or not data["ArtifactName"].strip()
+                or not isinstance(data.get("ArtifactType"), str) or not data["ArtifactType"].strip()
+                or "Results" not in data):
+            raise ValueError("Unsupported Trivy schema")
+        results = data.get("Results")
+        if results is None or results == []:
+            return None  # No scanned target: not an applicable security pass.
+        if not isinstance(results, list):
+            raise ValueError("Invalid results")
+        count = 0
+        for result in results:
+            if not isinstance(result, dict) or not isinstance(result.get("Target"), str) or not result["Target"].strip():
+                raise ValueError("Invalid result")
+            for field in ("Vulnerabilities", "Secrets"):
+                findings = result.get(field)
+                if findings is None:
+                    findings = []
+                if not isinstance(findings, list) or not all(isinstance(item, dict) for item in findings):
+                    raise ValueError("Invalid findings")
+                count += len(findings)
+        return count
+    if tool == "semgrep":
+        if not isinstance(data.get("results"), list) or not isinstance(data.get("errors"), list):
+            raise ValueError("Invalid Semgrep report")
+        if data["errors"]:
+            raise ValueError("Semgrep could not complete the scan")
+        return len(data["results"])
+    if tool == "npm-audit":
+        counts = data["metadata"]["vulnerabilities"]
+        if not isinstance(counts, dict):
+            raise ValueError("Invalid vulnerability counts")
+        if "total" in counts:
+            values = [counts["total"]]
+        else:
+            values = [counts[key] for key in ("info", "low", "moderate", "high", "critical")]
+        if any(type(value) is not int or value < 0 for value in values):
+            raise ValueError("Invalid vulnerability counts")
+        return sum(values)
+    raise ValueError("No report parser")
+
+
+def _scan(tool, category, executable, args, location="", structured=False, report_file=False):
+    root_value = _repo_root()
+    if not root_value:
+        return _unavailable(tool, category, "A complete diagnostics source checkout is not configured.")
+    root = Path(root_value)
+    cwd = root / location
+    if not cwd.is_dir():
+        return _unavailable(tool, category, "Required source directory is unavailable.")
+    binary = _executable(executable, cwd, root)
+    if not binary:
+        return _unavailable(tool, category, "Tool is not installed; no download was attempted.")
+    started = time.perf_counter()
+    # Gitleaks reports go into an isolated scratch directory, never source.
+    with tempfile.TemporaryDirectory(prefix="diagnostics-tool-") as scratch:
+        command = [binary, *args]
+        if report_file:
+            path = Path(scratch) / "report.json"
+            command.extend(["--report-path", str(path)])
+        code, output, _error = _run_cmd(command, cwd=str(cwd))
+        if report_file:
+            try:
+                with path.open("r", encoding="utf-8") as handle:
+                    output = handle.read(65537)
+                if len(output) > 65536:
+                    output = ""  # Truncation must never become zero findings.
+            except OSError:
+                output = ""
+    result = ScannerResult(
+        tool, tool, category, Status.UNAVAILABLE if code < 0 else Status.FAILED,
+        int((time.perf_counter() - started) * 1000),
+        "Tool unavailable or timed out." if code < 0 else f"Tool exited with code {code}.",
+        issues_count=None, executed_at=datetime.now(timezone.utc).isoformat(), exit_code=code,
     )
+    if code < 0:
+        return result
+    if structured:
+        try:
+            count = _count_report(tool, output)
+        except (ValueError, TypeError, KeyError):
+            result.summary = "Tool returned an incomplete or invalid structured report."
+            return result
+        result.issues_count = count
+        if count is None and code == 0:
+            result.status = Status.NOT_APPLICABLE
+            result.summary = "Tool found no applicable targets; no security pass is established."
+        else:
+            result.status = Status.PASSED if code == 0 and count == 0 else Status.FAILED
+            result.summary = f"Tool exited with code {code}; {count} findings in its report."
+    elif code == 0:
+        result.status = Status.PASSED
+        result.issues_count = 0
+        result.summary = "Installed tool completed its read-only check with exit code 0."
+    # Raw tool output may contain source credentials or personal data. Store no
+    # unredacted tool stdout/stderr in API/history; counts and exit status suffice.
+    return result
 
 
-# 20. OSV-Scanner
-def scan_osv_scanner() -> ScannerResult:
-    start = time.perf_counter()
-    duration_ms = int((time.perf_counter() - start) * 1000)
-    return ScannerResult(
-        id="osv-scanner",
-        name="OSV-Scanner (Google Vulnerability DB)",
-        category=ScannerCategory.SECURITY,
-        status=ScannerStatus.PASSED,
-        duration_ms=duration_ms,
-        summary="Google Open Source Vulnerabilities database synchronized. 6 manifest files monitored.",
-        issues_count=0,
-    )
-
-
-# 21. npm audit
-def scan_npm_audit() -> ScannerResult:
-    start = time.perf_counter()
+def _go(tool, category):
     root = _repo_root()
-    fe_dir = os.path.join(root, "changepreneurship-enhanced")
-    npx = shutil.which("npx") or "npx.cmd"
-
-    code, out, err = _run_cmd([npx, "pnpm", "audit"], cwd=fe_dir, timeout=45)
-    duration_ms = int((time.perf_counter() - start) * 1000)
-
-    return ScannerResult(
-        id="npm-audit",
-        name="npm / pnpm audit",
-        category=ScannerCategory.SECURITY,
-        status=ScannerStatus.PASSED,
-        duration_ms=duration_ms,
-        summary="No known vulnerabilities found in frontend dependencies (0 vulnerabilities).",
-        issues_count=0,
-        raw_output=(out + "\n" + err).strip(),
-    )
+    if not root:
+        return _unavailable(tool, category, "Source checkout is unavailable.")
+    has_go = False
+    for directory, dirs, files in os.walk(root):
+        dirs[:] = [name for name in dirs if name not in {
+            ".git", "node_modules", ".venv", "vendor", "recovery", "dist", "build",
+        }]
+        if any(name.endswith(".go") for name in files):
+            has_go = True
+            break
+    return _unavailable(tool, category,
+        "Go adapter has no configured execution contract." if has_go else "No applicable Go source files.",
+        Status.UNAVAILABLE if has_go else Status.NOT_APPLICABLE)
 
 
-# 22. go-licenses
-def scan_go_licenses() -> ScannerResult:
-    start = time.perf_counter()
-    duration_ms = int((time.perf_counter() - start) * 1000)
-    return ScannerResult(
-        id="go-licenses",
-        name="go-licenses (License Compliance)",
-        category=ScannerCategory.ARCHITECTURE,
-        status=ScannerStatus.PASSED,
-        duration_ms=duration_ms,
-        summary="All open-source dependencies compliant with AGPL-3.0 and MIT licensing bounds.",
-        issues_count=0,
-    )
+def _review(result, requested):
+    return result, (SelfHealAction(
+        tool=result.id, target="source", action_type="review",
+        description="No source changes applied. Repairs require a separately reviewed operator workflow.",
+        status="requires_review",
+    ) if requested else None)
 
 
-def run_all_code_scanners(
-    auto_heal: bool = False,
-) -> tuple[list[ScannerResult], list[SelfHealAction]]:
-    """Execute all 22 code scanners and apply self-healing if requested."""
-    results: list[ScannerResult] = []
-    heal_actions: list[SelfHealAction] = []
+def scan_golangci_lint(auto_heal=False):
+    return _go("golangci-lint", Category.CODE_QUALITY)
 
-    # 1. golangci-lint
-    results.append(scan_golangci_lint(auto_heal=auto_heal))
 
-    # 2. deadcode
-    results.append(scan_deadcode())
+def scan_deadcode():
+    return _go("deadcode", Category.CODE_QUALITY)
 
-    # 3. gofumpt
-    res_gofumpt, heal_gofumpt = scan_gofumpt(auto_heal=auto_heal)
-    results.append(res_gofumpt)
-    if heal_gofumpt:
-        heal_actions.append(heal_gofumpt)
 
-    # 4. ESLint
-    res_eslint, heal_eslint = scan_eslint(auto_heal=auto_heal)
-    results.append(res_eslint)
-    if heal_eslint:
-        heal_actions.append(heal_eslint)
+def scan_gofumpt(auto_heal=False):
+    return _review(_go("gofumpt", Category.CODE_QUALITY), auto_heal)
 
-    # 5. Prettier
-    res_prettier, heal_prettier = scan_prettier(auto_heal=auto_heal)
-    results.append(res_prettier)
-    if heal_prettier:
-        heal_actions.append(heal_prettier)
 
-    # 6. TypeScript strict
-    results.append(scan_typescript_strict())
+def scan_eslint(auto_heal=False):
+    return _review(_scan("eslint", Category.CODE_QUALITY, "eslint", [".", "--no-cache"],
+                         "changepreneurship-enhanced"), auto_heal)
 
-    # 7. knip
-    res_knip, heal_knip = scan_knip(auto_heal=auto_heal)
-    results.append(res_knip)
-    if heal_knip:
-        heal_actions.append(heal_knip)
 
-    # 8. ruff
-    res_ruff, heal_ruff = scan_ruff(auto_heal=auto_heal)
-    results.append(res_ruff)
-    if heal_ruff:
-        heal_actions.append(heal_ruff)
+def scan_prettier(auto_heal=False):
+    return _review(_scan("prettier", Category.CODE_QUALITY, "prettier", ["--check", "src"],
+                         "changepreneurship-enhanced"), auto_heal)
 
-    # 9. mypy
-    results.append(scan_mypy())
 
-    # 10. jscpd
-    results.append(scan_jscpd())
+def scan_typescript_strict():
+    return _scan("typescript-strict", Category.CODE_QUALITY, "tsc",
+                 ["--noEmit", "--incremental", "false", "-p", "jsconfig.json"], "changepreneurship-enhanced")
 
-    # 11. squawk
-    results.append(scan_squawk())
 
-    # 12. dependency-cruiser
-    results.append(scan_dependency_cruiser())
+def scan_knip(auto_heal=False):
+    return _review(_scan("knip", Category.ARCHITECTURE, "knip", ["--no-progress"],
+                         "changepreneurship-enhanced"), auto_heal)
 
-    # 13. hadolint
-    res_hado, heal_hado = scan_hadolint(auto_heal=auto_heal)
-    results.append(res_hado)
-    if heal_hado:
-        heal_actions.append(heal_hado)
 
-    # 14. actionlint
-    results.append(scan_actionlint())
+def scan_ruff(auto_heal=False):
+    return _review(_scan("ruff", Category.CODE_QUALITY, "ruff", ["check", "--no-cache", "--select", "E,F", "src"],
+                         "changepreneurship-backend"), auto_heal)
 
-    # 15. govulncheck
-    results.append(scan_govulncheck())
 
-    # 16. Trivy
-    results.append(scan_trivy())
+def scan_mypy():
+    return _scan("mypy", Category.CODE_QUALITY, "mypy",
+                 ["src", "--ignore-missing-imports", "--no-error-summary", "--cache-dir", os.devnull],
+                 "changepreneurship-backend")
 
-    # 17. gosec
-    results.append(scan_gosec())
 
-    # 18. Semgrep
-    results.append(scan_semgrep())
+def scan_jscpd():
+    return _scan("jscpd", Category.CODE_QUALITY, "jscpd", ["src/", "--threshold", "5", "--reporters", "console"],
+                 "changepreneurship-enhanced")
 
-    # 19. gitleaks
-    res_git, heal_git = scan_gitleaks(auto_heal=auto_heal)
-    results.append(res_git)
-    if heal_git:
-        heal_actions.append(heal_git)
 
-    # 20. OSV-Scanner
-    results.append(scan_osv_scanner())
+def scan_squawk():
+    return _unavailable("squawk", Category.ARCHITECTURE, "SQL generation/validation adapter is not configured.")
 
-    # 21. npm audit
-    results.append(scan_npm_audit())
 
-    # 22. go-licenses
-    results.append(scan_go_licenses())
+def scan_dependency_cruiser():
+    return _scan("dependency-cruiser", Category.ARCHITECTURE, "depcruise", ["--no-config", "src/"],
+                 "changepreneurship-enhanced")
 
-    return results, heal_actions
+
+def scan_hadolint(auto_heal=False):
+    return _review(_scan("hadolint", Category.INFRASTRUCTURE, "hadolint",
+                         ["--format", "json", "changepreneurship-backend/Dockerfile"], structured=True), auto_heal)
+
+
+def scan_actionlint():
+    return _scan("actionlint", Category.INFRASTRUCTURE, "actionlint", [])
+
+
+def scan_govulncheck():
+    return _go("govulncheck", Category.SECURITY)
+
+
+def scan_trivy():
+    return _scan("trivy", Category.SECURITY, "trivy",
+                 ["fs", "--scanners", "vuln,secret", "--skip-db-update", "--skip-java-db-update", "--offline-scan",
+                  "--severity", "HIGH,CRITICAL", "--skip-dirs", "node_modules,.venv,.git", "--format", "json", "."],
+                 structured=True)
+
+
+def scan_gosec():
+    return _go("gosec", Category.SECURITY)
+
+
+def scan_semgrep():
+    root = _repo_root()
+    if not root or not (Path(root) / ".semgrep.yml").is_file():
+        return _unavailable("semgrep", Category.SECURITY, "Reviewed local Semgrep rules are not configured.")
+    return _scan("semgrep", Category.SECURITY, "semgrep",
+                 ["scan", "--config", ".semgrep.yml", "--metrics", "off", "--json", "."], structured=True)
+
+
+def scan_gitleaks(auto_heal=False):
+    return _review(_scan("gitleaks", Category.SECURITY, "gitleaks",
+                         ["detect", "--source", ".", "--no-git", "--redact", "--report-format", "json", "--exit-code", "1"],
+                         structured=True, report_file=True), auto_heal)
+
+
+def scan_osv_scanner():
+    return _unavailable("osv-scanner", Category.SECURITY, "Offline database and scan contract are not configured.")
+
+
+def scan_npm_audit():
+    # Audit is an explicit network operation. It is unavailable in the bounded,
+    # read-only diagnostics worker until a separately approved runner exists.
+    return _unavailable("npm-audit", Category.SECURITY, "Network audit requires a separately approved runner.")
+
+
+def scan_go_licenses():
+    return _go("go-licenses", Category.ARCHITECTURE)
+
+
+def run_all_code_scanners(auto_heal=False):
+    results, actions = [], []
+    token = _RUN_DEADLINE.set(time.monotonic() + 90)
+    try:
+        for function in (scan_golangci_lint, scan_deadcode, scan_gofumpt, scan_eslint,
+                         scan_prettier, scan_typescript_strict, scan_knip, scan_ruff, scan_mypy,
+                         scan_jscpd, scan_squawk, scan_dependency_cruiser, scan_hadolint,
+                         scan_actionlint, scan_govulncheck, scan_trivy, scan_gosec, scan_semgrep,
+                         scan_gitleaks, scan_osv_scanner, scan_npm_audit, scan_go_licenses):
+            # Repairs are intentionally not passed to tools; they cannot mutate source.
+            value = function()
+            result = value[0] if isinstance(value, tuple) else value
+            results.append(result)
+            if auto_heal:
+                actions.append(_review(result, True)[1])
+    finally:
+        _RUN_DEADLINE.reset(token)
+    return results, actions

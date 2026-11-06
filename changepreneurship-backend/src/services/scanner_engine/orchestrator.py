@@ -1,191 +1,164 @@
-"""Orchestrator for Self-Check, Self-Heal, and Self-Improve Operations."""
-
+"""Read-only diagnostics with separate source/report locations and honest coverage."""
 from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
+import tempfile
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any
 
 from .ai_evaluation import get_ai_evaluation_matrix
 from .code_scanners import run_all_code_scanners
-from .models import (
-    DiagnosticReport,
-    ScannerCategory,
-    ScannerStatus,
-)
+from .layout import report_directory
+from .models import DiagnosticReport, ScannerCategory, ScannerStatus
 from .speed_profilers import collect_all_speed_metrics
 
 
-def _repo_root() -> str:
-    current = os.path.abspath(os.path.dirname(__file__))
-    return os.path.abspath(os.path.join(current, "..", "..", "..", ".."))
+class UnsupportedDiagnosticsMode(ValueError):
+    """Mutations require a separate reviewed operator workflow, not this API."""
+
+
+class DiagnosticsBusy(RuntimeError):
+    """A diagnostics run already owns the shared operator report directory."""
+
+
+@contextmanager
+def _exclusive_run():
+    # POSIX APIs have cross-process exclusion, including multiple gunicorn workers.
+    # Non-POSIX tool execution is unavailable in the bounded runner.
+    directory = report_directory()
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = report_directory()
+    descriptor = os.open(directory / ".run.lock", os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        if os.name == "posix":
+            import fcntl
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise DiagnosticsBusy("A diagnostics run is already in progress.") from exc
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def _score(items):
+    applicable = [item for item in items if item.status != ScannerStatus.NOT_APPLICABLE]
+    measured = {ScannerStatus.PASSED, ScannerStatus.WARNING, ScannerStatus.FAILED}
+    if not applicable or any(item.status not in measured for item in applicable):
+        return None
+    return int(100 * sum(item.status == ScannerStatus.PASSED for item in applicable) / len(applicable))
+
+
+def _read_report(path):
+    try:
+        with path.open(encoding="utf-8") as handle:
+            data = json.load(handle)
+        # Historical fabricated reports are not accepted as current evidence.
+        if isinstance(data, dict) and data.get("evidence_version") == 2:
+            try:
+                timestamp = datetime.fromisoformat(data["timestamp"])
+                age = (datetime.now(timezone.utc) - timestamp).total_seconds()
+                stale = age < -30 or age > 300
+            except (KeyError, ValueError, TypeError):
+                age, stale = None, True
+            data["age_seconds"], data["stale"] = age, stale
+            if stale:
+                data["health_score"] = None
+                data["score_breakdown"] = {key: None for key in data.get("score_breakdown", {})}
+                for metric in data.get("speed_metrics", []):
+                    metric.update(stale=True, value=None, status="UNAVAILABLE")
+                data["recommendations"] = ["Cached diagnostics are stale; explicitly request a new read-only check."]
+            return data
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _atomic_write(path: Path, content: str):
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         prefix=".diagnostic-", delete=False) as handle:
+            temporary = Path(handle.name)
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 class ScannerOrchestrator:
-    """Coordinates code scanners, profilers, self-healing, and continuous improvement."""
+    """Only self_check is implemented; unsupported modes do no work."""
 
     @classmethod
-    def execute_diagnostics(cls, mode: str = "self_check") -> DiagnosticReport:
-        start_time = time.perf_counter()
-        auto_heal = mode == "self_heal"
+    def execute_diagnostics(cls, mode="self_check"):
+        if mode != "self_check":
+            raise UnsupportedDiagnosticsMode("Only read-only self_check is supported; no repairs were applied.")
+        with _exclusive_run():
+            return cls._execute_read_only()
 
-        # 1. Run all 22 code scanners
-        scanners, heal_actions = run_all_code_scanners(auto_heal=auto_heal)
-
-        # 2. Collect all 10 speed & resource profilers
-        speed_metrics = collect_all_speed_metrics()
-
-        # 3. AI models evaluation
-        ai_evaluation = get_ai_evaluation_matrix()
-
-        # 4. Calculate Health Scores
-        passed_scanners = sum(1 for s in scanners if s.status == ScannerStatus.PASSED)
-        total_scanners = len(scanners)
-        scanner_score = (
-            int((passed_scanners / total_scanners) * 100) if total_scanners else 100
-        )
-
-        passed_speed = sum(1 for m in speed_metrics if m.status == ScannerStatus.PASSED)
-        total_speed = len(speed_metrics)
-        speed_score = int((passed_speed / total_speed) * 100) if total_speed else 100
-
-        # Breakdown categories
-        code_score = int(
-            sum(
-                1
-                for s in scanners
-                if s.category == ScannerCategory.CODE_QUALITY
-                and s.status == ScannerStatus.PASSED
-            )
-            / max(
-                1,
-                sum(1 for s in scanners if s.category == ScannerCategory.CODE_QUALITY),
-            )
-            * 100
-        )
-        sec_score = int(
-            sum(
-                1
-                for s in scanners
-                if s.category == ScannerCategory.SECURITY
-                and s.status == ScannerStatus.PASSED
-            )
-            / max(1, sum(1 for s in scanners if s.category == ScannerCategory.SECURITY))
-            * 100
-        )
-        arch_score = int(
-            sum(
-                1
-                for s in scanners
-                if s.category == ScannerCategory.ARCHITECTURE
-                and s.status == ScannerStatus.PASSED
-            )
-            / max(
-                1,
-                sum(1 for s in scanners if s.category == ScannerCategory.ARCHITECTURE),
-            )
-            * 100
-        )
-
-        overall_health = int((scanner_score * 0.6) + (speed_score * 0.4))
-
-        # 5. Continuous Improvement Recommendations
-        recommendations = [
-            "Continuous Self-Healing: Maintain automated formatting (Prettier, Ruff) on pre-commit hook.",
-            "AI Inference Optimization: Implement RouteLLM to route 75% of routine prompts to local Ollama / ONNX and preserve cloud tokens for investment blueprint synthesis.",
-            "PostgreSQL Performance: Keep pg_stat_statements active to observe index hit ratios and verify query latency < 10ms.",
-            "Container Hardening: Continue multi-stage Alpine Docker builds validated by hadolint and dive to keep layer waste < 3%.",
-            "Zero Dependency Drift: Leverage OSV-Scanner and Trivy in CI to preempt supply-chain vulnerabilities before staging merges.",
-        ]
-
-        if auto_heal:
-            recommendations.insert(
-                0,
-                f"Self-Healing Completed: {len(heal_actions)} automated remediations executed across linting, formatting, and config hardening.",
-            )
-
-        duration_total_ms = int((time.perf_counter() - start_time) * 1000)
-
+    @classmethod
+    def _execute_read_only(cls):
+        started = time.perf_counter()
+        scanners, actions = run_all_code_scanners(auto_heal=False)
+        metrics = collect_all_speed_metrics()
+        scanner_score, speed_score = _score(scanners), _score(metrics)
+        breakdown = {
+            "code_quality": _score([item for item in scanners if item.category == ScannerCategory.CODE_QUALITY]),
+            "security": _score([item for item in scanners if item.category == ScannerCategory.SECURITY]),
+            "architecture": _score([item for item in scanners if item.category == ScannerCategory.ARCHITECTURE]),
+            "speed_and_resources": speed_score,
+        }
+        unknown = sum(item.status in {ScannerStatus.UNAVAILABLE, ScannerStatus.SKIPPED}
+                      for item in [*scanners, *metrics])
+        failed = sum(item.status == ScannerStatus.FAILED for item in scanners)
         report = DiagnosticReport(
-            run_id=f"run-{uuid.uuid4().hex[:8]}",
-            timestamp=datetime.now(timezone.utc).isoformat(),
-            duration_total_ms=duration_total_ms,
-            health_score=overall_health,
-            score_breakdown={
-                "code_quality": code_score,
-                "security": sec_score,
-                "architecture": arch_score,
-                "speed_and_resources": speed_score,
-            },
-            scanners=scanners,
-            speed_metrics=speed_metrics,
-            self_heal_actions=heal_actions,
-            ai_evaluation=ai_evaluation,
-            recommendations=recommendations,
+            run_id=f"run-{uuid.uuid4().hex}", timestamp=datetime.now(timezone.utc).isoformat(),
+            duration_total_ms=int((time.perf_counter() - started) * 1000),
+            health_score=(int(scanner_score * .6 + speed_score * .4)
+                          if scanner_score is not None and speed_score is not None else None),
+            score_breakdown=breakdown, scanners=scanners, speed_metrics=metrics,
+            self_heal_actions=actions, ai_evaluation=get_ai_evaluation_matrix(),
+            recommendations=[
+                f"{unknown} checks are unavailable or unmeasured; no overall readiness is established.",
+                f"{failed} scanner checks failed; review their tool status before making source changes.",
+                "AI engine entries are unbenchmarked architecture candidates, not configured product routes.",
+            ],
         )
-
         cls._persist_report(report)
         return report
 
     @classmethod
-    def _persist_report(cls, report: DiagnosticReport) -> None:
-        root = _repo_root()
-        bench_dir = os.path.join(root, ".benchmarks")
-        os.makedirs(bench_dir, exist_ok=True)
-
-        latest_path = os.path.join(bench_dir, "latest_diagnostic_report.json")
-        with open(latest_path, "w", encoding="utf-8") as f:
-            f.write(report.to_json())
-
-        # Update quality trends
-        trends_path = os.path.join(bench_dir, "quality_trends.json")
-        trends = []
-        if os.path.exists(trends_path):
-            try:
-                with open(trends_path, "r", encoding="utf-8") as f:
-                    trends = json.load(f)
-            except Exception:
-                trends = []
-
-        trends.append(
-            {
-                "run_id": report.run_id,
-                "timestamp": report.timestamp,
-                "health_score": report.health_score,
-                "score_breakdown": report.score_breakdown,
-                "duration_ms": report.duration_total_ms,
-                "heal_count": len(report.self_heal_actions),
-            }
-        )
-
-        # Keep last 50 runs
-        trends = trends[-50:]
-        with open(trends_path, "w", encoding="utf-8") as f:
-            json.dump(trends, f, indent=2)
+    def _persist_report(cls, report):
+        directory = report_directory()
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        directory = report_directory()  # Verify ownership/mode after creation, too.
+        # One immutable filename per run avoids a read/append/write history race.
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+        _atomic_write(directory / f"report-{stamp}-{report.run_id}.json", report.to_json())
+        _atomic_write(directory / "latest_diagnostic_report.json", report.to_json())
+        # Only prune this worker's versioned reports, never source or old archives.
+        for old in sorted(directory.glob("report-*.json"), reverse=True)[50:]:
+            old.unlink(missing_ok=True)
 
     @classmethod
-    def get_latest_report(cls) -> dict[str, Any] | None:
-        root = _repo_root()
-        latest_path = os.path.join(root, ".benchmarks", "latest_diagnostic_report.json")
-        if os.path.exists(latest_path):
-            try:
-                with open(latest_path, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                pass
-        return None
+    def get_latest_report(cls):
+        return _read_report(report_directory() / "latest_diagnostic_report.json")
 
     @classmethod
-    def get_history(cls) -> list[dict[str, Any]]:
-        root = _repo_root()
-        trends_path = os.path.join(root, ".benchmarks", "quality_trends.json")
-        if os.path.exists(trends_path):
-            try:
-                with open(trends_path, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                pass
-        return []
+    def get_history(cls):
+        directory = report_directory()
+        history = []
+        for path in sorted(directory.glob("report-*.json"), reverse=True)[:50]:
+            report = _read_report(path)
+            if report:
+                history.append({key: report.get(key) for key in (
+                    "run_id", "timestamp", "health_score", "score_breakdown", "duration_total_ms",
+                )})
+        return history

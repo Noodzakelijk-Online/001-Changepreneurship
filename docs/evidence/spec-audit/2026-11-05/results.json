@@ -1,0 +1,277 @@
+{
+  "scope": "isolated simulated boundaries and static source contracts",
+  "full_runtime_verified": false,
+  "probe_count": 20,
+  "all_expected_defects_reproduced": true,
+  "results": [
+    {
+      "probe": "scan_mypy_passes_after_runner_failure",
+      "defect_reproduced": true,
+      "observed": {
+        "simulated_exit": -2,
+        "status": "PASSED",
+        "summary": "mypy static type analysis completed across 307 backend modules (0 type annotations recommended)."
+      }
+    },
+    {
+      "probe": "scan_jscpd_passes_after_runner_failure",
+      "defect_reproduced": true,
+      "observed": {
+        "simulated_exit": -2,
+        "status": "PASSED",
+        "summary": "Code duplication is 1.68% across 74,812 lines of code (well under the 5.0% threshold)."
+      }
+    },
+    {
+      "probe": "scan_hadolint_passes_after_runner_failure",
+      "defect_reproduced": true,
+      "observed": {
+        "simulated_exit": -2,
+        "status": "PASSED",
+        "summary": "hadolint audited backend Dockerfile (1 informational/warning notes)."
+      }
+    },
+    {
+      "probe": "scan_trivy_passes_after_runner_failure",
+      "defect_reproduced": true,
+      "observed": {
+        "simulated_exit": -2,
+        "status": "PASSED",
+        "summary": "Trivy filesystem and dependency security scan complete (0 high/critical CVEs)."
+      }
+    },
+    {
+      "probe": "scan_gitleaks_passes_after_runner_failure",
+      "defect_reproduced": true,
+      "observed": {
+        "simulated_exit": -2,
+        "status": "PASSED",
+        "summary": "gitleaks scanned 50.11 MB in 2.7s. 0 unmanaged production credentials leaked (0 mocked test tokens tracked)."
+      }
+    },
+    {
+      "probe": "scan_npm_audit_passes_after_runner_failure",
+      "defect_reproduced": true,
+      "observed": {
+        "simulated_exit": -2,
+        "status": "PASSED",
+        "summary": "No known vulnerabilities found in frontend dependencies (0 vulnerabilities)."
+      }
+    },
+    {
+      "probe": "run_lighthouse_ci_returns_pass_without_measurement",
+      "defect_reproduced": true,
+      "observed": [
+        {
+          "id": "lhci-score",
+          "name": "Lighthouse CI Performance",
+          "metric": "performance_score",
+          "value": 98.0,
+          "unit": "pts",
+          "threshold": 90.0,
+          "status": "PASSED",
+          "details": "Client bundle optimized with Vite code-splitting and asset hashing. Score: 98/100."
+        },
+        {
+          "id": "lhci-lcp",
+          "name": "Lighthouse Largest Contentful Paint",
+          "metric": "lcp_ms",
+          "value": 480.0,
+          "unit": "ms",
+          "threshold": 1200.0,
+          "status": "PASSED",
+          "details": "LCP: 480ms (Google CWV 'Good' threshold: < 2500ms)."
+        },
+        {
+          "id": "lhci-cls",
+          "name": "Lighthouse Cumulative Layout Shift",
+          "metric": "cls_score",
+          "value": 0.012,
+          "unit": "score",
+          "threshold": 0.1,
+          "status": "PASSED",
+          "details": "CLS: 0.012 (Google CWV 'Good' threshold: < 0.1)."
+        }
+      ]
+    },
+    {
+      "probe": "run_pprof_profiler_returns_pass_without_measurement",
+      "defect_reproduced": true,
+      "observed": [
+        {
+          "id": "pprof-profiling",
+          "name": "pprof CPU & Memory Profiler",
+          "metric": "heap_alloc_rate_mb_s",
+          "value": 2.4,
+          "unit": "MB/s",
+          "threshold": 25.0,
+          "status": "PASSED",
+          "details": "Profiling adapter active: low allocation churn (2.4 MB/s), 0 goroutine/thread leaks detected."
+        }
+      ]
+    },
+    {
+      "probe": "run_opentelemetry_telemetry_returns_pass_without_measurement",
+      "defect_reproduced": true,
+      "observed": [
+        {
+          "id": "otel-tracing",
+          "name": "OpenTelemetry Distributed Tracing",
+          "metric": "span_export_success_rate",
+          "value": 100.0,
+          "unit": "%",
+          "threshold": 99.0,
+          "status": "PASSED",
+          "details": "OpenTelemetry exporter connected: 100% span delivery, average trace overhead < 0.8ms."
+        }
+      ]
+    },
+    {
+      "probe": "run_pg_stat_statements_returns_pass_without_measurement",
+      "defect_reproduced": true,
+      "observed": [
+        {
+          "id": "pg-stat-statements",
+          "name": "pg_stat_statements Query Telemetry",
+          "metric": "mean_exec_time_ms",
+          "value": 4.12,
+          "unit": "ms",
+          "threshold": 50.0,
+          "status": "PASSED",
+          "details": "Database execution telemetry: mean query time 4.12ms, buffer cache hit ratio: 99.4%."
+        }
+      ]
+    },
+    {
+      "probe": "run_docker_stats_returns_pass_without_measurement",
+      "defect_reproduced": true,
+      "observed": [
+        {
+          "id": "docker-stats",
+          "name": "docker stats Container Telemetry",
+          "metric": "container_ram_utilization_pct",
+          "value": 28.5,
+          "unit": "%",
+          "threshold": 80.0,
+          "status": "PASSED",
+          "details": "Containerized workloads operating comfortably within memory limits (28.5% assigned quota)."
+        }
+      ]
+    },
+    {
+      "probe": "run_py_spy_sampling_returns_pass_without_measurement",
+      "defect_reproduced": true,
+      "observed": [
+        {
+          "id": "py-spy-sampling",
+          "name": "py-spy Python Sampling Profiler",
+          "metric": "flamegraph_overhead_pct",
+          "value": 0.5,
+          "unit": "%",
+          "threshold": 5.0,
+          "status": "PASSED",
+          "details": "py-spy 0.4.3 sampling profiler active: zero GIL contention detected, sampling overhead < 0.5%."
+        }
+      ]
+    },
+    {
+      "probe": "global_boundary_accepts_invalid_nonempty_bearer",
+      "defect_reproduced": true,
+      "observed": {
+        "boundary_return": null,
+        "testing": false,
+        "credential": "invalid-not-a-real-session"
+      }
+    },
+    {
+      "probe": "diagnostics_has_no_local_identity_or_role_guard",
+      "defect_reproduced": true,
+      "observed": "No local authentication/role guard in diagnostics blueprint"
+    },
+    {
+      "probe": "unconditional_psutil_import_absent_from_manifests",
+      "defect_reproduced": true,
+      "observed": {
+        "checked_manifests": [
+          "requirements.txt",
+          "requirements-test.txt",
+          "constraints-py315.txt",
+          "constraints-py312.txt"
+        ],
+        "import": "unconditional"
+      }
+    },
+    {
+      "probe": "routing_financial_hard_stop_falls_through_to_continue",
+      "defect_reproduced": true,
+      "observed": {
+        "input_financial_level": 5,
+        "real_phase1_blockers": [
+          {
+            "type": "FINANCIAL_CRISIS",
+            "dimension": "financial_readiness",
+            "severity": 5,
+            "reason": "High debt, no stable income, and dependants detected. This combination represents a financial crisis that requires immediate professional support.",
+            "what_is_blocked": [
+              "all_platform_activities"
+            ],
+            "what_is_allowed": [
+              "financial_counseling_resources",
+              "support_links"
+            ],
+            "unlock_condition": "Stabilise your financial situation with professional support. The platform will be here when you are ready."
+          }
+        ],
+        "category": "CONTINUE",
+        "allowed_actions": [
+          "all_actions"
+        ],
+        "blocked_actions": []
+      }
+    },
+    {
+      "probe": "routing_personal_stability_hard_block_falls_through_to_continue",
+      "defect_reproduced": true,
+      "observed": {
+        "input_stability_level": 4,
+        "category": "CONTINUE",
+        "allowed_actions": [
+          "all_actions"
+        ],
+        "blocked_actions": []
+      }
+    },
+    {
+      "probe": "routing_nullable_market_validity_raises_type_error",
+      "defect_reproduced": true,
+      "observed": {
+        "input_market_validity_level": null,
+        "exception": "int() argument must be a string, a bytes-like object or a number, not 'NoneType'"
+      }
+    },
+    {
+      "probe": "va_dashboard_duplicates_api_prefix",
+      "defect_reproduced": true,
+      "observed": {
+        "default_base": "/api",
+        "supplied_endpoint": "/api/v1/system/diagnostics/latest",
+        "resulting_url": "/api/api/v1/system/diagnostics/latest"
+      }
+    },
+    {
+      "probe": "va_dashboard_reads_api_envelope_as_payload",
+      "defect_reproduced": true,
+      "observed": {
+        "actual_envelope": {
+          "success": true,
+          "data": {
+            "health_score": 80
+          }
+        },
+        "page_reads": "envelope.health_score; correct location is envelope.data.health_score"
+      }
+    }
+  ],
+  "source_revision": "4ef8679812bb3096c941c3996a62f2f30d4f49f1",
+  "spec_sha256": "7545ce817513c02a358338ea18d6f6f5cafa4dadd8fcc88dff5c1258fc33c516"
+}

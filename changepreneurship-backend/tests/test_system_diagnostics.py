@@ -1,94 +1,122 @@
-"""Tests for System Diagnostics, Self-Check, Self-Heal, and AI Evaluation API endpoints."""
+"""Diagnostics authorization must run before any host reads or tool execution."""
+from datetime import datetime, timedelta
+
 import pytest
-from src.main import app
+
+from src.models.assessment import User, UserSession, db
+from src.routes import system_diagnostics as routes
 
 
-@pytest.fixture
-def client():
-    app.config["TESTING"] = True
-    with app.test_client() as client:
-        yield client
+ENDPOINTS = (
+    ("GET", "/system/diagnostics/status"),
+    ("POST", "/system/diagnostics/run"),
+    ("GET", "/system/diagnostics/latest"),
+    ("GET", "/system/diagnostics/history"),
+    ("POST", "/system/diagnostics/self-heal"),
+    ("GET", "/system/ai-evaluation"),
+    ("GET", "/system/resources"),
+)
 
 
-def test_diagnostics_status(client):
-    """Verify /api/v1/system/diagnostics/status endpoint returns capabilities and binary map."""
-    response = client.get("/api/v1/system/diagnostics/status")
+def register(client):
+    response = client.post("/api/auth/register", json={
+        "username": "diagnostics_reader", "email": "diagnostics@example.test",
+        "password": "SecurePass123!", "password_confirmation": "SecurePass123!",
+    })
+    assert response.status_code == 201
+    return response.json["session_token"]
+
+
+def prohibit_host_work(monkeypatch):
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Unauthorized request reached diagnostic work")
+    monkeypatch.setattr(routes.ScannerOrchestrator, "execute_diagnostics", unexpected)
+    monkeypatch.setattr(routes.ScannerOrchestrator, "get_latest_report", unexpected)
+    monkeypatch.setattr(routes.ScannerOrchestrator, "get_history", unexpected)
+    monkeypatch.setattr(routes, "get_ai_evaluation_matrix", unexpected)
+    monkeypatch.setattr(routes, "run_gopsutil_monitor", unexpected)
+
+
+def assert_routes(client, status, token=None):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    for method, path in ENDPOINTS:
+        response = client.open("/api/v1" + path, method=method, headers=headers)
+        assert response.status_code == status, (path, response.json)
+
+
+def test_missing_and_arbitrary_tokens_never_reach_diagnostics(client, monkeypatch):
+    prohibit_host_work(monkeypatch)
+    assert_routes(client, 401)
+    assert_routes(client, 401, "arbitrary-nonempty-token")
+
+
+def test_founder_and_expired_operator_are_denied(client, app, monkeypatch):
+    token = register(client)
+    with app.app_context():
+        user_id = User.query.filter_by(username="diagnostics_reader").one().id
+    monkeypatch.setitem(app.config, "DIAGNOSTICS_OPERATOR_USER_IDS", "")
+    prohibit_host_work(monkeypatch)
+    assert_routes(client, 403, token)
+    monkeypatch.setitem(app.config, "DIAGNOSTICS_OPERATOR_USER_IDS", str(user_id))
+    with app.app_context():
+        session = UserSession.query.filter_by(session_token=token).one()
+        session.expires_at = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+    assert_routes(client, 401, token)
+
+
+def test_verified_operator_can_read_history(client, app, monkeypatch):
+    token = register(client)
+    with app.app_context():
+        user_id = User.query.filter_by(username="diagnostics_reader").one().id
+    monkeypatch.setitem(app.config, "DIAGNOSTICS_OPERATOR_USER_IDS", str(user_id))
+    monkeypatch.setattr(routes.ScannerOrchestrator, "get_history", lambda: [])
+    response = client.get("/api/v1/system/diagnostics/history", headers={
+        "Authorization": f"Bearer {token}",
+    })
     assert response.status_code == 200
-    data = response.get_json()
-    assert data["status"] == "ready"
-    assert data["capabilities"]["code_scanners_count"] == 22
-    assert data["capabilities"]["speed_profilers_count"] == 10
-    assert data["capabilities"]["ai_evaluated_count"] == 5
-    assert data["capabilities"]["self_heal_supported"] is True
+    assert response.json == {"history": [], "count": 0}
 
 
-def test_ai_evaluation_endpoint(client):
-    """Verify /api/v1/system/ai-evaluation returns all 5 evaluated AI models and routing strategy."""
-    response = client.get("/api/v1/system/ai-evaluation")
-    assert response.status_code == 200
-    data = response.get_json()
-    models = data["models"]
-    assert len(models) == 5
-
-    model_ids = {m["id"] for m in models}
-    assert "ollama-win" in model_ids
-    assert "onnx-runtime" in model_ids
-    assert "llama-cpp" in model_ids
-    assert "routellm" in model_ids
-    assert "openrouter-catalog" in model_ids
-
-    assert "routing_strategy" in data
-    assert "tier_0_edge" in data["routing_strategy"]["routing_policy"]
-    assert "tier_1_local" in data["routing_strategy"]["routing_policy"]
-    assert "tier_2_routed" in data["routing_strategy"]["routing_policy"]
-    assert "tier_3_cloud" in data["routing_strategy"]["routing_policy"]
+def test_malformed_operator_configuration_does_not_grant_access(client, app, monkeypatch):
+    token = register(client)
+    monkeypatch.setitem(app.config, "DIAGNOSTICS_OPERATOR_USER_IDS", [True, 1.5, -1, "bad"])
+    prohibit_host_work(monkeypatch)
+    assert_routes(client, 403, token)
 
 
-def test_system_resources_endpoint(client):
-    """Verify /api/v1/system/resources returns live gopsutil/psutil performance metrics."""
-    response = client.get("/api/v1/system/resources")
-    assert response.status_code == 200
-    data = response.get_json()
-    assert "metrics" in data
-    assert len(data["metrics"]) >= 4
-
-    metrics_by_id = {m["id"]: m for m in data["metrics"]}
-    assert "gopsutil-cpu" in metrics_by_id
-    assert "gopsutil-memory" in metrics_by_id
-    assert "gopsutil-disk" in metrics_by_id
-    assert "gopsutil-proc-rss" in metrics_by_id
+def operator_headers(client, app, monkeypatch):
+    token = register(client)
+    with app.app_context():
+        user_id = User.query.filter_by(username="diagnostics_reader").one().id
+    monkeypatch.setitem(app.config, "DIAGNOSTICS_OPERATOR_USER_IDS", str(user_id))
+    return {"Authorization": f"Bearer {token}"}
 
 
-def test_diagnostics_run_self_check(client):
-    """Verify /api/v1/system/diagnostics/run with self_check mode executes cleanly."""
-    response = client.post(
-        "/api/v1/system/diagnostics/run",
-        json={"mode": "self_check"},
-    )
-    assert response.status_code == 200
-    data = response.get_json()
-    assert "run_id" in data
-    assert "health_score" in data
-    assert len(data["scanners"]) == 22
-    assert len(data["speed_metrics"]) >= 10
-    assert len(data["ai_evaluation"]) == 5
-    assert len(data["recommendations"]) > 0
+def test_latest_does_not_implicitly_run_tools(client, app, monkeypatch):
+    headers = operator_headers(client, app, monkeypatch)
+    prohibit_host_work(monkeypatch)
+    monkeypatch.setattr(routes.ScannerOrchestrator, "get_latest_report", lambda: None)
+    assert client.get("/api/v1/system/diagnostics/latest", headers=headers).status_code == 404
 
 
-def test_diagnostics_latest_endpoint(client):
-    """Verify /api/v1/system/diagnostics/latest returns latest report."""
-    response = client.get("/api/v1/system/diagnostics/latest")
-    assert response.status_code == 200
-    data = response.get_json()
-    assert "health_score" in data
-    assert "scanners" in data
+def test_operator_mutation_modes_are_unsupported_without_side_effects(client, app, monkeypatch):
+    headers = operator_headers(client, app, monkeypatch)
+    prohibit_host_work(monkeypatch)
+    for path, payload in (
+        ("/system/diagnostics/run", {"mode": "self_heal"}),
+        ("/system/diagnostics/run", {"mode": "self_improve"}),
+        ("/system/diagnostics/self-heal", {}),
+    ):
+        response = client.post("/api/v1" + path, json=payload, headers=headers)
+        assert response.status_code == 501
+        assert response.json["status"] == "not_applied"
+        assert response.json["actions_taken"] == []
 
 
-def test_diagnostics_self_heal_endpoint(client):
-    """Verify /api/v1/system/diagnostics/self-heal triggers automated healing."""
-    response = client.post("/api/v1/system/diagnostics/self-heal")
-    assert response.status_code == 200
-    data = response.get_json()
-    assert data["status"] == "healed"
-    assert "actions_taken" in data
-    assert "health_score" in data
+@pytest.mark.parametrize("payload", [[], False, 0, {"mode": []}, {"mode": {}}, {"mode": None}])
+def test_invalid_mode_payload_is_400_not_an_execution(client, app, monkeypatch, payload):
+    headers = operator_headers(client, app, monkeypatch)
+    prohibit_host_work(monkeypatch)
+    response = client.post("/api/v1/system/diagnostics/run", json=payload, headers=headers)
+    assert response.status_code == 400
