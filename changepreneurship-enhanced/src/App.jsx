@@ -110,6 +110,7 @@ const HelpCenterPage = React.lazy(() => import('./pages/HelpCenterPage.jsx'));
 const WorkspaceTeamPage = React.lazy(() => import('./pages/WorkspaceTeamPage.jsx'));
 const WorkspaceInvitationPage = React.lazy(() => import('./pages/WorkspaceInvitationPage.jsx'));
 const VADashboardPage = React.lazy(() => import('./pages/VADashboardPage.jsx'));
+const StartupToolkitPage = React.lazy(() => import('./pages/StartupToolkitPage.jsx'));
 import { useAuth } from "./contexts/AuthContext";
 
 // slugToPhaseId now imported from central mapping
@@ -614,6 +615,7 @@ function ApplicationRoutes() {
                 <Route path="/profile" element={<ProfileSettings />} />
                 <Route path="/assessment-history" element={<AssessmentHistory />} />
                 <Route path="/va-dashboard" element={<VADashboardPage />} />
+                <Route path="/startup-toolkit" element={<StartupToolkitPage />} />
                 {/* Legacy redirects */}
                 <Route path="/actions" element={<Navigate to="/action-center" replace />} />
                 <Route path="/routing" element={<Navigate to="/strategy-engine" replace />} />

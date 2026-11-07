@@ -12,6 +12,7 @@ export const toolNavigation = [
   { path: '/venture-profile', nl: 'Ventureprofiel', en: 'Venture profile', icon: 'profile' },
   { path: '/financial-records', nl: 'Financiële administratie', en: 'Financial records', icon: 'wallet' },
   { path: '/strategy-engine', nl: 'Richting & keuzes', en: 'Direction & decisions', icon: 'compass' },
+  { path: '/startup-toolkit', nl: 'Ondernemersblauwdruk & Toolkit', en: 'Founder Toolkit & Operations', icon: 'wrench' },
   { path: '/venture-environment', nl: 'Ventureomgeving', en: 'Venture environment', icon: 'building' },
   { path: '/ai-insights', nl: 'Inzichten', en: 'Insights', icon: 'sparkles' },
   { path: '/va-dashboard', nl: 'VA Kwaliteit & Scanners', en: 'VA Quality & Scanners', icon: 'sparkles' },

@@ -469,6 +469,40 @@ def list_contacts():
 
 
 # ---------------------------------------------------------------------------
+# POST /api/v1/vos/contacts
+# ---------------------------------------------------------------------------
+@vos_bp.route('/vos/contacts', methods=['POST'])
+@limiter.limit('60 per hour')
+def create_contact():
+    """Create a contact record (customer, mentor, investor, partner)."""
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    data = request.get_json(silent=True) or {}
+    name = (data.get('name') or '').strip()
+    if not name:
+        return jsonify({'error': 'name is required'}), 400
+
+    from src.models.vos_records import ContactRecord
+    venture_id = _get_venture_id(user.id)
+
+    rec = ContactRecord(
+        user_id=user.id,
+        venture_id=venture_id,
+        name=name[:200],
+        contact_type=(data.get('contact_type') or 'CUSTOMER').upper()[:50],
+        email=(data.get('email') or '').strip()[:200] or None,
+        notes=(data.get('notes') or '').strip() or None,
+        status=(data.get('status') or 'ACTIVE').upper()[:30],
+    )
+    db.session.add(rec)
+    db.session.commit()
+
+    return jsonify({'contact': rec.to_dict()}), 201
+
+
+# ---------------------------------------------------------------------------
 # GET /api/v1/vos/outreach
 # ---------------------------------------------------------------------------
 @vos_bp.route('/vos/outreach', methods=['GET'])
@@ -489,6 +523,42 @@ def list_outreach():
         OutreachRecord.updated_at.desc(),
         OutreachRecord.id.desc(),
     )), 200
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/vos/outreach
+# ---------------------------------------------------------------------------
+@vos_bp.route('/vos/outreach', methods=['POST'])
+@limiter.limit('60 per hour')
+def create_outreach():
+    """Create an outreach communication record."""
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    data = request.get_json(silent=True) or {}
+    from src.models.vos_records import OutreachRecord, ContactRecord
+    venture_id = _get_venture_id(user.id)
+
+    contact_id = data.get('contact_record_id')
+    if contact_id:
+        contact = ContactRecord.query.filter_by(id=contact_id, user_id=user.id).first()
+        if not contact:
+            return jsonify({'error': 'contact_record_id not found for user'}), 404
+
+    rec = OutreachRecord(
+        user_id=user.id,
+        venture_id=venture_id,
+        phase=data.get('phase'),
+        contact_record_id=contact_id,
+        channel=(data.get('channel') or 'EMAIL').upper()[:50],
+        message_type=(data.get('message_type') or 'VALIDATION_INTERVIEW').upper()[:50],
+        status=(data.get('status') or 'DRAFTED').upper()[:30],
+    )
+    db.session.add(rec)
+    db.session.commit()
+
+    return jsonify({'outreach': rec.to_dict()}), 201
 
 
 # ---------------------------------------------------------------------------
@@ -653,6 +723,80 @@ def list_tasks():
         TaskRecord.updated_at.desc(),
         TaskRecord.id.desc(),
     )), 200
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/vos/tasks
+# ---------------------------------------------------------------------------
+@vos_bp.route('/vos/tasks', methods=['POST'])
+@limiter.limit('60 per hour')
+def create_task():
+    """Create a tracked task record."""
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    data = request.get_json(silent=True) or {}
+    title = (data.get('title') or '').strip()
+    if not title:
+        return jsonify({'error': 'title is required'}), 400
+
+    priority = data.get('priority', 3)
+    if type(priority) is not int or not 1 <= priority <= 5:
+        priority = 3
+
+    from src.models.vos_records import TaskRecord
+    venture_id = _get_venture_id(user.id)
+
+    rec = TaskRecord(
+        user_id=user.id,
+        venture_id=venture_id,
+        phase=data.get('phase'),
+        task_type=(data.get('task_type') or 'MANUAL_EXECUTION').upper()[:50],
+        title=title[:300],
+        description=(data.get('description') or '').strip() or None,
+        priority=priority,
+        status=(data.get('status') or 'PROPOSED').upper()[:30],
+    )
+    db.session.add(rec)
+    db.session.commit()
+
+    return jsonify({'task': rec.to_dict()}), 201
+
+
+# ---------------------------------------------------------------------------
+# PATCH /api/v1/vos/tasks/<int:task_id>
+# ---------------------------------------------------------------------------
+@vos_bp.route('/vos/tasks/<int:task_id>', methods=['PATCH'])
+@limiter.limit('120 per hour')
+def update_task(task_id):
+    """Update task status or priority."""
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.models.vos_records import TaskRecord
+    rec = TaskRecord.query.filter_by(id=task_id, user_id=user.id).first()
+    if not rec:
+        return jsonify({'error': 'task not found'}), 404
+
+    data = request.get_json(silent=True) or {}
+    if 'status' in data:
+        new_status = str(data['status']).upper()[:30]
+        rec.status = new_status
+        if new_status == 'COMPLETED' and not rec.completed_at:
+            rec.completed_at = datetime.utcnow()
+    if 'priority' in data and type(data['priority']) is int and 1 <= data['priority'] <= 5:
+        rec.priority = data['priority']
+    if 'title' in data and str(data['title']).strip():
+        rec.title = str(data['title']).strip()[:300]
+    if 'description' in data:
+        rec.description = str(data['description']).strip() or None
+
+    rec.updated_at = datetime.utcnow()
+    db.session.commit()
+
+    return jsonify({'task': rec.to_dict()}), 200
 
 
 @vos_bp.route('/vos/documents', methods=['GET'])

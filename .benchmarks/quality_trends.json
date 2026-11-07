@@ -76,5 +76,31 @@
     },
     "duration_ms": 57585,
     "heal_count": 0
+  },
+  {
+    "run_id": "run-e0398739",
+    "timestamp": "2026-11-05T14:40:14.853085+00:00",
+    "health_score": 86,
+    "score_breakdown": {
+      "code_quality": 55,
+      "security": 100,
+      "architecture": 75,
+      "speed_and_resources": 100
+    },
+    "duration_ms": 158963,
+    "heal_count": 0
+  },
+  {
+    "run_id": "run-f0fa76ef",
+    "timestamp": "2026-11-05T14:41:53.090277+00:00",
+    "health_score": 86,
+    "score_breakdown": {
+      "code_quality": 55,
+      "security": 100,
+      "architecture": 75,
+      "speed_and_resources": 100
+    },
+    "duration_ms": 98082,
+    "heal_count": 7
   }
 ]
