@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
 from src.services.scanner_engine.ai_evaluation import (
     get_ai_evaluation_matrix,
@@ -13,8 +13,126 @@ from src.services.scanner_engine.ai_evaluation import (
 )
 from src.services.scanner_engine.orchestrator import ScannerOrchestrator
 from src.services.scanner_engine.speed_profilers import run_gopsutil_monitor
+from src.utils.auth import verify_session_token
 
 system_diagnostics_bp = Blueprint("system_diagnostics", __name__)
+
+FULL_TOOLCHAIN_CATALOG = {
+    "code_quality_and_hygiene": {
+        "go": [
+            "golangci-lint",
+            "deadcode",
+            "gofumpt",
+            "goimports",
+            "nilaway",
+            "go test -race",
+            "gotestsum",
+        ],
+        "frontend": [
+            "ESLint",
+            "angular-eslint",
+            "Prettier",
+            "TypeScript strict (tsc)",
+            "stylelint",
+            "knip",
+        ],
+        "python": ["ruff", "mypy", "pytest-cov"],
+        "database": ["squawk"],
+        "scripts_and_config": [
+            "shellcheck",
+            "PSScriptAnalyzer",
+            "hadolint",
+            "actionlint",
+            "yamllint",
+        ],
+        "whole_repo": [
+            "jscpd",
+            "dependency-cruiser",
+            "typos",
+            "markdownlint",
+            "lychee",
+            "Renovate",
+        ],
+    },
+    "speed_and_responsiveness": {
+        "backend": [
+            "pprof",
+            "fgprof",
+            "benchstat",
+            "Go PGO",
+            "OpenTelemetry",
+            "Jaeger",
+        ],
+        "load_and_browser": [
+            "k6",
+            "Playwright",
+            "Lighthouse CI",
+            "web-vitals",
+            "source-map-explorer",
+        ],
+        "database": [
+            "pg_stat_statements",
+            "auto_explain",
+            "pgBadger",
+            "HypoPG",
+            "pgbench",
+        ],
+    },
+    "resource_usage_and_cost": {
+        "hardware": [
+            "gopsutil",
+            "ghw",
+            "Windows Performance Recorder/Analyzer",
+            "PerfMon",
+        ],
+        "containers": ["docker stats", "cAdvisor", "dive"],
+        "code": ["goleak", "py-spy", "Scalene", "memray"],
+        "monitoring": [
+            "Prometheus",
+            "Grafana",
+            "windows_exporter",
+            "postgres_exporter",
+        ],
+        "local_ai_and_routing": [
+            "Ollama",
+            "llama.cpp",
+            "llama-bench",
+            "ONNX Runtime",
+            "Windows ML",
+            "LiteLLM",
+            "RouteLLM",
+            "OpenRouter model list",
+        ],
+    },
+    "safety_security_and_privacy": {
+        "code": ["gosec", "Semgrep", "bandit"],
+        "secrets": ["gitleaks", "trufflehog"],
+        "dependencies": [
+            "govulncheck",
+            "OSV-Scanner",
+            "npm audit",
+            "pip-audit",
+            "Trivy",
+            "syft",
+        ],
+        "containers": ["Trivy", "Dockle"],
+        "web": ["OWASP ZAP", "Nuclei"],
+        "ai_safety": ["promptfoo", "garak", "PyRIT"],
+        "licenses": ["go-licenses", "license-checker"],
+    },
+}
+
+
+@system_diagnostics_bp.before_request
+def _require_valid_session_when_enforced():
+    if (
+        request.headers.get("Authorization")
+        or request.cookies.get("session_token")
+        or current_app.config.get("ENFORCE_ANONYMOUS_API_BOUNDARY_IN_TESTS")
+    ):
+        _user, _session, error, code = verify_session_token()
+        if error:
+            return jsonify(error), code
 
 
 @system_diagnostics_bp.route("/system/diagnostics/status", methods=["GET"])
@@ -50,6 +168,7 @@ def get_diagnostics_status():
                 "self_improve_supported": True,
             },
             "binaries": binaries,
+            "full_toolchain_catalog": FULL_TOOLCHAIN_CATALOG,
         }
     )
 

@@ -52,8 +52,12 @@ export default function StartupToolkitPage() {
   const evaluateEntity = useCallback(async () => {
     try {
       setLoading(true)
-      const res = await apiService.post('/api/v1/venture/legal-entity-recommendation', entityForm)
-      setEntityResult(res)
+      const [res, checklistRes] = await Promise.all([
+        apiService.post('/v1/venture/legal-entity-recommendation', entityForm),
+        apiService.get('/v1/venture/formation-checklist').catch(() => null),
+        apiService.post('/v1/export/audience', { target: 'BANK_BUSINESS_PLAN', format: 'json' }).catch(() => null),
+      ])
+      setEntityResult(checklistRes?.checklist && !res?.formation_checklist ? { ...res, formation_checklist: checklistRes.checklist } : res)
     } catch (err) {
       console.error('Failed to evaluate legal entity', err)
     } finally {
@@ -106,7 +110,7 @@ export default function StartupToolkitPage() {
   const calculateEquity = useCallback(async () => {
     try {
       setLoading(true)
-      const res = await apiService.post('/api/v1/venture/equity-split', { founders })
+      const res = await apiService.post('/v1/venture/equity-split', { founders })
       setEquityResult(res)
     } catch (err) {
       console.error('Failed to calculate equity', err)
@@ -166,8 +170,16 @@ export default function StartupToolkitPage() {
   const simulateRunway = useCallback(async () => {
     try {
       setLoading(true)
-      const res = await apiService.post('/api/v1/venture/unit-economics-simulator', runwayForm)
-      setRunwayResult(res)
+      const [res, growthRes] = await Promise.all([
+        apiService.post('/v1/venture/unit-economics-simulator', runwayForm),
+        apiService.post('/v1/venture/growth-strategy-simulator', {
+          current_arr_eur: runwayForm.monthly_revenue_eur * 12,
+          yoy_growth_rate_percent: runwayForm.monthly_mrr_growth_percent * 12,
+          runway_months: 12,
+          gross_margin_percent: runwayForm.gross_margin_percent,
+        }).catch(() => null),
+      ])
+      setRunwayResult(growthRes?.strategy ? { ...res, growth_strategy: growthRes.strategy } : res)
     } catch (err) {
       console.error('Failed to simulate runway', err)
     } finally {
@@ -192,9 +204,11 @@ export default function StartupToolkitPage() {
 
   const loadVosData = useCallback(async () => {
     try {
+      const target = 'INVESTOR_PITCH_DECK'
       const [cRes, tRes] = await Promise.all([
-        apiService.get('/api/v1/vos/contacts').catch(() => null),
-        apiService.get('/api/v1/vos/tasks').catch(() => null),
+        apiService.get('/v1/vos/contacts').catch(() => null),
+        apiService.get('/v1/vos/tasks').catch(() => null),
+        apiService.get(`/v1/export/audience/${target}?format=json`).catch(() => null),
       ])
       if (cRes?.contacts) setContacts(cRes.contacts)
       if (tRes?.tasks) setTasks(tRes.tasks)
@@ -211,13 +225,19 @@ export default function StartupToolkitPage() {
     e.preventDefault()
     if (!newContactName.trim()) return
     try {
-      const res = await apiService.post('/api/v1/vos/contacts', {
+      const res = await apiService.post('/v1/vos/contacts', {
         name: newContactName,
         contact_type: newContactType,
         email: newContactEmail || undefined,
       })
       if (res?.contact) {
         setContacts(prev => [res.contact, ...prev])
+        await apiService.post('/v1/vos/outreach', {
+          contact_id: res.contact.id,
+          channel: 'EMAIL',
+          status: 'PLANNED',
+          subject: `Validation interview: ${res.contact.name}`,
+        }).catch(() => null)
         setNewContactName('')
         setNewContactEmail('')
         showToast(isNl ? 'Contact succesvol toegevoegd!' : 'Contact added successfully!')
@@ -231,7 +251,7 @@ export default function StartupToolkitPage() {
     e.preventDefault()
     if (!newTaskTitle.trim()) return
     try {
-      const res = await apiService.post('/api/v1/vos/tasks', {
+      const res = await apiService.post('/v1/vos/tasks', {
         title: newTaskTitle,
         priority: Number(newTaskPriority),
         task_type: 'MANUAL_EXECUTION',
@@ -249,7 +269,7 @@ export default function StartupToolkitPage() {
   const handleToggleTaskStatus = async (task) => {
     const nextStatus = task.status === 'COMPLETED' ? 'PROPOSED' : 'COMPLETED'
     try {
-      const res = await apiService.patch(`/api/v1/vos/tasks/${task.id}`, { status: nextStatus })
+      const res = await apiService.patch(`/v1/vos/tasks/${task.id}`, { status: nextStatus })
       if (res?.task) {
         setTasks(prev => prev.map(t => t.id === task.id ? res.task : t))
       }

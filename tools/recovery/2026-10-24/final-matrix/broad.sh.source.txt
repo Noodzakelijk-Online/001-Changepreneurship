@@ -1,9 +1,0 @@
-#!/bin/bash
-set -euo pipefail
-cd /workspace/changepreneurship-backend
-python --version
-python -m pytest --version
-python -m pip check
-python -m pip install --no-index -r requirements.txt -r requirements-test.txt -c constraints-py315.txt
-python ../scripts/check_onboarding_taxonomy_parity.py
-python -m pytest -p no:black -p no:flake8 -p no:mypy -n 4 tests --ignore-glob=tests/test_postgres_*.py --ignore=tests/test_exact_postgres_billing.py --ignore=tests/test_current_record_invariants.py --ignore=tests/test_data_retention.py --junitxml=/reports/broad.xml -o cache_dir=/tmp/pytest-cache -q -ra 2>&1 | tee /reports/broad.log

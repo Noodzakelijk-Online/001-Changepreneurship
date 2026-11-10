@@ -2975,23 +2975,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/v1/vos/contacts",
-      "endpoint": "vos.list_contacts",
-      "usage_class": "acceptance_only",
-      "owner": "vos",
-      "consumer": "Venture Operating System relationship panels that list contacts associated with the founder's active venture.",
-      "retention_reason": "The contract preserves owner and venture scoping plus newest-updated pagination for ContactRecord data.",
-      "retirement_condition": "Remove it after a replacement relationship registry migrates every contact and the VOS contacts panel uses it.",
-      "acceptance": {
-        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
-        "concrete_path": "/api/v1/vos/contacts",
-        "expected_statuses": [
-          401
-        ]
-      }
-    },
-    {
-      "method": "GET",
       "path": "/api/v1/vos/decisions",
       "endpoint": "vos.list_decisions",
       "usage_class": "acceptance_only",
@@ -3245,23 +3228,6 @@
       "acceptance": {
         "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
         "concrete_path": "/api/v1/vos/summary",
-        "expected_statuses": [
-          401
-        ]
-      }
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/vos/tasks",
-      "endpoint": "vos.list_tasks",
-      "usage_class": "acceptance_only",
-      "owner": "vos",
-      "consumer": "Venture Operating System task panels that page through the active venture's prioritized operating tasks.",
-      "retention_reason": "The route preserves owner-scoped TaskRecord priority and update ordering.",
-      "retirement_condition": "Remove it after canonical actions absorb VOS tasks and every TaskRecord status and reference is migrated.",
-      "acceptance": {
-        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
-        "concrete_path": "/api/v1/vos/tasks",
         "expected_statuses": [
           401
         ]

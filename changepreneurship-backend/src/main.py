@@ -96,7 +96,6 @@ from src.routes.review_queue import review_queue_bp
 from src.routes.workspaces import workspaces_bp
 from src.routes.system_diagnostics import system_diagnostics_bp
 from src.routes.startup_tools import startup_tools_bp
-from src.routes.growth_strategy import growth_strategy_bp
 
 _flask_env = os.getenv("FLASK_ENV", "development").strip().lower()
 _test_helpers_enabled = os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes")
@@ -234,7 +233,6 @@ app.register_blueprint(review_queue_bp, url_prefix="/api/v1")
 app.register_blueprint(workspaces_bp, url_prefix="/api/v1")
 app.register_blueprint(system_diagnostics_bp, url_prefix="/api/v1")
 app.register_blueprint(startup_tools_bp, url_prefix="/api/v1")
-app.register_blueprint(growth_strategy_bp, url_prefix="/api/v1")
 if _sandbox_executor_enabled or _test_helpers_enabled:
     try:
         app.register_blueprint(_sandbox_bp, url_prefix='/api/v1')  # P2-2 sandbox executor

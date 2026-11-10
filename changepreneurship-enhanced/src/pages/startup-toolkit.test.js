@@ -14,11 +14,11 @@ test('StartupToolkitPage defines all 4 entrepreneurial blueprint tabs', () => {
 })
 
 test('StartupToolkitPage connects to venture formation and unit economics endpoints', () => {
-  assert.match(page, /\/api\/v1\/venture\/legal-entity-recommendation/)
-  assert.match(page, /\/api\/v1\/venture\/equity-split/)
-  assert.match(page, /\/api\/v1\/venture\/unit-economics-simulator/)
-  assert.match(page, /\/api\/v1\/vos\/contacts/)
-  assert.match(page, /\/api\/v1\/vos\/tasks/)
+  assert.match(page, /\/v1\/venture\/legal-entity-recommendation/)
+  assert.match(page, /\/v1\/venture\/equity-split/)
+  assert.match(page, /\/v1\/venture\/unit-economics-simulator/)
+  assert.match(page, /\/v1\/vos\/contacts/)
+  assert.match(page, /\/v1\/vos\/tasks/)
 })
 
 test('StartupToolkitPage contains Dutch legal entity frameworks and vesting logic', () => {

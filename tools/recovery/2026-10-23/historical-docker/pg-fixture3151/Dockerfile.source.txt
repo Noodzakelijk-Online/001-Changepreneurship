@@ -1,8 +1,0 @@
-# Launcher verifies both local immutable IDs before this deadline-only build.
-FROM cp-deadline-native3151:20261023-qa01 AS current_python
-FROM cp-deadline-pg18-fixture:771cecc-qa02
-USER 0
-COPY --from=current_python /usr/local/ /usr/local/
-ENV PYTHON_VERSION=3.15.1
-RUN python -I -B -c "import sys,groq,psycopg; assert sys.version_info[:3] == (3,15,1); print(sys.version.split()[0],groq.__version__,psycopg.__version__)"
-ENTRYPOINT ["python"]

@@ -1,138 +1,72 @@
-# Changepreneurship Agent Guide
+# Changepreneurship Agent & Developer Guide
 
-This repository is a full-stack entrepreneurship assessment platform with a
-React/Vite frontend and a Flask/SQLAlchemy backend. Agents working here should
-optimize for production safety, founder data privacy, and small verified
-changes.
-
-## Primary Agents
-
-- Codex reads this file automatically. Project-scoped Codex agent definitions
-  live in `.codex/agents/`.
-- Claude Code reads `CLAUDE.md`, which imports this file with `@AGENTS.md`.
-  Claude-specific rules, skills, and subagents live under `.claude/`.
-- Keep this file concise. Put detailed procedures in `SKILLS.md`,
-  `.claude/skills/`, `.claude/rules/`, or `docs/AI_DEVELOPER_BEST_PRACTICES.md`.
+This repository is a full-stack entrepreneurship assessment, Venture Brain, and
+Startup Formation platform with a React 19 / Vite 8 frontend and a Flask 3 /
+SQLAlchemy 2 backend. Agents and contributors working here must optimize for
+production safety, founder data privacy, strict owner-scoped authorization, and
+verified changes.
 
 ## Repository Map
 
-- `changepreneurship-enhanced/` - React 19, Vite, Tailwind CSS, Radix UI,
-  lucide-react, frontend tests with `node --test`.
-- `changepreneurship-backend/` - Flask 3 API, SQLAlchemy models, Alembic
-  migrations, Redis caching, Stripe billing, LLM provider integrations.
-- `playwright/` - end-to-end smoke tests for the running application.
-- `docs/` - acceptance criteria, launch runbooks, audits, security notes, and
-  phase-gate evidence.
-- `docker-compose.yml` - local and deployment-oriented stack with backend,
-  frontend, Postgres, Redis, Caddy, and optional Playwright profile.
+- `changepreneurship-enhanced/` — React 19, Vite 8, Tailwind CSS 4, Radix UI,
+  `lucide-react`, bilingual (`en`/`nl`) UI, and frontend tests with `node --test`.
+  - Key founder surfaces:
+    - `/venture-cockpit` (`VentureCockpitPage.jsx`) — Connected venture brain overview.
+    - `/startup-blueprint` (`StartupBlueprintPage.jsx`) — 6-audience blueprint exporter & 8-pillar launch readiness checklist.
+    - `/startup-toolkit` (`StartupToolkitPage.jsx`) — Legal entity & KvK selector, 4-year vesting equity calculator, runway/unit economics simulator, and VOS contacts/tasks.
+    - `/va-dashboard` (`VADashboardPage.jsx`) — Autonomous VA self-check, self-heal, and self-improve diagnostics across the 4-pillar scanner/profiler/AI catalog.
+- `changepreneurship-backend/` — Flask 3 API, SQLAlchemy 2 models, Alembic
+  migrations, Redis caching, Stripe Checkout & webhook billing, LLM provider
+  routing, and domain engines (`startup_blueprint_engine.py`,
+  `venture_toolkit_engine.py`, `system_self_healer.py`).
+  - Canonical contracts:
+    - `changepreneurship-backend/canonical_state_contract.md`
+    - `changepreneurship-backend/PHASE_GATE_MATRIX.md`
+- `playwright/` — End-to-end browser acceptance and guard tests.
+- `docs/` — Canonical operational runbooks, release verification guides,
+  requirements traceability, compliance reviews, and `API_RETENTION_MANIFEST.json`.
+- `docker-compose.yml` — Local and deployment stack with backend, frontend,
+  PostgreSQL 18.6, Redis 8, ClamAV, Caddy, and optional Playwright profile.
 
-## Context7 And Current Docs
+## Core Working Rules
 
-- Use Context7 for library/framework/API questions, setup steps, code examples,
-  and version-sensitive implementation details.
-- Prefer explicit library IDs when known, such as `/facebook/react`,
-  `/vitejs/vite`, `/tailwindlabs/tailwindcss`, `/radix-ui/primitives`,
-  `/pallets/flask`, `/sqlalchemy/sqlalchemy`, and `/pytest-dev/pytest`.
-- Mention exact versions when behavior may differ. This repo currently uses
-  React 19, Vite 8, Tailwind CSS 4, Flask 3, SQLAlchemy 2, Redis, Stripe, and
-  multiple LLM providers.
-- Use official provider docs directly for OpenAI, Anthropic, Stripe, and
-  security-sensitive behavior.
-- If Context7 is unavailable, say so and use official documentation with links
-  before coding against uncertain APIs.
+1. **Read Before Editing**:
+   - Inspect `README.md`, `changepreneurship-backend/canonical_state_contract.md`,
+     `changepreneurship-backend/PHASE_GATE_MATRIX.md`, and the target module's tests.
+2. **Preserve Strict API & Governance Guards**:
+   - Every `/api/*` and `/api/v1/*` route must enforce authentication (`verify_session_token()`), except explicitly allowlisted public auth/webhook/health endpoints in `tests/test_phase009_route_error_contract.py`.
+   - Every registered backend route must either have an active caller in `changepreneurship-enhanced/src` or be documented in `docs/API_RETENTION_MANIFEST.json` (`tests/test_api_usage_audit.py`). Never re-register retired endpoints listed in `RETIRED_ENDPOINTS`.
+   - Never expose raw exception text (`str(e)`) in 4xx/5xx JSON responses; return sanitized error messages.
+3. **High-Risk Areas**:
+   - Treat authentication, session tokens (`sessionStorage` only—never `localStorage`), privacy/consent, Stripe billing (`provider cost × 2.5`), metered AI calls, and database migrations as security-critical.
+   - Never commit `.env`, secrets, local SQLite/Postgres data, runtime logs, or customer data.
+   - Never enable `ENABLE_TEST_HELPERS=true` in production (`FLASK_ENV=production` fails closed).
+   - Keep internal academic framework labels out of founder-facing copy.
 
-## Default Working Rules
+## Verification Commands
 
-- On resuming Changepreneurship work, read `docs/PRODUCT_RELEASE_PLAN.md`,
-  especially its recovered-instruction register dated 2026-09-13. Robert has
-  reaffirmed those recovered user messages as project requirements, not merely
-  historical chat. Preserve their remaining scope; verify recorded completion
-  before repeating work. The register links the detailed evidence and private
-  original messages. It does not authorize replaying deletions, permission
-  changes, publication, paid calls, or other already-completed external actions.
-- Read the relevant code and docs before editing. Start with `README.md`,
-  `docs/ACCEPTANCE_TESTS.md`, `docs/SECURITY.md`, and the touched module.
-- Preserve user work. Do not revert unrelated local changes, especially in
-  generated `dist/` assets.
-- Keep changes focused. Avoid broad refactors unless the task explicitly needs
-  them.
-- Prefer existing project patterns over new abstractions.
-- Treat production, auth, privacy, billing, AI provider calls, and assessment
-  persistence as high-risk areas.
-- Never commit secrets, `.env`, local databases, runtime logs, uploads,
-  Playwright reports, provider keys, or customer data.
-- Do not enable `ENABLE_TEST_HELPERS=true` in production. This app is designed
-  to fail startup when test helpers are enabled with `FLASK_ENV=production`.
-- Keep framework names and private routing logic out of founder-facing
-  responses when working on Venture Brain or Builder features.
-- For complex, ambiguous, cross-stack, auth, billing, AI, privacy, or migration
-  work: explore first, make a plan, then implement.
-- For small obvious fixes: implement directly, then verify.
-- Use subagents/read-only specialists for documentation lookup, broad codebase
-  exploration, security review, and final QA when the task is large enough to
-  justify separate context.
-
-## Frontend Rules
-
-- Use React function components and existing hooks/contexts.
-- Prefer existing UI primitives from `src/components/ui/` and icons from
-  `lucide-react`.
-- Use `src/services/api.js` for backend calls unless a touched area already has
-  a more specific service.
-- Keep auth tokens in the established session-storage flow; do not reintroduce
-  localStorage token persistence.
-- Preserve responsive behavior and check dense dashboard pages on mobile and
-  desktop.
-- Avoid card-in-card layouts and decorative-only gradients. Operational pages
-  should stay scan-friendly and work-focused.
-
-## Backend Rules
-
-- Register new API behavior through blueprints in `src/main.py` following the
-  existing `/api` and `/api/v1` conventions.
-- Keep business logic in `src/services/`; routes should validate, authorize,
-  call services, and format responses.
-- Use SQLAlchemy models from `src/models/` and Alembic migrations for schema
-  changes.
-- Maintain authorization boundaries: users may read and mutate only their own
-  resources unless an admin route explicitly says otherwise.
-- Metered AI work must check configured provider prices and credit balance
-  before incurring cost. Do not create fake production success on provider
-  failure.
-- Stripe work must use hosted Checkout and signed webhooks only.
-
-## Commands
-
-Use the smallest verification command that covers the change.
+Use the smallest verification command that covers your change, and run full
+suites before release:
 
 ```powershell
-# Backend
-cd changepreneurship-backend
+# Backend unit & contract tests
+Set-Location changepreneurship-backend
+$env:FLASK_SKIP_DOTENV = "1"
 python -m pytest tests -q
-python -m pytest tests/test_auth.py -q
 
-# Frontend
-cd changepreneurship-enhanced
+# Frontend unit tests, ESLint, and production build
+Set-Location changepreneurship-enhanced
 pnpm run lint
 pnpm run test
 pnpm run build
 
-# E2E, after a non-production seeded stack is running
-cd playwright
-npm test -- --grep @smoke
-
-# Docker stack
-docker-compose up -d
-docker-compose ps
-docker-compose logs -f
+# End-to-end Playwright suite (against isolated E2E stack)
+.\run-e2e.ps1 -Suite all
 ```
 
-## Definition Of Done
+## Definition of Done
 
-- The implementation is scoped to the requested behavior.
-- Tests or checks were run, or the reason they were not run is documented.
-- Security, privacy, billing, and provider-failure behavior were considered.
-- Docs or examples were updated when behavior changed.
-- Generated files were updated only when the task explicitly required them.
-- The final response includes changed files, verification evidence, and known
-  residual risk.
+- Implementation is scoped, owner-authorized, and free of raw error leakage.
+- Frontend (`pnpm run test`, `pnpm run lint`) and backend (`pytest`) checks pass.
+- Documentation remains consolidated in `README.md`, `AGENTS.md`, and the
+  canonical runbooks in `docs/` without introducing redundant markdown sprawl.

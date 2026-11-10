@@ -289,7 +289,7 @@ def test_audience_post_endpoint_compatibility(app, client):
         'brand_name': 'Rabobank Business',
     }
     res = client.post(
-        '/api/v1/deliverables/audience-export',
+        '/api/v1/export/audience',
         json=payload,
         headers=_headers(reg),
     )

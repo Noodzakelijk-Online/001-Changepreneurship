@@ -1,7 +1,0 @@
-FROM redis:8.10.2-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0 AS redis
-FROM cp-deadline-pg3151:20261023-qa01
-USER 0
-COPY --from=redis /usr/local/bin/redis-server /usr/local/bin/redis-server
-RUN redis-server --version && python -I -B -c "import sys; assert sys.version_info[:3] == (3,15,1)"
-USER 1000:1000
-ENTRYPOINT ["python"]

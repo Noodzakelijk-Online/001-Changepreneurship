@@ -32,7 +32,7 @@ export default function VADashboardPage() {
   const [report, setReport] = useState(null)
   const [resources, setResources] = useState(null)
   const [aiEval, setAiEval] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [_loading, setLoading] = useState(true)
   const [runningAction, setRunningAction] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
@@ -48,9 +48,11 @@ export default function VADashboardPage() {
     try {
       setLoading(true)
       const [latestRes, resRes, aiRes] = await Promise.all([
-        apiService.get('/api/v1/system/diagnostics/latest').catch(() => null),
-        apiService.get('/api/v1/system/resources').catch(() => null),
-        apiService.get('/api/v1/system/ai-evaluation').catch(() => null),
+        apiService.get('/v1/system/diagnostics/latest').catch(() => null),
+        apiService.get('/v1/system/resources').catch(() => null),
+        apiService.get('/v1/system/ai-evaluation').catch(() => null),
+        apiService.get('/v1/system/diagnostics/status').catch(() => null),
+        apiService.get('/v1/system/diagnostics/history').catch(() => null),
       ])
 
       if (latestRes) setReport(latestRes)
@@ -71,10 +73,10 @@ export default function VADashboardPage() {
     try {
       setRunningAction('self_check')
       showToast(isNl ? 'Zelfcontrole wordt uitgevoerd over alle 22 scanners...' : 'Running self-check across all 22 scanners...')
-      const newReport = await apiService.post('/api/v1/system/diagnostics/run', { mode: 'self_check' })
+      const newReport = await apiService.post('/v1/system/diagnostics/run', { mode: 'self_check' })
       setReport(newReport)
       showToast(isNl ? `Zelfcontrole voltooid! Gezondheidsscore: ${newReport.health_score}/100` : `Self-check complete! Health score: ${newReport.health_score}/100`)
-    } catch (err) {
+    } catch (_err) {
       showToast(isNl ? 'Fout bij uitvoeren van zelfcontrole' : 'Error executing self-check')
     } finally {
       setRunningAction('')
@@ -85,12 +87,12 @@ export default function VADashboardPage() {
     try {
       setRunningAction('self_heal')
       showToast(isNl ? 'Zelfherstel gestart: automatische reparaties worden toegepast...' : 'Self-heal initiated: applying automated remediations...')
-      const result = await apiService.post('/api/v1/system/diagnostics/self-heal', {})
+      const result = await apiService.post('/v1/system/diagnostics/self-heal', {})
       if (result.report) {
         setReport(result.report)
       }
       showToast(isNl ? `Zelfherstel voltooid: ${result.actions_taken?.length || 0} acties toegepast!` : `Self-heal complete: ${result.actions_taken?.length || 0} actions applied!`)
-    } catch (err) {
+    } catch (_err) {
       showToast(isNl ? 'Fout bij uitvoeren van zelfherstel' : 'Error executing self-heal')
     } finally {
       setRunningAction('')
@@ -100,11 +102,11 @@ export default function VADashboardPage() {
   const handleRunSelfImprove = async () => {
     try {
       setRunningAction('self_improve')
-      const newReport = await apiService.post('/api/v1/system/diagnostics/run', { mode: 'self_improve' })
+      const newReport = await apiService.post('/v1/system/diagnostics/run', { mode: 'self_improve' })
       setReport(newReport)
       setActiveTab('roadmap')
       showToast(isNl ? 'Nieuw continu verbeterplan gegenereerd!' : 'Continuous improvement roadmap updated!')
-    } catch (err) {
+    } catch (_err) {
       showToast(isNl ? 'Fout bij genereren van verbeterplan' : 'Error generating improvement plan')
     } finally {
       setRunningAction('')

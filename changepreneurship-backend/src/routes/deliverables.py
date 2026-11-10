@@ -550,8 +550,7 @@ def regenerate_deliverable(phase_key: str):
 # POST /api/v1/deliverables/audience-export
 # ---------------------------------------------------------------------------
 @deliverables_bp.route('/export/audience/<target>', methods=['GET'])
-@deliverables_bp.route('/export/audience', methods=['GET'])
-@deliverables_bp.route('/deliverables/audience-export', methods=['POST'])
+@deliverables_bp.route('/export/audience', methods=['POST'])
 @limiter.limit('30 per hour')
 def export_audience_document(target: str = None):
     """

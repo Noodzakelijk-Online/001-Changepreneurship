@@ -11,6 +11,7 @@ from src.utils.auth import verify_session_token
 from src.services.startup_formation_service import StartupFormationService
 from src.services.equity_vesting_service import EquityVestingService
 from src.services.runway_unit_economics_service import RunwayUnitEconomicsService
+from src.services.growth_strategy_engine import GrowthStrategyEngine
 
 startup_tools_bp = Blueprint('startup_tools', __name__)
 
@@ -68,5 +69,18 @@ def simulate_unit_economics():
 
     payload = request.get_json(silent=True) or {}
     result = RunwayUnitEconomicsService.simulate(payload)
+    result['user_id'] = user.id
+    return jsonify(result), 200
+
+
+@startup_tools_bp.route('/venture/growth-strategy-simulator', methods=['POST'])
+def simulate_growth_strategy():
+    """Evaluate pricing, market expansion, and experiment readiness."""
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    payload = request.get_json(silent=True) or {}
+    result = GrowthStrategyEngine.evaluate(payload)
     result['user_id'] = user.id
     return jsonify(result), 200

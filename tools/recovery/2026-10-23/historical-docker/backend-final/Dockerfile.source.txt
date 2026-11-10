@@ -1,5 +1,0 @@
-# Launcher verifies local parent ID 2df6463d6201974b572eeb8f89a3d141435dc13dd0d67864d87b64335aea6ea0.
-FROM cp-backend-stable:20261020-qa01
-USER root
-COPY requirements.txt requirements-test.txt constraints-py315.txt /deps/
-RUN --network=none python -m pip install --no-index -r /deps/requirements.txt -r /deps/requirements-test.txt -c /deps/constraints-py315.txt && python -m pip check

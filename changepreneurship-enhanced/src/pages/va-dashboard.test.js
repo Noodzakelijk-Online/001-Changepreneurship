@@ -18,10 +18,10 @@ test('VA Dashboard page implements autonomous self-check, self-heal, and self-im
   assert.match(page, /handleRunSelfCheck/)
   assert.match(page, /handleRunSelfHeal/)
   assert.match(page, /handleRunSelfImprove/)
-  assert.match(page, /\/api\/v1\/system\/diagnostics\/run/)
-  assert.match(page, /\/api\/v1\/system\/diagnostics\/self-heal/)
-  assert.match(page, /\/api\/v1\/system\/ai-evaluation/)
-  assert.match(page, /\/api\/v1\/system\/resources/)
+  assert.match(page, /\/v1\/system\/diagnostics\/run/)
+  assert.match(page, /\/v1\/system\/diagnostics\/self-heal/)
+  assert.match(page, /\/v1\/system\/ai-evaluation/)
+  assert.match(page, /\/v1\/system\/resources/)
 })
 
 test('VA Dashboard page renders gopsutil/psutil resource telemetry indicators', () => {

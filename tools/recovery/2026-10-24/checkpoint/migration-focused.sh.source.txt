@@ -1,9 +1,0 @@
-#!/bin/bash
-source /harness/common.sh
-run_step source-before verify_source || exit $?
-run_step versions bash -ec 'python --version; python -m pytest --version; python -m pip check' || exit $?
-run_step test-patch-hashes sha256sum tests/test_release_guards.py tests/test_workspace_migration_head.py || exit $?
-overall=0
-run_step focused timeout -s TERM -k 30 300 python -m pytest -p no:black -p no:flake8 -p no:mypy tests/test_release_guards.py tests/test_workspace_migration_head.py tests/test_exact_usage_migration.py tests/test_exact_reversal_migration.py --junitxml=/reports/focused.xml -o cache_dir=/tmp/pytest-cache -q -ra || overall=1
-run_step source-after verify_source || overall=1
-exit "$overall"

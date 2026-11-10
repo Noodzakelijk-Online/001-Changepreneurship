@@ -194,7 +194,7 @@ def test_vos_new_endpoints(client, auth_headers):
 
 def test_growth_strategy_evaluation_endpoint(client, auth_headers):
     headers, _ = auth_headers
-    resp = client.post('/api/v1/growth-strategy/evaluate', json={
+    resp = client.post('/api/v1/venture/growth-strategy-simulator', json={
         'monthly_price': 150,
         'competitor_monthly_price': 100,
         'expected_monthly_revenue_per_customer': 150,
