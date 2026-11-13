@@ -173,7 +173,7 @@ def test_inviting_existing_or_unknown_email_has_the_same_response(app, client):
     assert existing.status_code == unknown.status_code == 202
     assert existing.json["message"] == unknown.json["message"] == "Invitation request accepted"
     assert set(existing.json) == set(unknown.json) == {
-        "message", "invitation_token", "expires_at",
+        "message", "invitation_token", "expires_at", "email_sent",
     }
     assert len(existing.json["invitation_token"]) == len(unknown.json["invitation_token"])
     assert "invite-existing@example.com" not in _members_by_email(

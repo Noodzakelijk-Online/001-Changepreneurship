@@ -247,7 +247,7 @@ def test_stripe_stop_blocks_new_checkout_but_not_signed_webhook_reconciliation(
     monkeypatch.setenv(ENVIRONMENT_VARIABLE, STRIPE_CHECKOUT)
 
     with pytest.raises(StripeCheckoutError, match="No checkout session was created"):
-        StripeCheckoutService.create_session(1, 10)
+        StripeCheckoutService.create_session(1, 100)
     assert calls["checkout"] == 0
 
     event = StripeCheckoutService.construct_event(b"{}", "signature")

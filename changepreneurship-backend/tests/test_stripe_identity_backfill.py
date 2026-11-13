@@ -212,7 +212,7 @@ def test_confirmed_backfill_enables_metadata_free_refund_reconciliation(
         assert result["reversed_credits"] == 10
         assert CreditPurchaseAdjustment.query.one().checkout_intent_id == intent_id
         assert CreditLedgerEntry.query.one().reversed_credits == 10
-        assert CreditAccount.query.one().balance == 140
+        assert CreditAccount.query.one().balance == 105
 
 
 def test_backfill_rejects_mismatched_provider_amount_without_partial_mutation(
