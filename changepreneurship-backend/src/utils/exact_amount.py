@@ -4,10 +4,27 @@ Fractions keep arithmetic independent of a process-wide Decimal context.
 PostgreSQL uses unconstrained NUMERIC; SQLite tests store canonical decimal
 text because SQLite NUMERIC affinity would silently convert to binary floats.
 """
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from fractions import Fraction
+import re
 
 from sqlalchemy.types import Numeric, Text, TypeDecorator
+
+_DECIMAL_RE = re.compile(r'^\s*([+-]?)(?:([0-9]+)(?:\.([0-9]*))?|\.([0-9]+))(?:[eE]([+-]?[0-9]+))?\s*$')
+
+
+def _digits_to_int(digits: str) -> int:
+    """Parse base-10 digits in bounded chunks without raising the global digit limit."""
+    if not digits:
+        return 0
+    result = 0
+    chunk_size = 1000
+    chunk_base = 10 ** chunk_size
+    for start in range(0, len(digits), chunk_size):
+        chunk = digits[start:start + chunk_size]
+        scale = chunk_base if len(chunk) == chunk_size else 10 ** len(chunk)
+        result = result * scale + int(chunk)
+    return result
 
 
 def exact_amount(value) -> Fraction:
@@ -15,20 +32,41 @@ def exact_amount(value) -> Fraction:
         raise ValueError('Amount must be a bounded finite decimal')
     if isinstance(value, Fraction):
         result = value
+    elif isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError('Amount must be a bounded finite decimal')
+        sign, digits, exponent = value.as_tuple()
+        if abs(exponent) > 10000 or len(digits) > 12000:
+            raise ValueError('Amount must be a bounded finite decimal')
+        num = _digits_to_int(''.join(str(d) for d in digits))
+        if sign:
+            num = -num
+        result = Fraction(num * (10 ** exponent)) if exponent >= 0 else Fraction(num, 10 ** (-exponent))
     else:
         text = str(value)
         # An accepted Fraction can expand to ~10,660 decimal characters.
-        # The parser must accept every canonical value the writer can emit.
+        # The parser must accept every canonical value the writer can emit
+        # without calling Decimal(text) (which fails under _pydecimal when >4300 digits).
         if len(text) > 12000:
             raise ValueError('Amount must be a bounded finite decimal')
-        try:
-            parsed = Decimal(text)
-        except (InvalidOperation, ValueError) as exc:
-            raise ValueError('Amount must be a bounded finite decimal') from exc
-        if (not parsed.is_finite() or abs(parsed.as_tuple().exponent) > 10000
-                or len(parsed.as_tuple().digits) > 12000):
+        match = _DECIMAL_RE.fullmatch(text)
+        if match is None:
             raise ValueError('Amount must be a bounded finite decimal')
-        result = Fraction(parsed)
+        sign_str, int_a, frac_a, frac_b, exp_str = match.groups()
+        int_part = int_a or ''
+        frac_part = frac_a if frac_a is not None else (frac_b or '')
+        all_digits = int_part + frac_part
+        try:
+            exp_val = int(exp_str) if exp_str is not None else 0
+        except ValueError as exc:
+            raise ValueError('Amount must be a bounded finite decimal') from exc
+        exponent = exp_val - len(frac_part)
+        if abs(exponent) > 10000 or len(all_digits) > 12000:
+            raise ValueError('Amount must be a bounded finite decimal')
+        num = _digits_to_int(all_digits)
+        if sign_str == '-':
+            num = -num
+        result = Fraction(num * (10 ** exponent)) if exponent >= 0 else Fraction(num, 10 ** (-exponent))
     if result.numerator.bit_length() > 8192 or result.denominator.bit_length() > 8192:
         raise ValueError('Amount must be a bounded finite decimal')
     denominator = result.denominator

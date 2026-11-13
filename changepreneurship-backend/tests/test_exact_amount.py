@@ -64,3 +64,16 @@ def test_accepted_extreme_amount_survives_storage_without_changing_integer_safet
         assert connection.scalar(sa.select(amounts.c.value)) == amount
         assert exact_amount(public_amount(amount)) == amount
     assert sys.get_int_max_str_digits() == original_limit
+
+
+@pytest.mark.parametrize('amount', [Fraction(1, 2 ** 8191), 50 - Fraction(1, 2 ** 8180)])
+def test_accepted_extreme_amount_succeeds_even_with_pydecimal_and_low_precision(monkeypatch, amount):
+    import _pydecimal
+    import src.utils.exact_amount as exact_amount_mod
+
+    monkeypatch.setattr(exact_amount_mod, 'Decimal', _pydecimal.Decimal)
+    with localcontext() as context:
+        context.prec = 3
+        rendered = decimal_amount(amount)
+        assert exact_amount(rendered) == amount
+        assert exact_amount(public_amount(amount)) == amount
