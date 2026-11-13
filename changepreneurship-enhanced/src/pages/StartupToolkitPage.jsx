@@ -842,6 +842,26 @@ export default function StartupToolkitPage() {
                   </table>
                 </div>
               )}
+
+              {/* Growth Strategy Posture */}
+              {runwayResult?.growth_strategy && (
+                <div className="rounded-2xl border border-teal-500/20 bg-teal-500/[0.03] p-5 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                      <TrendingUp className="h-4 w-4 text-teal-700" />
+                      {isNl ? 'Groeistrategie & Rule of 40' : 'Growth Strategy & Rule of 40'}
+                    </h2>
+                    {runwayResult.growth_strategy.recommended_posture && (
+                      <span className="rounded-full bg-teal-500/15 px-2.5 py-0.5 font-bold text-teal-700">
+                        {runwayResult.growth_strategy.recommended_posture}
+                      </span>
+                    )}
+                  </div>
+                  {runwayResult.growth_strategy.summary && (
+                    <p className="text-muted-foreground leading-relaxed">{runwayResult.growth_strategy.summary}</p>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>

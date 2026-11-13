@@ -32,6 +32,8 @@ export default function VADashboardPage() {
   const [report, setReport] = useState(null)
   const [resources, setResources] = useState(null)
   const [aiEval, setAiEval] = useState(null)
+  const [toolchainCatalog, setToolchainCatalog] = useState(null)
+  const [diagnosticsHistory, setDiagnosticsHistory] = useState([])
   const [_loading, setLoading] = useState(true)
   const [runningAction, setRunningAction] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
@@ -47,7 +49,7 @@ export default function VADashboardPage() {
   const loadDashboardData = useCallback(async () => {
     try {
       setLoading(true)
-      const [latestRes, resRes, aiRes] = await Promise.all([
+      const [latestRes, resRes, aiRes, statusRes, historyRes] = await Promise.all([
         apiService.get('/v1/system/diagnostics/latest').catch(() => null),
         apiService.get('/v1/system/resources').catch(() => null),
         apiService.get('/v1/system/ai-evaluation').catch(() => null),
@@ -58,6 +60,8 @@ export default function VADashboardPage() {
       if (latestRes) setReport(latestRes)
       if (resRes?.metrics) setResources(resRes.metrics)
       if (aiRes) setAiEval(aiRes)
+      if (statusRes?.toolchain_catalog) setToolchainCatalog(statusRes.toolchain_catalog)
+      if (Array.isArray(historyRes?.history)) setDiagnosticsHistory(historyRes.history)
     } catch (err) {
       console.error('Failed to load VA dashboard data', err)
     } finally {
@@ -645,6 +649,61 @@ export default function VADashboardPage() {
               ))}
             </div>
           </div>
+
+          {toolchainCatalog && (
+            <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Layers className="h-4 w-4 text-teal-700" />
+                {isNl ? 'Volledige 4-Pijler Toolchain Catalogus' : 'Complete 4-Pillar Toolchain Catalog'}
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {Object.entries(toolchainCatalog).map(([pillar, groups]) => (
+                  <div key={pillar} className="rounded-xl border border-border/70 bg-muted/20 p-4 space-y-2.5 text-xs">
+                    <div className="font-bold uppercase tracking-wider text-teal-700">
+                      {pillar.replace(/_/g, ' ')}
+                    </div>
+                    {Object.entries(groups).map(([groupName, tools]) => (
+                      <div key={groupName} className="space-y-1">
+                        <span className="text-[11px] font-semibold text-muted-foreground capitalize">
+                          {groupName.replace(/_/g, ' ')}:
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {tools.map((tool) => (
+                            <span
+                              key={tool}
+                              className="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-foreground"
+                            >
+                              {tool}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {diagnosticsHistory.length > 0 && (
+            <div className="rounded-2xl border border-border bg-card p-6 space-y-3">
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Clock className="h-4 w-4 text-teal-700" />
+                {isNl ? 'Recente Diagnostiek Historie' : 'Recent Diagnostics History'}
+              </h3>
+              <div className="divide-y divide-border text-xs">
+                {diagnosticsHistory.slice(0, 6).map((item, idx) => (
+                  <div key={idx} className="py-2 flex items-center justify-between gap-4">
+                    <span className="font-mono text-muted-foreground">{item.timestamp || item.run_at || `Run #${idx + 1}`}</span>
+                    <span className="font-semibold text-foreground">{item.mode || 'self_check'}</span>
+                    <span className="rounded-full bg-teal-500/10 px-2.5 py-0.5 font-bold text-teal-700">
+                      {item.health_score ?? '—'}/100
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
