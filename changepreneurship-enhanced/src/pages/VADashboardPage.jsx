@@ -8,12 +8,14 @@
  * - Autonomous Self-Check, Self-Heal, and Self-Improve orchestration
  */
 import React, { useState, useEffect, useCallback } from 'react'
+import { Link } from 'react-router'
 import {
   ShieldCheck, Activity, Cpu, HardDrive, RefreshCw, Wrench, Sparkles,
   CheckCircle2, AlertTriangle, AlertCircle, Clock, Zap, Search, ChevronRight,
-  Database, Server, Layers, Terminal, ArrowUpRight, Check, Play, Info
+  Database, Server, Layers, Terminal, ArrowUpRight, Check, Play, Info, Lock
 } from 'lucide-react'
 import apiService from '../services/api'
+import { useAuth } from '../contexts/AuthContext'
 import { useI18n } from '../contexts/I18nContext'
 
 const TABS = [
@@ -25,8 +27,10 @@ const TABS = [
 ]
 
 export default function VADashboardPage() {
+  const { user } = useAuth()
   const { locale } = useI18n()
   const isNl = locale === 'nl'
+  const isOperator = Boolean(user?.is_operator)
 
   const [activeTab, setActiveTab] = useState('scanners')
   const [report, setReport] = useState(null)
@@ -46,7 +50,13 @@ export default function VADashboardPage() {
     setTimeout(() => setToastMessage(''), 4500)
   }
 
+  const unwrap = (res) => (res && typeof res === 'object' && 'data' in res ? res.data : res)
+
   const loadDashboardData = useCallback(async () => {
+    if (!isOperator) {
+      setLoading(false)
+      return
+    }
     try {
       setLoading(true)
       const [latestRes, resRes, aiRes, statusRes, historyRes] = await Promise.all([
@@ -57,17 +67,23 @@ export default function VADashboardPage() {
         apiService.get('/v1/system/diagnostics/history').catch(() => null),
       ])
 
-      if (latestRes) setReport(latestRes)
-      if (resRes?.metrics) setResources(resRes.metrics)
-      if (aiRes) setAiEval(aiRes)
-      if (statusRes?.toolchain_catalog) setToolchainCatalog(statusRes.toolchain_catalog)
-      if (Array.isArray(historyRes?.history)) setDiagnosticsHistory(historyRes.history)
+      const latestData = unwrap(latestRes)
+      const resData = unwrap(resRes)
+      const aiData = unwrap(aiRes)
+      const statusData = unwrap(statusRes)
+      const historyData = unwrap(historyRes)
+
+      if (latestData) setReport(latestData)
+      if (resData?.metrics) setResources(resData.metrics)
+      if (aiData) setAiEval(aiData)
+      if (statusData?.toolchain_catalog) setToolchainCatalog(statusData.toolchain_catalog)
+      if (Array.isArray(historyData?.history)) setDiagnosticsHistory(historyData.history)
     } catch (err) {
       console.error('Failed to load VA dashboard data', err)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [isOperator])
 
   useEffect(() => {
     loadDashboardData()
@@ -77,9 +93,12 @@ export default function VADashboardPage() {
     try {
       setRunningAction('self_check')
       showToast(isNl ? 'Zelfcontrole wordt uitgevoerd over alle 22 scanners...' : 'Running self-check across all 22 scanners...')
-      const newReport = await apiService.post('/v1/system/diagnostics/run', { mode: 'self_check' })
-      setReport(newReport)
-      showToast(isNl ? `Zelfcontrole voltooid! Gezondheidsscore: ${newReport.health_score}/100` : `Self-check complete! Health score: ${newReport.health_score}/100`)
+      const res = await apiService.post('/v1/system/diagnostics/run', { mode: 'self_check' })
+      const newReport = unwrap(res)
+      if (newReport) {
+        setReport(newReport)
+        showToast(isNl ? `Zelfcontrole voltooid! Gezondheidsscore: ${newReport.health_score}/100` : `Self-check complete! Health score: ${newReport.health_score}/100`)
+      }
     } catch (_err) {
       showToast(isNl ? 'Fout bij uitvoeren van zelfcontrole' : 'Error executing self-check')
     } finally {
@@ -91,11 +110,12 @@ export default function VADashboardPage() {
     try {
       setRunningAction('self_heal')
       showToast(isNl ? 'Zelfherstel gestart: automatische reparaties worden toegepast...' : 'Self-heal initiated: applying automated remediations...')
-      const result = await apiService.post('/v1/system/diagnostics/self-heal', {})
-      if (result.report) {
+      const res = await apiService.post('/v1/system/diagnostics/self-heal', {})
+      const result = unwrap(res)
+      if (result?.report) {
         setReport(result.report)
       }
-      showToast(isNl ? `Zelfherstel voltooid: ${result.actions_taken?.length || 0} acties toegepast!` : `Self-heal complete: ${result.actions_taken?.length || 0} actions applied!`)
+      showToast(isNl ? `Zelfherstel voltooid: ${result?.actions_taken?.length || 0} acties toegepast!` : `Self-heal complete: ${result?.actions_taken?.length || 0} actions applied!`)
     } catch (_err) {
       showToast(isNl ? 'Fout bij uitvoeren van zelfherstel' : 'Error executing self-heal')
     } finally {
@@ -106,8 +126,9 @@ export default function VADashboardPage() {
   const handleRunSelfImprove = async () => {
     try {
       setRunningAction('self_improve')
-      const newReport = await apiService.post('/v1/system/diagnostics/run', { mode: 'self_improve' })
-      setReport(newReport)
+      const res = await apiService.post('/v1/system/diagnostics/run', { mode: 'self_improve' })
+      const newReport = unwrap(res)
+      if (newReport) setReport(newReport)
       setActiveTab('roadmap')
       showToast(isNl ? 'Nieuw continu verbeterplan gegenereerd!' : 'Continuous improvement roadmap updated!')
     } catch (_err) {
@@ -115,6 +136,30 @@ export default function VADashboardPage() {
     } finally {
       setRunningAction('')
     }
+  }
+
+  if (!isOperator) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-16 text-center">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-700">
+          <Lock className="h-6 w-6" aria-hidden="true" />
+        </div>
+        <h1 className="text-2xl font-bold text-foreground">
+          {isNl ? 'Beheerderstoegang vereist' : 'Operator access required'}
+        </h1>
+        <p className="mt-3 text-sm text-muted-foreground leading-relaxed">
+          {isNl
+            ? 'Het VA Kwaliteit & Scanners Dashboard is gereserveerd voor platformbeheerders.'
+            : 'The VA Quality & Scanners Dashboard is restricted to authorized platform operators.'}
+        </p>
+        <Link
+          to="/dashboard"
+          className="mt-6 inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-700"
+        >
+          {isNl ? 'Terug naar overzicht' : 'Return to overview'}
+        </Link>
+      </div>
+    )
   }
 
   // Filter scanners

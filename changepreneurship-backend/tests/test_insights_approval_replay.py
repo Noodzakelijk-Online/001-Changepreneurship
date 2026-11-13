@@ -90,7 +90,7 @@ def test_locked_reservation_rejects_a_changed_private_binding(client, app, field
         allowed, result = credit_service.charge(**kwargs)
         assert not allowed and result['error'] == 'AI_APPROVAL_INVALID'
         assert CreditLedgerEntry.query.count() == 0
-        assert credit_service.get_or_create_account(binding.user_id).balance == 50
+        assert credit_service.get_or_create_account(binding.user_id).balance == 15
 
 
 @pytest.mark.parametrize('phase', ['account-lock', 'before-debit'])
@@ -139,7 +139,7 @@ def test_consumption_and_debit_share_commit_even_when_ack_is_lost(client, app, m
         else:
             assert allowed
         assert CreditLedgerEntry.query.count() == 1
-        assert credit_service.get_or_create_account(binding.user_id).balance == 40
+        assert credit_service.get_or_create_account(binding.user_id).balance == 5
 
 
 @pytest.mark.parametrize('value', [None, 'b' * 64])
@@ -196,7 +196,7 @@ def test_another_request_cannot_reconcile_or_refund_a_v2_pending_marker(client, 
         blocked = credit_service.reconcile_attempts_before_reuse(binding.user_id, 'ai_insights_report', attempt)
         assert blocked['error'] == 'ACTION_MANUAL_RECONCILIATION_REQUIRED'
         assert CreditLedgerEntry.query.one().status == 'CHARGED'
-        assert credit_service.get_or_create_account(binding.user_id).balance == 40
+        assert credit_service.get_or_create_account(binding.user_id).balance == 5
         with pytest.raises(credit_service.UnresolvedAIExecution):
             credit_service.get_reconciliation_attempt(binding.user_id, 'ai_insights_report', binding.attempt_key)
         with pytest.raises(credit_service.UnresolvedAIExecution):

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from fractions import Fraction
+import sqlalchemy as sa
 from sqlalchemy import DDL, event
 
 from src.models.assessment import db
@@ -75,7 +76,7 @@ CHECKOUT_BLOCKING_STATUSES = (
 
 # A one-time introduction lets a founder experience a transparent receipt. It
 # is not a recurring subscription allowance and never unlocks feature tiers.
-INTRODUCTORY_CREDITS = 50
+INTRODUCTORY_CREDITS = 15
 
 
 def public_credit_description(description: str | None) -> str | None:
@@ -197,6 +198,7 @@ class CreditAccount(db.Model):
     monthly_cap   = db.Column(ExactAmount(), nullable=True)  # None = no cap
     monthly_cap_user_set = db.Column(db.Boolean, nullable=False, default=False)
     monthly_spend = db.Column(ExactAmount(), nullable=False, default=0)
+    starter_credits_granted = db.Column(db.Boolean, nullable=False, default=True, server_default=sa.true())
     cycle_started_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     created_at    = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at    = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -207,6 +209,7 @@ class CreditAccount(db.Model):
             'monthly_cap': public_amount(self.monthly_cap),
             'monthly_cap_user_set': self.monthly_cap_user_set,
             'monthly_spend': public_amount(self.monthly_spend),
+            'starter_credits_granted': bool(self.starter_credits_granted),
             'cycle_started_at': self.cycle_started_at.isoformat() if self.cycle_started_at else None,
         }
 

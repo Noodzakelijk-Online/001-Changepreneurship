@@ -222,8 +222,8 @@ function LandingPage() {
               </div>
             </Link>
 
-            <Link to="/resources" className="hidden rounded-lg px-3 py-2 text-sm text-slate-200 underline-offset-4 hover:bg-white/10 hover:underline lg:inline-flex">
-              {copy.projectResources}
+            <Link to="/pricing" className="hidden rounded-lg px-3 py-2 text-sm text-slate-200 underline-offset-4 hover:bg-white/10 hover:underline lg:inline-flex">
+              {copy.pricingLink}
             </Link>
 
             <div className="flex shrink-0 items-center gap-1 sm:gap-3">
@@ -516,9 +516,9 @@ function LandingPage() {
         <div className="mx-auto flex max-w-7xl flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <p>{copy.brandSubtitle}</p>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
-            <Link to="/resources" className="text-slate-200 underline-offset-4 hover:underline">{copy.projectResources}</Link>
+            <Link to="/pricing" className="text-slate-200 underline-offset-4 hover:underline">{copy.pricingLink}</Link>
+            <Link to="/terms" className="underline-offset-4 hover:underline">{copy.termsLink}</Link>
             <Link to="/privacy-notice" className="underline-offset-4 hover:underline">{copy.privacy}</Link>
-            <a href="https://github.com/Noodzakelijk-Online/001-Changepreneurship" target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">{locale === 'nl' ? 'Broncode' : 'Source code'}</a>
           </div>
         </div>
         <p className="mx-auto mt-4 max-w-7xl">{copy.disclaimer}</p>

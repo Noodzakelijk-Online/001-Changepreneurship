@@ -57,7 +57,7 @@ class DataPrivacyService:
     """
 
     _SENSITIVE_EXPORT_COLUMN_NAMES = frozenset({
-        'password', 'password_hash', 'token', 'session_token', 'access_token',
+        'password', 'password_hash', 'token', 'token_hash', 'session_token', 'access_token',
         'claim_token',
         'approval_fingerprint',
         'executor_claim_hash', 'executor_incarnation', 'request_fingerprint',

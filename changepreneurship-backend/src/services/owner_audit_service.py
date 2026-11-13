@@ -10,7 +10,10 @@ from src.models.owner_audit_event import OwnerAuditEvent
 
 _EVENT_RESOURCES = {
     "account.created": "user",
+    "account.email_verified": "user",
     "account.password_changed": "user",
+    "account.password_reset_completed": "user",
+    "account.password_reset_requested": "user",
     "account.profile_updated": "user",
     "account.session_created": "user_session",
     "account.session_revoked": "user_session",
@@ -37,6 +40,7 @@ _METADATA_KEYS = frozenset({
     "phase_id",
     "reason",
     "revoked_session_count",
+    "starter_credits_granted",
     "status",
 })
 _CHANGED_FIELDS = frozenset({"password_hash", "username"})
@@ -105,6 +109,10 @@ def _bounded_metadata(metadata: dict | None) -> dict:
         elif key == "revoked_session_count":
             if type(value) is not int or not 0 <= value <= 1_000_000:
                 raise ValueError("Unsupported owner audit session count")
+            bounded[key] = value
+        elif key == "starter_credits_granted":
+            if type(value) is not int or not 0 <= value <= 10_000:
+                raise ValueError("Unsupported owner audit starter credits")
             bounded[key] = value
         elif key == "status":
             if value not in _STATUSES:

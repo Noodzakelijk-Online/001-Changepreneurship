@@ -12,28 +12,35 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
         failed: 'Registreren is niet gelukt. Controleer je gegevens en probeer het opnieuw.',
         usernameHint: 'Kies een gebruikersnaam van minimaal 3 tekens.',
         emailPlaceholder: 'naam@voorbeeld.nl',
-        accountNote: 'Je gegevens worden gebruikt om je account aan te maken.',
+        accountNote: 'Je gegevens worden gebruikt om je account aan te maken. Verifieer je e-mail om 15 gratis startercredits te ontvangen.',
         privacy: 'Privacyinformatie',
+        terms: 'Gebruiksvoorwaarden',
+        acceptTermsLabel: 'Ik ga akkoord met de Gebruiksvoorwaarden en erken de Privacyinformatie.',
+        termsRequired: 'Accepteer de Gebruiksvoorwaarden om je account aan te maken.',
       }
     : {
         failed: 'Registration failed. Check your details and try again.',
         usernameHint: 'Choose a username with at least 3 characters.',
         emailPlaceholder: 'name@example.com',
-        accountNote: 'Your details are used to create your account.',
+        accountNote: 'Your details are used to create your account. Verify your email to unlock 15 starter Venture Credits.',
         privacy: 'Privacy information',
+        terms: 'Terms of Service',
+        acceptTermsLabel: 'I accept the Terms of Service and acknowledge the Privacy Notice.',
+        termsRequired: 'Accept the Terms of Service to create your account.',
       };
   const [formData, setFormData] = useState({
     username: '',
     email: '',
     password: '',
-    confirmPassword: ''
+    confirmPassword: '',
+    acceptTerms: false,
   });
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
 
   const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+    const { name, type, value, checked } = e.target;
+    setFormData(prev => ({ ...prev, [name]: type === 'checkbox' ? checked : value }));
     if (errors[name]) {
       setErrors(prev => ({ ...prev, [name]: '' }));
     }
@@ -53,11 +60,12 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
       newErrors.email = t('auth.register.emailInvalid');
     }
 
+    const passwordPolicy = /^(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]).{12,}$/;
     if (!formData.password) {
       newErrors.password = t('auth.register.passwordRequired');
-    } else if (formData.password.length < 8) {
+    } else if (formData.password.length < 12) {
       newErrors.password = t('auth.register.passwordLength');
-    } else if (!/(?=.*[a-zA-Z])(?=.*\d)/.test(formData.password)) {
+    } else if (!passwordPolicy.test(formData.password)) {
       newErrors.password = t('auth.register.passwordFormat');
     }
 
@@ -65,6 +73,10 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
       newErrors.confirmPassword = t('auth.register.confirmRequired');
     } else if (formData.password !== formData.confirmPassword) {
       newErrors.confirmPassword = t('auth.register.passwordMismatch');
+    }
+
+    if (!formData.acceptTerms) {
+      newErrors.acceptTerms = copy.termsRequired;
     }
     return newErrors;
   };
@@ -88,7 +100,8 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
       const result = await register({
         username: formData.username.trim(),
         email: formData.email.trim().toLowerCase(),
-        password: formData.password
+        password: formData.password,
+        accept_terms: formData.acceptTerms,
       });
       if (result.success) {
         onClose();
@@ -152,7 +165,7 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
           <input
             type="password" id="password" name="password" autoComplete="new-password"
             value={formData.password} onChange={handleChange}
-            className="login-input" required minLength={8}
+            className="login-input" required minLength={12}
             aria-invalid={Boolean(errors.password)}
             aria-describedby={errors.password ? 'register-password-error register-password-hint' : 'register-password-hint'}
             placeholder="••••••••" disabled={isLoading}
@@ -174,7 +187,26 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
           {errors.confirmPassword && <p id="register-confirm-error" className="login-field-error" role="alert">{errors.confirmPassword}</p>}
         </div>
 
-        <Link to="/privacy-notice" className="login-link">{copy.privacy}</Link>
+        <div className="login-field">
+          <label className="flex items-start gap-2.5 text-xs leading-relaxed text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              name="acceptTerms"
+              checked={formData.acceptTerms}
+              onChange={handleChange}
+              required
+              aria-invalid={Boolean(errors.acceptTerms)}
+              className="mt-0.5 h-4 w-4 rounded border-white/25 bg-slate-900 accent-cyan-400"
+            />
+            <span>{copy.acceptTermsLabel}</span>
+          </label>
+          {errors.acceptTerms && <p id="register-terms-error" className="login-field-error" role="alert">{errors.acceptTerms}</p>}
+        </div>
+
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          <Link to="/terms" className="login-link">{copy.terms}</Link>
+          <Link to="/privacy-notice" className="login-link">{copy.privacy}</Link>
+        </div>
         <button
           type="submit" disabled={isLoading}
           className="login-btn"

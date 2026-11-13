@@ -28,7 +28,7 @@ def test_credit_reconciliation_reports_then_repairs_a_denormalized_balance(app):
     assert 'credit_balance_repaired: 1' in repair.output
     with app.app_context():
         account = credit_service.get_or_create_account(user_id)
-        assert account.balance == 50
+        assert account.balance == 15
         assert account.monthly_spend == 0
 
 
@@ -66,7 +66,7 @@ def test_credit_reconciliation_adds_paid_credit_grants(app):
     assert repair.exit_code == 0
     with app.app_context():
         account = credit_service.get_or_create_account(user_id)
-        assert account.balance == 150
+        assert account.balance == 115
 
 
 def test_credit_reconciliation_restores_only_net_unreversed_purchase_credits(app):
@@ -101,4 +101,4 @@ def test_credit_reconciliation_restores_only_net_unreversed_purchase_credits(app
 
     assert repair.exit_code == 0
     with app.app_context():
-        assert credit_service.get_or_create_account(user_id).balance == 110
+        assert credit_service.get_or_create_account(user_id).balance == 75

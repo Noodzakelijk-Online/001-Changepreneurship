@@ -30,8 +30,8 @@ def test_split_usage_equals_aggregate_after_every_database_reload(app):
         allowed, info = _charge(aggregate, '0.1')
         assert allowed is True
         assert info['entry']['billed_credits'] == '2.5'
-        assert credit_service.get_balance(split)['balance'] == '47.5'
-        assert credit_service.get_balance(aggregate)['balance'] == '47.5'
+        assert credit_service.get_balance(split)['balance'] == '12.5'
+        assert credit_service.get_balance(aggregate)['balance'] == '12.5'
 
 
 def test_precise_tokens_settle_and_refund_without_float_round_trip(app, monkeypatch):
@@ -39,6 +39,9 @@ def test_precise_tokens_settle_and_refund_without_float_round_trip(app, monkeypa
     monkeypatch.setenv(token_pricing.OUTPUT_RATE_ENV, '1')
     with app.app_context():
         user_id = _user('precise-tokens')
+        account = credit_service.get_or_create_account(user_id)
+        account.balance = 50
+        db.session.commit()
         quoted = token_pricing.quote('x' * 200_000, 0)
         allowed, info = _charge(user_id, quoted['actual_cost_eur'], input_tokens=200_000)
         assert allowed is True
@@ -87,7 +90,7 @@ def test_exact_reserved_bound_cannot_be_exceeded_below_float_precision(app):
         with pytest.raises(ValueError, match='exceeds the approved usage quote'):
             credit_service.settle_quote(info['entry']['id'], user_id, '0.46', 10, 0)
         db.session.rollback()
-        assert credit_service.get_balance(user_id)['balance'] == '38.500000000000000025'
+        assert credit_service.get_balance(user_id)['balance'] == '3.500000000000000025'
 
 
 def test_fractional_receipts_are_returned_through_the_owner_billing_api(client, monkeypatch):
@@ -98,7 +101,7 @@ def test_fractional_receipts_are_returned_through_the_owner_billing_api(client, 
     response = client.get('/api/v1/billing/usage')
     assert response.status_code == 200
     payload = response.get_json()
-    assert payload['account']['balance'] == '49.975'
+    assert payload['account']['balance'] == '14.975'
     assert payload['usage'][0]['billed_credits'] == '0.025'
     assert payload['usage'][0]['actual_cost_eur_exact'] == '0.001'
 

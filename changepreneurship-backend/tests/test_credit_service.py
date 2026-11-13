@@ -88,6 +88,8 @@ def test_token_price_rounding_survives_reservation_settlement_and_refund(app, mo
     monkeypatch.setenv(token_pricing.OUTPUT_RATE_ENV, '1')
     with app.app_context():
         user = _make_user('decimal-token-settlement@example.com')
+        account = credit_service.get_or_create_account(user.id)
+        account.balance = 50
         db.session.commit()
         quoted = token_pricing.quote('x' * 200_000, 0)
         allowed, info = credit_service.charge(
@@ -120,7 +122,7 @@ def test_new_account_seeds_a_one_time_introduction_without_a_tier_cap(app):
         account = credit_service.get_or_create_account(user.id)
         db.session.commit()
 
-        assert account.balance == 50
+        assert account.balance == 15
         assert account.monthly_cap is None
         assert account.monthly_spend == 0
 
@@ -154,12 +156,12 @@ def test_charge_deducts_balance_and_writes_ledger_entry(app):
         )
 
         assert allowed is True
-        assert info["balance"] == 40  # 50 - 10
+        assert info["balance"] == 5  # 15 - 10
         entry = CreditLedgerEntry.query.filter_by(user_id=user.id).first()
         assert entry is not None
         assert entry.billed_credits == 10
         assert entry.status == "CHARGED"
-        assert entry.balance_after == 40
+        assert entry.balance_after == 5
 
 
 def test_first_account_creation_locks_the_stable_user_row(app, monkeypatch):
@@ -211,7 +213,7 @@ def test_charge_locks_the_existing_account_before_mutating_balance(app, monkeypa
         )
 
         assert allowed is True
-        assert info["balance"] == 40
+        assert info["balance"] == 5
         assert locked_entities == [User, CreditAccount]
 
 
@@ -220,7 +222,7 @@ def test_charge_blocks_when_balance_insufficient_and_does_not_deduct(app):
         user = _make_user()
         db.session.commit()
 
-        # 50 credit starting balance; a 60-credit action (actual cost 2.40) must be blocked.
+        # 15 credit starting balance; a 60-credit action (actual cost 2.40) must be blocked.
         allowed, info = credit_service.charge(
             user_id=user.id,
             action_type="expensive_action",
@@ -231,7 +233,7 @@ def test_charge_blocks_when_balance_insufficient_and_does_not_deduct(app):
         assert allowed is False
         assert info["error"] == "INSUFFICIENT_CREDITS"
         account = credit_service.get_or_create_account(user.id)
-        assert account.balance == 50  # unchanged
+        assert account.balance == 15  # unchanged
         assert CreditLedgerEntry.query.filter_by(user_id=user.id).count() == 0
 
 
@@ -436,7 +438,7 @@ def test_refund_restores_balance_and_marks_entry_refunded(app):
         assert ok is True
 
         account = credit_service.get_or_create_account(user.id)
-        assert account.balance == 50  # fully restored
+        assert account.balance == 15  # fully restored
         entry = db.session.get(CreditLedgerEntry, entry_id)
         assert entry.status == "REFUNDED"
         assert entry.refunded_at is not None
@@ -456,7 +458,7 @@ def test_refund_is_not_double_spendable(app):
         # Refunding an already-refunded entry must be a no-op, not a double credit.
         assert credit_service.refund(entry_id, user.id) is False
         account = credit_service.get_or_create_account(user.id)
-        assert account.balance == 50
+        assert account.balance == 15
 
 
 def test_settle_quote_returns_unused_credits_and_records_actual_tokens(app):
@@ -478,7 +480,7 @@ def test_settle_quote_returns_unused_credits_and_records_actual_tokens(app):
         assert receipt["input_tokens"] == 120
         assert receipt["output_tokens"] == 80
         assert receipt["model"] == "actual-model"
-        assert credit_service.get_or_create_account(user.id).balance == 45
+        assert credit_service.get_or_create_account(user.id).balance == 10
 
 
 def test_settle_quote_keeps_the_exact_fractional_credit_for_positive_cost(app):
@@ -504,7 +506,7 @@ def test_settle_quote_keeps_the_exact_fractional_credit_for_positive_cost(app):
         )
 
         assert receipt["billed_credits"] == '0.025'
-        assert credit_service.get_or_create_account(user.id).balance == Fraction('49.975')
+        assert credit_service.get_or_create_account(user.id).balance == Fraction('14.975')
 
 
 @pytest.mark.parametrize(
@@ -550,7 +552,7 @@ def test_settlement_never_exceeds_the_reserved_cost_or_token_bounds(
         assert entry.actual_cost_eur == 0.40
         assert entry.input_tokens == 4000
         assert entry.output_tokens == 8000
-        assert credit_service.get_or_create_account(user.id).balance == 40
+        assert credit_service.get_or_create_account(user.id).balance == 5
 
 
 def test_get_history_returns_most_recent_first(app):

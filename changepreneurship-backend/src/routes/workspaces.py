@@ -272,12 +272,28 @@ def invite_member(workspace_id):
     )
     db.session.commit()
 
+    from src.services.platform_email_service import PlatformEmailService
+    invite_url = f"{PlatformEmailService.public_base_url()}/workspaces/invitations/accept?token={raw_token}"
+    delivery = PlatformEmailService.send_email(
+        to_email=normalized_email,
+        subject=f"You have been invited to workspace '{workspace.name}'",
+        text_body=(
+            f"Hi,\n\n"
+            f"You have been invited to collaborate on the '{workspace.name}' workspace "
+            f"in Changepreneurship as {role}.\n\n"
+            f"Accept your invitation here:\n{invite_url}\n\n"
+            f"This invitation expires in {_INVITATION_TTL_DAYS} days.\n"
+        ),
+        category="workspace_invitation",
+    )
+
     # There is no account lookup: existing and not-yet-registered recipients
     # have the same durable, token-bound flow and observable side effects.
     return jsonify({
         "message": "Invitation request accepted",
         "invitation_token": raw_token,
         "expires_at": invitation.expires_at.isoformat(),
+        "email_sent": bool(delivery.get("delivered")),
     }), 202
 
 

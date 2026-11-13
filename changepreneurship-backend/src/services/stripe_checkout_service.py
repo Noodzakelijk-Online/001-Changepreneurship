@@ -63,7 +63,7 @@ class StripeCheckoutService:
     # Keep the stripe-python 14.4 payment contract across SDK upgrades. A new
     # provider API version needs its own reviewed migration, not a dependency bump.
     API_VERSION = "2026-02-25.clover"
-    MIN_CREDITS = 10
+    MIN_CREDITS = 100
     MAX_CREDITS = 10_000
     CURRENCY = "eur"
     SESSION_LIFETIME = timedelta(hours=1)

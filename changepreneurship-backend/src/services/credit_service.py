@@ -393,7 +393,7 @@ def get_reconciliation_attempt(
 def get_or_create_account(user_id: int, *, for_update: bool = False) -> CreditAccount:
     # The account row may not exist yet, so serialize first creation on the
     # stable owner row before checking the unique user_id account key.
-    User.query.filter_by(id=user_id).with_for_update().first()
+    owner = User.query.filter_by(id=user_id).with_for_update().first()
     query = CreditAccount.query.populate_existing().filter_by(user_id=user_id)
     if for_update:
         query = query.with_for_update()
@@ -409,16 +409,29 @@ def get_or_create_account(user_id: int, *, for_update: bool = False) -> CreditAc
             db.session.flush()
         return account
 
+    grant_starter = owner is None or bool(owner.email_verified)
     now = datetime.utcnow()
     account = CreditAccount(
         user_id=user_id,
-        balance=INTRODUCTORY_CREDITS,
+        balance=INTRODUCTORY_CREDITS if grant_starter else 0,
+        starter_credits_granted=grant_starter,
         monthly_cap=None,
         monthly_spend=0,
         cycle_started_at=datetime(now.year, now.month, 1),
     )
     db.session.add(account)
     db.session.flush()
+    return account
+
+
+def grant_starter_credits_if_eligible(user_id: int) -> CreditAccount:
+    """Grant one-time verified-email starter credits idempotently under owner/account lock."""
+    account = get_or_create_account(user_id, for_update=True)
+    owner = db.session.get(User, user_id)
+    if owner is not None and owner.email_verified and not account.starter_credits_granted:
+        account.balance = exact_amount(account.balance) + INTRODUCTORY_CREDITS
+        account.starter_credits_granted = True
+        db.session.flush()
     return account
 
 

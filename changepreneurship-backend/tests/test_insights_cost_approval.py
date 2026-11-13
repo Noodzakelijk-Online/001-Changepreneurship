@@ -86,7 +86,7 @@ def test_insights_cache_miss_returns_signed_quote_without_charging(
     assert response.json['approval_required'] is True
     assert response.json['quote']['max_billed_credits'] == 10
     assert response.json['quote']['max_billed_price_eur'] == 1.0
-    assert response.json['quote']['credit_balance'] == 50
+    assert response.json['quote']['credit_balance'] == 15
     assert response.json['credits_charged'] is False
     assert response.json['quote']['approval_token']
     assert charges == []

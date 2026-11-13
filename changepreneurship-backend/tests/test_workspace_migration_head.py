@@ -55,6 +55,7 @@ MIGRATIONS = (
     "20261023_02_ai_input_disposition.py",
     "20261023_03_owner_http_operation.py",
     "20261023_04_insights_approval_consumption.py",
+    "20261113_01_startup_readiness_foundations.py",
 )
 
 
@@ -80,7 +81,7 @@ def test_reviewed_workspace_upgrade_chain_covers_the_current_alembic_head():
     )
     for previous, current in zip(reviewed, reviewed[1:]):
         assert current.down_revision == previous.revision
-    assert reviewed[-1].revision == 'insights_approval_consumption'
+    assert reviewed[-1].revision == 'startup_readiness_foundations'
 
 
 def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
@@ -251,7 +252,7 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
             migrations.append(migration)
 
         inspector = sa.inspect(connection)
-        assert migrations[-1].revision == get_head_revision() == "insights_approval_consumption"
+        assert migrations[-1].revision == get_head_revision() == "startup_readiness_foundations"
         assert connection.exec_driver_sql('PRAGMA foreign_key_check').all() == []
         assert connection.exec_driver_sql(
             'SELECT balance, monthly_cap, monthly_spend FROM credit_account WHERE id=1'

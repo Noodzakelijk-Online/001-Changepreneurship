@@ -250,7 +250,7 @@ def _install_fake_stripe(monkeypatch, create):
     return fake_stripe
 
 
-def _create_checkout(app, monkeypatch, *, credits=50, session_id="cs_1", legacy=False):
+def _create_checkout(app, monkeypatch, *, credits=100, session_id="cs_1", legacy=False):
     captured = {}
 
     def create(**kwargs):
@@ -301,7 +301,7 @@ def test_checkout_uses_per_client_stripe_secret_without_global_sdk_mutation(
 
     fake_stripe = _install_fake_stripe(monkeypatch, create)
     with app.app_context():
-        StripeCheckoutService.create_session(USER_ID, 50)
+        StripeCheckoutService.create_session(USER_ID, 100)
 
     assert not hasattr(fake_stripe, "api_key")
     assert len(fake_stripe.clients) == 1
@@ -521,7 +521,7 @@ def test_checkout_urls_preserve_valid_explicit_origin_port(app, monkeypatch):
     _install_fake_stripe(monkeypatch, create)
     assert StripeCheckoutService.configured() is True
     with app.app_context():
-        StripeCheckoutService.create_session(USER_ID, 50)
+        StripeCheckoutService.create_session(USER_ID, 100)
 
     assert captured["success_url"] == (
         "https://changepreneurship.example:8443/billing?checkout=success"
@@ -553,7 +553,7 @@ def test_deleted_owner_is_rejected_before_reservation_or_provider_contact(
             StripeCheckoutError,
             match="owner is no longer active",
         ):
-            StripeCheckoutService.create_session(USER_ID, 50)
+            StripeCheckoutService.create_session(USER_ID, 100)
 
         assert CreditCheckoutIntent.query.count() == 0
     assert provider_calls == []
@@ -632,7 +632,7 @@ def test_paid_but_delayed_webhook_blocks_delete_then_credits_once(
     assert completed.json == {"received": True, "credited": True}
     with app.app_context():
         account = CreditAccount.query.filter_by(user_id=USER_ID).one()
-        assert account.balance == 100
+        assert account.balance == 115
         assert CreditCheckoutIntent.query.one().status == (
             CHECKOUT_STATUS_CREDITED
         )
@@ -666,7 +666,7 @@ def test_paid_but_delayed_webhook_blocks_delete_then_credits_once(
         ),
     )
     assert reversed_after_erasure.status_code == 200
-    assert reversed_after_erasure.json["reversed_credits"] == 50
+    assert reversed_after_erasure.json["reversed_credits"] == 100
     with app.app_context():
         retained_intent = CreditCheckoutIntent.query.one()
         retained_adjustment = CreditPurchaseAdjustment.query.one()
@@ -847,7 +847,7 @@ def test_provider_failure_keeps_blocking_intent_for_signed_recovery(
         ):
             StripeCheckoutService.create_session(
                 USER_ID,
-                50,
+                100,
             )
         intent = CreditCheckoutIntent.query.one()
         assert intent.status == CHECKOUT_STATUS_CREATING
@@ -907,13 +907,13 @@ def test_ambiguous_provider_failure_same_amount_retry_recovers_same_session(
             StripeCheckoutError,
             match="outcome is not yet known",
         ):
-            StripeCheckoutService.create_session(USER_ID, 50)
+            StripeCheckoutService.create_session(USER_ID, 100)
 
         original = CreditCheckoutIntent.query.one()
         original_key = original.checkout_key
         assert original.status == CHECKOUT_STATUS_CREATING
 
-        recovered = StripeCheckoutService.create_session(USER_ID, 50)
+        recovered = StripeCheckoutService.create_session(USER_ID, 100)
 
         retained = CreditCheckoutIntent.query.one()
         assert recovered["id"] == "cs_recovered_with_same_key"
@@ -945,14 +945,14 @@ def test_ambiguous_provider_failure_different_amount_retry_is_conflict(
             StripeCheckoutError,
             match="outcome is not yet known",
         ):
-            StripeCheckoutService.create_session(USER_ID, 50)
+            StripeCheckoutService.create_session(USER_ID, 100)
         original_key = CreditCheckoutIntent.query.one().checkout_key
 
         with pytest.raises(
             StripeCheckoutConflictError,
             match="already in progress",
         ):
-            StripeCheckoutService.create_session(USER_ID, 75)
+            StripeCheckoutService.create_session(USER_ID, 150)
 
         retained = CreditCheckoutIntent.query.one()
         assert retained.checkout_key == original_key
@@ -980,11 +980,11 @@ def test_retry_rejection_does_not_erase_prior_ambiguous_obligation(
     _install_fake_stripe(monkeypatch, fail_each_attempt)
     with app.app_context():
         with pytest.raises(StripeCheckoutError):
-            StripeCheckoutService.create_session(USER_ID, 50)
+            StripeCheckoutService.create_session(USER_ID, 100)
         original_key = CreditCheckoutIntent.query.one().checkout_key
 
         with pytest.raises(StripeCheckoutError):
-            StripeCheckoutService.create_session(USER_ID, 50)
+            StripeCheckoutService.create_session(USER_ID, 100)
 
         retained = CreditCheckoutIntent.query.one()
         assert retained.checkout_key == original_key
@@ -1010,8 +1010,8 @@ def test_retry_revalidates_intent_after_reservation_lock_is_released(
         intent = CreditCheckoutIntent(
             checkout_key=uuid4().hex,
             user_id=USER_ID,
-            credits=50,
-            amount_cents=StripeCheckoutService.price_cents(50),
+            credits=100,
+            amount_cents=StripeCheckoutService.price_cents(100),
             currency=StripeCheckoutService.CURRENCY,
             provider_livemode=False,
             expires_at=datetime.utcnow() + timedelta(minutes=30),
@@ -1044,7 +1044,7 @@ def test_retry_revalidates_intent_after_reservation_lock_is_released(
             StripeCheckoutConflictError,
             match="already in progress",
         ):
-            StripeCheckoutService.create_session(USER_ID, 50)
+            StripeCheckoutService.create_session(USER_ID, 100)
 
         retained = CreditCheckoutIntent.query.one()
         assert retained.checkout_key == checkout_key
@@ -1053,7 +1053,7 @@ def test_retry_revalidates_intent_after_reservation_lock_is_released(
     assert provider_calls == []
 
 
-@pytest.mark.parametrize("retry_credits", (50, 75))
+@pytest.mark.parametrize("retry_credits", (100, 150))
 def test_open_checkout_retry_conflicts_without_second_session(
     app,
     monkeypatch,
@@ -1072,7 +1072,7 @@ def test_open_checkout_retry_conflicts_without_second_session(
 
     _install_fake_stripe(monkeypatch, create)
     with app.app_context():
-        first = StripeCheckoutService.create_session(USER_ID, 50)
+        first = StripeCheckoutService.create_session(USER_ID, 100)
         original = CreditCheckoutIntent.query.one()
         original_key = original.checkout_key
         assert first["id"] == "cs_only_active_session"
@@ -1148,8 +1148,8 @@ def test_reconciliation_required_checkout_blocks_new_provider_session(
         db.session.add(CreditCheckoutIntent(
             checkout_key=uuid4().hex,
             user_id=USER_ID,
-            credits=50,
-            amount_cents=StripeCheckoutService.price_cents(50),
+            credits=100,
+            amount_cents=StripeCheckoutService.price_cents(100),
             currency=StripeCheckoutService.CURRENCY,
             status=CHECKOUT_STATUS_RECONCILIATION_REQUIRED,
             provider_livemode=False,
@@ -1162,7 +1162,7 @@ def test_reconciliation_required_checkout_blocks_new_provider_session(
             StripeCheckoutConflictError,
             match="already in progress",
         ):
-            StripeCheckoutService.create_session(USER_ID, 50)
+            StripeCheckoutService.create_session(USER_ID, 100)
 
         retained = CreditCheckoutIntent.query.one()
         assert retained.status == CHECKOUT_STATUS_RECONCILIATION_REQUIRED
@@ -1190,8 +1190,8 @@ def test_stale_ambiguous_checkout_expires_before_new_session_and_recovers_late(
         stale = CreditCheckoutIntent(
             checkout_key=uuid4().hex,
             user_id=USER_ID,
-            credits=50,
-            amount_cents=StripeCheckoutService.price_cents(50),
+            credits=100,
+            amount_cents=StripeCheckoutService.price_cents(100),
             currency=StripeCheckoutService.CURRENCY,
             provider_livemode=False,
             expires_at=datetime.utcnow() - timedelta(seconds=1),
@@ -1200,7 +1200,7 @@ def test_stale_ambiguous_checkout_expires_before_new_session_and_recovers_late(
         db.session.commit()
         stale_key = stale.checkout_key
 
-        created = StripeCheckoutService.create_session(USER_ID, 75)
+        created = StripeCheckoutService.create_session(USER_ID, 150)
         assert created["id"] == "cs_new_after_expiry"
         stale = CreditCheckoutIntent.query.filter_by(
             checkout_key=stale_key
@@ -1245,7 +1245,7 @@ def test_checkout_route_returns_stable_conflict_without_internal_detail(
     )
     response = client.post(
         "/api/v1/billing/credit-checkout",
-        json={"credits": 50},
+        json={"credits": 100},
     )
 
     assert response.status_code == 409
@@ -1276,7 +1276,7 @@ def test_definitive_provider_rejection_fails_intent_and_allows_delete(
         with pytest.raises(StripeCheckoutError):
             StripeCheckoutService.create_session(
                 USER_ID,
-                50,
+                100,
             )
         assert CreditCheckoutIntent.query.one().status == (
             CHECKOUT_STATUS_FAILED
@@ -1315,7 +1315,7 @@ def test_checkout_expiring_before_provider_contact_never_calls_stripe(
         ):
             StripeCheckoutService.create_session(
                 USER_ID,
-                50,
+                100,
             )
         assert db.session.get(User, USER_ID).password_hash == "hashed"
         intent = CreditCheckoutIntent.query.one()
@@ -1352,7 +1352,7 @@ def test_local_reservation_failure_never_calls_stripe(
         ):
             StripeCheckoutService.create_session(
                 USER_ID,
-                50,
+                100,
             )
         monkeypatch.setattr(db.session, "commit", original_commit)
         assert CreditCheckoutIntent.query.count() == 0
@@ -1393,7 +1393,7 @@ def test_provider_created_before_binding_failure_reconciles_from_metadata(
         ):
             StripeCheckoutService.create_session(
                 USER_ID,
-                50,
+                100,
             )
         monkeypatch.setattr(db.session, "commit", original_commit)
         intent = CreditCheckoutIntent.query.one()
@@ -1605,7 +1605,7 @@ def test_partial_refund_lifecycle_is_idempotent_and_success_is_permanent(
         account = CreditAccount.query.filter_by(user_id=USER_ID).one()
         entry = CreditLedgerEntry.query.one()
         checkout = CreditCheckoutIntent.query.one()
-        assert account.balance == 125
+        assert account.balance == 90
         assert entry.reversed_credits == 25
         assert entry.to_dict()["net_credited_credits"] == 75
         assert checkout.status == CHECKOUT_STATUS_PARTIALLY_REVERSED
@@ -1638,7 +1638,7 @@ def test_legacy_sub_credit_refund_never_over_revokes_or_deepens_liability(
             user_id=USER_ID,
             action_type="spent_all_available_credits",
             category="AI_REASONING",
-            actual_cost_eur=6.0,
+            actual_cost_eur=4.6,
         )
         assert allowed is True
         assert CreditAccount.query.one().balance == 0
@@ -1720,7 +1720,7 @@ def test_legacy_cumulative_partial_refunds_revoke_only_at_full_credit_boundaries
                 action_type="credit_replenishment"
             ).one()
             checkout = CreditCheckoutIntent.query.one()
-            assert account.balance == 150 - expected_reversed
+            assert account.balance == 115 - expected_reversed
             assert purchase.reversed_credits == expected_reversed
             assert purchase.reversed_amount_cents == cumulative_amount
             assert checkout.reversed_credits == expected_reversed
@@ -1731,7 +1731,7 @@ def test_legacy_cumulative_partial_refunds_revoke_only_at_full_credit_boundaries
         duplicate = _post_event(client, monkeypatch, event)
         assert duplicate.json == {"received": True, "duplicate": True}
         with app.app_context():
-            assert CreditAccount.query.one().balance == 150 - expected_reversed
+            assert CreditAccount.query.one().balance == 115 - expected_reversed
 
 
 def test_legacy_fractional_refund_hold_release_remains_nonblocking(
@@ -1784,7 +1784,7 @@ def test_legacy_fractional_refund_hold_release_remains_nonblocking(
         purchase = CreditLedgerEntry.query.filter_by(
             action_type="credit_replenishment"
         ).one()
-        assert CreditAccount.query.one().balance == 150
+        assert CreditAccount.query.one().balance == 115
         assert purchase.reversed_amount_cents == 0
         assert checkout.reversed_amount_cents == 0
         assert checkout.status == CHECKOUT_STATUS_CREDITED
@@ -1825,7 +1825,7 @@ def test_legacy_terminal_fractional_refund_does_not_block_new_checkout(
 
     _install_fake_stripe(monkeypatch, create_next)
     with app.app_context():
-        next_checkout = StripeCheckoutService.create_session(USER_ID, 10)
+        next_checkout = StripeCheckoutService.create_session(USER_ID, 100)
         original, current = CreditCheckoutIntent.query.order_by(
             CreditCheckoutIntent.id
         ).all()
@@ -2052,7 +2052,7 @@ def test_full_refund_creates_negative_liability_when_credits_were_spent(
         purchase = CreditLedgerEntry.query.filter_by(
             action_type="credit_replenishment"
         ).one()
-        assert account.balance == -30
+        assert account.balance == -65
         assert purchase.reversed_credits == 100
         assert purchase.to_dict()["net_credited_credits"] == 0
         assert CreditCheckoutIntent.query.one().status == (
@@ -2067,7 +2067,7 @@ def test_full_refund_creates_negative_liability_when_credits_were_spent(
         assert allowed is False
         assert info == {
             "error": "INSUFFICIENT_CREDITS",
-            "balance": -30,
+            "balance": -65,
         "required": "0.025",
         }
 
@@ -2169,7 +2169,7 @@ def test_dispute_financial_events_keep_refund_overlap_separate(
         }
         assert adjustments["REFUND"].effective_amount_cents == 200
         assert adjustments["DISPUTE"].effective_amount_cents == 0
-        assert CreditAccount.query.one().balance == 130
+        assert CreditAccount.query.one().balance == 95
 
 
 def test_charge_refunded_without_semantic_refunds_is_only_a_signal(
@@ -2204,7 +2204,7 @@ def test_charge_refunded_without_semantic_refunds_is_only_a_signal(
     }
     with app.app_context():
         assert CreditPurchaseAdjustment.query.count() == 0
-        assert CreditAccount.query.one().balance == 100
+        assert CreditAccount.query.one().balance == 115
 
 
 def test_unmapped_refund_is_retryable_then_reconciles_after_completion(
@@ -2285,7 +2285,7 @@ def test_legacy_refund_with_purchase_metadata_can_arrive_before_completion(
     assert completion.status_code == 200
     assert completion.json == {"received": True, "credited": True}
     with app.app_context():
-        assert CreditAccount.query.one().balance == 150
+        assert CreditAccount.query.one().balance == 115
         purchase = CreditLedgerEntry.query.one()
         assert purchase.reversed_credits == 0
         assert purchase.reversed_amount_cents == 1

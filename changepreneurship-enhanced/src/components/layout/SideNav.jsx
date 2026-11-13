@@ -6,7 +6,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useI18n } from '../../contexts/I18nContext.jsx'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint E5
 
-import { accountNavigation, displayText, navigationIsActive, primaryNavigation, supportNavigation, toolNavigation } from '../../lib/experienceNavigation.js'
+import { accountNavigation, displayText, navigationIsActive, primaryNavigation, supportNavigation, toolNavigation, visibleToolNavigation } from '../../lib/experienceNavigation.js'
 import { prefetchRoute } from '../../lib/routePrefetch.js'
 
 const navigationIcons = { home: House, route: ClipboardList, layers: Layers, check: CheckSquare2, profile: Target, compass: Compass, building: Building2, sparkles: Sparkles, lightbulb: Lightbulb, network: Network, flag: Flag, help: CircleHelp, history: History, files: Files, external: ExternalLink, team: UsersRound, settings: Settings, wallet: Wallet }
@@ -19,8 +19,9 @@ export function ExperienceBrand({ compact = false }) {
   </Link>
 }
 
-function NavigationContents({ onNavigate, onLogout, user, locale, pathname, hasBlockers, moreOpen, setMoreOpen, mobile = false }) {
+function NavigationContents({ onNavigate, onLogout, user, locale, pathname, hasBlockers, moreOpen, setMoreOpen, visibleToolPaths, showLateStage, hasHiddenLateStage, onToggleLateStage, mobile = false }) {
   const renderItem = (item) => {
+    if (visibleToolPaths && toolNavigation.includes(item) && !visibleToolPaths.has(item.path)) return null
     const Icon = navigationIcons[item.icon] || UserRound
     const active = navigationIsActive(item, pathname)
     return <Link
@@ -47,7 +48,14 @@ function NavigationContents({ onNavigate, onLogout, user, locale, pathname, hasB
           <ChevronDown size={18} className={moreOpen ? 'cp-rotate' : ''} aria-hidden="true" />
           <span>{displayText(locale, 'Meer hulpmiddelen', 'More tools')}</span>
         </button>
-        {moreOpen && <div id={extraId} className="cp-extra-links">{toolNavigation.map(renderItem)}</div>}
+        {moreOpen && <div id={extraId} className="cp-extra-links">
+          {toolNavigation.map(renderItem)}
+          {(hasHiddenLateStage || showLateStage) && (
+            <button type="button" className="cp-nav-item cp-disclosure text-xs opacity-80" onClick={onToggleLateStage}>
+              <span>{showLateStage ? displayText(locale, 'Verberg latere-fase tools', 'Hide late-stage tools') : displayText(locale, 'Toon latere-fase tools', 'Show late-stage tools')}</span>
+            </button>
+          )}
+        </div>}
       </div>
     </div>
     <div className="cp-navigation-footer">
@@ -65,14 +73,22 @@ export default function SideNav() {
   const { locale } = useI18n()
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { blockers } = useVentureState()
+  const { blockers, phaseGates } = useVentureState()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [toolsChoice, setToolsChoice] = useState(null)
+  const [lateStageManual, setLateStageManual] = useState(false)
   const triggerRef = useRef(null)
   const dialogRef = useRef(null)
   const closeRef = useRef(null)
   const closeMobile = useCallback(() => setMobileOpen(false), [])
-  const moreOpen = toolsChoice?.path === pathname ? toolsChoice.open : toolNavigation.some(item => navigationIsActive(item, pathname))
+  const isOperator = Boolean(user?.is_operator)
+  const activeOnLateStage = toolNavigation.some(item => item.lateStageOnly && navigationIsActive(item, pathname))
+  const lateStageUnlocked = Boolean(phaseGates?.business_prototype_testing && phaseGates.business_prototype_testing.locked === false)
+  const showLateStage = lateStageManual || activeOnLateStage || lateStageUnlocked
+  const visibleTools = visibleToolNavigation(toolNavigation, { isOperator, showLateStage })
+  const visibleToolPaths = new Set(visibleTools.map(item => item.path))
+  const hasHiddenLateStage = !showLateStage && toolNavigation.some(item => item.lateStageOnly)
+  const moreOpen = toolsChoice?.path === pathname ? toolsChoice.open : visibleTools.some(item => navigationIsActive(item, pathname))
   const toggleMore = () => setToolsChoice({ path: pathname, open: !moreOpen })
 
   useEffect(() => {
@@ -130,7 +146,20 @@ export default function SideNav() {
     const request = new CustomEvent('cp:request-sign-out', { cancelable: true, detail: { proceed } })
     if (window.dispatchEvent(request)) await proceed()
   }
-  const navProps = { onNavigate: closeMobile, onLogout: handleLogout, user, locale, pathname, hasBlockers: blockers.length > 0, moreOpen, setMoreOpen: toggleMore }
+  const navProps = {
+    onNavigate: closeMobile,
+    onLogout: handleLogout,
+    user,
+    locale,
+    pathname,
+    hasBlockers: blockers.length > 0,
+    moreOpen,
+    setMoreOpen: toggleMore,
+    visibleToolPaths,
+    showLateStage,
+    hasHiddenLateStage,
+    onToggleLateStage: () => setLateStageManual(v => !v),
+  }
 
   return <>
     <aside className="cp-desktop-navigation"><NavigationContents {...navProps} /></aside>

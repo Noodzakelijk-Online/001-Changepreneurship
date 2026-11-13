@@ -1,6 +1,6 @@
 export const landingCopy = {
   en: {
-    brandSubtitle: 'Venture-building simplified', projectResources: 'Project documents', languageLabel: 'Switch language',
+    brandSubtitle: 'Venture-building simplified', projectResources: 'Project documents', pricingLink: 'Pricing', termsLink: 'Terms', languageLabel: 'Switch language',
     dashboard: 'Dashboard', login: 'Log in', start: 'Start', readiness: 'Start your readiness check',
     eyebrow: 'From idea to a clear next step', heroDescription: 'Changepreneurship helps you turn an idea into a venture. It brings your plans, decisions, and next steps together, so you can see the bigger picture and focus on what matters now.',
     honesty: 'If your idea needs more work, the tool helps you see what to explore next—before you overcommit.',
@@ -24,7 +24,7 @@ export const landingCopy = {
     loopLabel: 'Loop', connected: 'Connected', stepLabel: 'Step',
   },
   nl: {
-    brandSubtitle: 'Venture-building simplified', projectResources: 'Projectdocumenten', languageLabel: 'Taal wijzigen',
+    brandSubtitle: 'Venture-building simplified', projectResources: 'Projectdocumenten', pricingLink: 'Prijzen', termsLink: 'Voorwaarden', languageLabel: 'Taal wijzigen',
     dashboard: 'Overzicht', login: 'Inloggen', start: 'Aan de slag', readiness: 'Doe de gereedheidscheck',
     eyebrow: 'Van idee naar een duidelijke volgende stap', heroDescription: 'Changepreneurship helpt je een idee om te zetten in een venture. Het brengt je plannen, keuzes en volgende stappen bij elkaar, zodat je het grotere plaatje ziet en je kunt richten op wat nu belangrijk is.',
     honesty: 'Heeft je idee nog werk nodig? Dan helpt de tool je ontdekken wat je eerst kunt uitzoeken—voordat je te veel vastlegt.',

@@ -37,6 +37,7 @@ from src.utils.api_policy import (
 from src.utils.limiter import init_limiter, limiter
 from src.utils.database_engine_options import database_engine_options
 from src.utils.operator_safety_stop import operator_safety_stop_status
+from src.utils.operator_access import parse_operator_user_ids
 from src.utils.production_config import is_production_environment, validate_production_environment
 from src.utils.redis_client import get_redis_client
 from src.services.upload_malware_scanner import UploadMalwareScanner
@@ -152,6 +153,14 @@ if any(user_id <= 0 for user_id in _reviewer_ids):
         "INSTITUTIONAL_VERIFICATION_REVIEWER_USER_IDS must contain only positive user IDs"
     )
 app.config["INSTITUTIONAL_VERIFICATION_REVIEWER_USER_IDS"] = _reviewer_ids
+try:
+    app.config["OPERATOR_USER_IDS"] = parse_operator_user_ids(
+        os.getenv("OPERATOR_USER_IDS", "")
+    )
+except ValueError as exc:
+    raise RuntimeError(
+        "OPERATOR_USER_IDS must contain only comma-separated positive user IDs"
+    ) from exc
 app.config["UPLOAD_MALWARE_SCANNER"] = os.getenv("UPLOAD_MALWARE_SCANNER", "disabled").strip().lower()
 app.config["UPLOAD_MALWARE_SCANNER_HOST"] = os.getenv("UPLOAD_MALWARE_SCANNER_HOST", "").strip()
 app.config["UPLOAD_MALWARE_SCANNER_PORT"] = os.getenv("UPLOAD_MALWARE_SCANNER_PORT", "3310").strip()
@@ -505,7 +514,7 @@ def reconcile_credits_command(apply: bool, confirm: str):
         account_query = account_query.with_for_update()
     accounts = account_query.all()
     for account in accounts:
-        expected_balance = INTRODUCTORY_CREDITS
+        expected_balance = INTRODUCTORY_CREDITS if account.starter_credits_granted else 0
         expected_monthly_spend = 0
         entries = CreditLedgerEntry.query.filter_by(account_id=account.id).all()
         for entry in entries:

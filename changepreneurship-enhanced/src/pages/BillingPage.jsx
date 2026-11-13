@@ -311,8 +311,16 @@ export default function BillingPage() {
       </section>
 
       <section className="mt-8 rounded-2xl border border-primary/20 bg-primary/[0.04] p-5 sm:p-6">
-        <div className="flex items-start justify-between gap-4"><div><h2 className="font-semibold">Add prepaid credits</h2><p className="mt-2 text-sm leading-relaxed text-muted-foreground">One-time credit replenishment. This does not change your access or create a subscription.</p></div><Coins className="h-5 w-5 shrink-0 text-primary" /></div>
-        {replenishment.available ? <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end"><label className="block flex-1"><span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Credits</span><input type="number" min={replenishment.minimum_credits || 10} max={replenishment.maximum_credits || 10000} step="10" value={creditAmount} onChange={(event) => setCreditAmount(event.target.value)} className="mt-2 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:border-primary" /></label><button type="button" onClick={startCheckout} disabled={checkoutPending} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-muted-foreground transition hover:bg-primary disabled:cursor-not-allowed disabled:opacity-60">{checkoutPending ? "Opening secure checkout…" : `Add credits · ${euros(creditCost)}`}</button></div> : <p className="mt-5 text-sm text-muted-foreground">Prepaid credit checkout is not configured yet. Existing credits and transparent receipts remain available.</p>}
+        <div className="flex items-start justify-between gap-4"><div><h2 className="font-semibold">Add prepaid credits</h2><p className="mt-2 text-sm leading-relaxed text-muted-foreground">One-time credit replenishment (minimum {replenishment.minimum_credits || 100} credits). This does not change your access or create a subscription.</p></div><Coins className="h-5 w-5 shrink-0 text-primary" /></div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-300">
+          <span>Accepted via Stripe Checkout:</span>
+          {(replenishment.supported_payment_methods || billing?.supported_payment_methods || ['card', 'ideal']).map((method) => (
+            <span key={method} className="rounded-md border border-white/15 bg-white/5 px-2 py-0.5 font-semibold uppercase tracking-wide">
+              {method === 'ideal' ? 'iDEAL' : 'Card'}
+            </span>
+          ))}
+        </div>
+        {replenishment.available ? <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end"><label className="block flex-1"><span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Credits</span><input type="number" min={replenishment.minimum_credits || 100} max={replenishment.maximum_credits || 10000} step="10" value={creditAmount} onChange={(event) => setCreditAmount(event.target.value)} className="mt-2 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:border-primary" /></label><button type="button" onClick={startCheckout} disabled={checkoutPending} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-muted-foreground transition hover:bg-primary disabled:cursor-not-allowed disabled:opacity-60">{checkoutPending ? "Opening secure checkout…" : `Add credits · ${euros(creditCost)}`}</button></div> : <p className="mt-5 text-sm text-muted-foreground">Prepaid credit checkout is not configured yet. Existing credits and transparent receipts remain available.</p>}
       </section>
 
       <section className="mt-8 overflow-hidden rounded-2xl border border-border bg-muted">

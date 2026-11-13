@@ -15,17 +15,25 @@ export const toolNavigation = [
   { path: '/startup-toolkit', nl: 'Ondernemersblauwdruk & Toolkit', en: 'Founder Toolkit & Operations', icon: 'wrench' },
   { path: '/venture-environment', nl: 'Ventureomgeving', en: 'Venture environment', icon: 'building' },
   { path: '/ai-insights', nl: 'Inzichten', en: 'Insights', icon: 'sparkles' },
-  { path: '/va-dashboard', nl: 'VA Kwaliteit & Scanners', en: 'VA Quality & Scanners', icon: 'sparkles' },
+  { path: '/va-dashboard', nl: 'VA Kwaliteit & Scanners', en: 'VA Quality & Scanners', icon: 'sparkles', operatorOnly: true },
   { path: '/value-zone', nl: 'Jouw waarde', en: 'Your value', icon: 'lightbulb' },
   { path: '/mind-mapping', nl: 'Ideeën verbinden', en: 'Connect ideas', icon: 'network' },
-  { path: '/post-journey', nl: 'Verder na de route', en: 'Beyond the journey', icon: 'flag' },
-  { path: '/graduation', nl: 'De balans opmaken', en: 'Review readiness', icon: 'flag' },
-  { path: '/pivot-or-close', nl: 'Bijstellen of stoppen', en: 'Pivot or close', icon: 'route' },
+  { path: '/post-journey', nl: 'Verder na de route', en: 'Beyond the journey', icon: 'flag', lateStageOnly: true },
+  { path: '/graduation', nl: 'De balans opmaken', en: 'Review readiness', icon: 'flag', lateStageOnly: true },
+  { path: '/pivot-or-close', nl: 'Bijstellen of stoppen', en: 'Pivot or close', icon: 'route', lateStageOnly: true },
   { path: '/get-professional-help', nl: 'Professionele hulp', en: 'Professional support', icon: 'help' },
   { path: '/assessment-history', nl: 'Eerdere antwoorden', en: 'Answer history', icon: 'history' },
-  { path: '/resources', nl: 'Documentencentrum · projectteam', en: 'Documents · project team', icon: 'files' },
+  { path: '/resources', nl: 'Documentencentrum · projectteam', en: 'Documents · project team', icon: 'files', operatorOnly: true },
   { path: '/', nl: 'Changepreneurship-website', en: 'Changepreneurship website', icon: 'external' },
 ]
+
+export function visibleToolNavigation(items = toolNavigation, { isOperator = false, showLateStage = false } = {}) {
+  return items.filter((item) => {
+    if (item.operatorOnly && !isOperator) return false
+    if (item.lateStageOnly && !showLateStage) return false
+    return true
+  })
+}
 
 export const actionNavigation = [
   { path: '/action-center', nl: 'Acties', en: 'Actions' },

@@ -40,7 +40,7 @@ assert.match(registration, /id="register-password-hint"/);
 assert.match(registration, /formData\.username\.trim\(\)\.length < 3/);
 assert.match(registration, /to="\/privacy-notice" className="login-link"/);
 assert.match(registration, /className="login-input" required minLength=\{3\}/);
-assert.match(registration, /className="login-input" required minLength=\{8\}/);
+assert.match(registration, /className="login-input" required minLength=\{12\}/);
 assert.match(modal, /className="auth-close"/);
 assert.match(modal, /import ['"]\.\.\/\.\.\/pages\/LoginPage\.css['"]/);
 assert.match(landing, /<nav aria-label=\{copy\.navigation\}/);

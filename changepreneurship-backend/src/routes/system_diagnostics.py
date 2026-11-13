@@ -14,6 +14,8 @@ from src.services.scanner_engine.ai_evaluation import (
 from src.services.scanner_engine.orchestrator import ScannerOrchestrator
 from src.services.scanner_engine.speed_profilers import run_gopsutil_monitor
 from src.utils.auth import verify_session_token
+from src.utils.operator_access import is_operator_user
+from src.utils.production_config import is_production_environment
 
 system_diagnostics_bp = Blueprint("system_diagnostics", __name__)
 
@@ -125,14 +127,33 @@ FULL_TOOLCHAIN_CATALOG = {
 
 @system_diagnostics_bp.before_request
 def _require_valid_session_when_enforced():
-    if (
-        request.headers.get("Authorization")
-        or request.cookies.get("session_token")
-        or current_app.config.get("ENFORCE_ANONYMOUS_API_BOUNDARY_IN_TESTS")
-    ):
-        _user, _session, error, code = verify_session_token()
+    enforce_session = (
+        not current_app.testing
+        or bool(request.headers.get("Authorization"))
+        or bool(request.cookies.get("session_token"))
+        or bool(current_app.config.get("ENFORCE_ANONYMOUS_API_BOUNDARY_IN_TESTS"))
+        or bool(current_app.config.get("ENFORCE_OPERATOR_BOUNDARY_IN_TESTS"))
+    )
+    if enforce_session:
+        user, _session, error, code = verify_session_token()
         if error:
             return jsonify(error), code
+        enforce_operator = (
+            not current_app.testing
+            or bool(current_app.config.get("ENFORCE_OPERATOR_BOUNDARY_IN_TESTS"))
+        )
+        if enforce_operator and (not user or not is_operator_user(user.id)):
+            return jsonify({"error": "Operator access is required"}), 403
+
+
+def _self_heal_forbidden_in_production():
+    if is_production_environment() or str(
+        current_app.config.get("FLASK_ENV", "")
+    ).strip().lower() == "production":
+        return jsonify({
+            "error": "Automated self-heal source mutation is disabled in production"
+        }), 403
+    return None
 
 
 @system_diagnostics_bp.route("/system/diagnostics/status", methods=["GET"])
@@ -184,6 +205,10 @@ def run_diagnostics():
                 "error": f"Invalid mode '{mode}'. Expected: self_check, self_heal, self_improve"
             }
         ), 400
+    if mode == "self_heal":
+        blocked = _self_heal_forbidden_in_production()
+        if blocked is not None:
+            return blocked
 
     report = ScannerOrchestrator.execute_diagnostics(mode=mode)
     return jsonify(report.to_dict())
@@ -209,6 +234,9 @@ def get_diagnostics_history():
 @system_diagnostics_bp.route("/system/diagnostics/self-heal", methods=["POST"])
 def trigger_self_heal():
     """Shorthand endpoint to execute automated self-healing."""
+    blocked = _self_heal_forbidden_in_production()
+    if blocked is not None:
+        return blocked
     report = ScannerOrchestrator.execute_diagnostics(mode="self_heal")
     return jsonify(
         {

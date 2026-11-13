@@ -35,6 +35,15 @@ const COPY = {
     newHere: 'New to Changepreneurship?',
     getStarted: 'Get started on the website',
     back: 'Back to the website',
+    forgotPassword: 'Forgot password?',
+    forgotTitle: 'Reset your password',
+    forgotIntro: 'Enter the email address for your account and we will send a single-use reset link.',
+    forgotEmailLabel: 'Email address',
+    forgotEmailPlaceholder: 'you@example.com',
+    forgotSend: 'Send reset link',
+    forgotSending: 'Sending…',
+    forgotSent: 'If an active account matches that email, a reset link has been sent.',
+    forgotBack: 'Back to sign in',
     returnNote: 'After signing in, you will return to the page you wanted to open.',
     resourceNote: 'Sign in for the document centre. Your account permissions determine what you can view.',
     invitationNote: 'Sign in with the email address that received the workspace invitation.',
@@ -58,6 +67,15 @@ const COPY = {
     newHere: 'Nieuw bij Changepreneurship?',
     getStarted: 'Begin op de website',
     back: 'Terug naar de website',
+    forgotPassword: 'Wachtwoord vergeten?',
+    forgotTitle: 'Wachtwoord opnieuw instellen',
+    forgotIntro: 'Vul het e-mailadres van je account in; we sturen een eenmalige herstellink.',
+    forgotEmailLabel: 'E-mailadres',
+    forgotEmailPlaceholder: 'naam@voorbeeld.nl',
+    forgotSend: 'Herstellink verzenden',
+    forgotSending: 'Verzenden…',
+    forgotSent: 'Als er een actief account bij dit e-mailadres hoort, is een herstellink verzonden.',
+    forgotBack: 'Terug naar inloggen',
     returnNote: 'Na het inloggen keer je terug naar de pagina die je wilde openen.',
     resourceNote: 'Log in voor toegang tot het documentencentrum. Je accountrechten bepalen welke bestanden je kunt bekijken.',
     invitationNote: 'Log in met het e-mailadres waarvoor de werkruimte-uitnodiging is bedoeld.',
@@ -82,6 +100,19 @@ const LoginPage = () => {
   const [showPass,    setShowPass]    = useState(false);
   const [loading,     setLoading]     = useState(false);
   const [error,       setError]       = useState(null);
+  const [forgotMode,  setForgotMode]  = useState(false);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotBusy,  setForgotBusy]  = useState(false);
+  const [forgotDone,  setForgotDone]  = useState(false);
+
+  const handleForgotSubmit = async (e) => {
+    e.preventDefault();
+    if (!forgotEmail.trim()) return;
+    setForgotBusy(true);
+    await apiService.post('/auth/forgot-password', { email: forgotEmail.trim().toLowerCase() });
+    setForgotBusy(false);
+    setForgotDone(true);
+  };
 
   // If already authenticated, redirect immediately
   useEffect(() => {
@@ -209,72 +240,114 @@ const LoginPage = () => {
             <div className="login-notice" role="status">{notice}</div>
           )}
 
-          <form onSubmit={handleSubmit} className="login-form" noValidate aria-describedby="login-description" aria-busy={loading}>
-            <div className="login-field">
-              <label htmlFor="login-username" className="login-label">{copy.username}</label>
-              <input
-                id="login-username"
-                className={`login-input ${error ? "login-input-err" : ""}`}
-                type="text"
-                name="username"
-                autoComplete="username"
-                autoCapitalize="none"
-                spellCheck={false}
-                placeholder={copy.usernamePlaceholder}
-                value={credentials.username}
-                onChange={handleChange}
-                disabled={loading}
-                required
-                aria-invalid={Boolean(error)}
-                aria-describedby={error ? 'login-error' : undefined}
-              />
-            </div>
-
-            <div className="login-field">
-              <label htmlFor="login-password" className="login-label">{copy.password}</label>
-              <div className="login-pass-wrap">
+          {forgotMode ? (
+            <form onSubmit={handleForgotSubmit} className="login-form" aria-busy={forgotBusy}>
+              <h2 className="text-base font-semibold text-white">{copy.forgotTitle}</h2>
+              <p className="text-xs leading-relaxed text-slate-300">{copy.forgotIntro}</p>
+              <div className="login-field">
+                <label htmlFor="forgot-email" className="login-label">{copy.forgotEmailLabel}</label>
                 <input
-                  id="login-password"
+                  id="forgot-email"
+                  type="email"
+                  required
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  placeholder={copy.forgotEmailPlaceholder}
+                  disabled={forgotBusy}
+                  className="login-input"
+                />
+              </div>
+              {forgotDone && (
+                <div className="login-notice" role="status">{copy.forgotSent}</div>
+              )}
+              <button type="submit" className="login-btn" disabled={forgotBusy}>
+                {forgotBusy ? copy.forgotSending : copy.forgotSend}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setForgotMode(false); setForgotDone(false); }}
+                className="text-xs text-cyan-300 underline underline-offset-4 hover:text-cyan-200"
+              >
+                {copy.forgotBack}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleSubmit} className="login-form" noValidate aria-describedby="login-description" aria-busy={loading}>
+              <div className="login-field">
+                <label htmlFor="login-username" className="login-label">{copy.username}</label>
+                <input
+                  id="login-username"
                   className={`login-input ${error ? "login-input-err" : ""}`}
-                  type={showPass ? "text" : "password"}
-                  name="password"
-                  autoComplete="current-password"
-                  placeholder={copy.passwordPlaceholder}
-                  value={credentials.password}
+                  type="text"
+                  name="username"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder={copy.usernamePlaceholder}
+                  value={credentials.username}
                   onChange={handleChange}
                   disabled={loading}
                   required
                   aria-invalid={Boolean(error)}
                   aria-describedby={error ? 'login-error' : undefined}
                 />
-                <button
-                  type="button"
-                  className="login-eye"
-                  onClick={() => setShowPass((p) => !p)}
-                  disabled={loading}
-                  aria-label={showPass ? copy.hidePassword : copy.showPassword}
-                  aria-pressed={showPass}
-                  aria-controls="login-password"
-                >
-                  {showPass ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-                </button>
               </div>
-            </div>
 
-            {error && (
-              <div className="login-error" id="login-error" role="alert">{error}</div>
-            )}
+              <div className="login-field">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="login-password" className="login-label">{copy.password}</label>
+                  <button
+                    type="button"
+                    onClick={() => { setForgotMode(true); setForgotDone(false); }}
+                    className="text-xs text-cyan-300 underline underline-offset-4 hover:text-cyan-200"
+                  >
+                    {copy.forgotPassword}
+                  </button>
+                </div>
+                <div className="login-pass-wrap">
+                  <input
+                    id="login-password"
+                    className={`login-input ${error ? "login-input-err" : ""}`}
+                    type={showPass ? "text" : "password"}
+                    name="password"
+                    autoComplete="current-password"
+                    placeholder={copy.passwordPlaceholder}
+                    value={credentials.password}
+                    onChange={handleChange}
+                    disabled={loading}
+                    required
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={error ? 'login-error' : undefined}
+                  />
+                  <button
+                    type="button"
+                    className="login-eye"
+                    onClick={() => setShowPass((p) => !p)}
+                    disabled={loading}
+                    aria-label={showPass ? copy.hidePassword : copy.showPassword}
+                    aria-pressed={showPass}
+                    aria-controls="login-password"
+                  >
+                    {showPass ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                  </button>
+                </div>
+              </div>
 
-            <button
-              type="submit"
-              className="login-btn"
-              disabled={loading}
-            >
-              {loading
-                ? <><Loader2 className="login-spinner" aria-hidden="true" />{copy.signingIn}</>
-                : copy.signIn}
-            </button>
-          </form>
+              {error && (
+                <div className="login-error" id="login-error" role="alert">{error}</div>
+              )}
+
+              <button
+                type="submit"
+                className="login-btn"
+                disabled={loading}
+              >
+                {loading
+                  ? <><Loader2 className="login-spinner" aria-hidden="true" />{copy.signingIn}</>
+                  : copy.signIn}
+              </button>
+            </form>
+          )}
 
           <div className="login-footer">
             <Link to="/privacy-notice" className="underline">{locale === 'nl' ? 'Privacyinformatie' : 'Privacy information'}</Link>

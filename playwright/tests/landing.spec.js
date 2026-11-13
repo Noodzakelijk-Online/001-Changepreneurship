@@ -43,8 +43,8 @@ test('@smoke @visual @landing visitors can explore connected venture choices wit
   for (const label of ['Klant', 'Behoefte', 'Inzicht', 'Aanbod']) {
     await expect(connections.getByText(label, { exact: true }).first()).toBeVisible()
   }
-  await page.getByRole('navigation').getByRole('link', { name: 'Projectdocumenten' }).click()
-  await expect(page).toHaveURL(/\/resources$/)
+  await page.getByRole('navigation').getByRole('link', { name: 'Prijzen' }).click()
+  await expect(page).toHaveURL(/\/pricing$/)
   expect(errors).toEqual([])
 })
 

@@ -114,11 +114,12 @@ const PHASE_SLUGS = {
 export default function GlobalPlatformAlerts() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const { phaseGates, ventureState } = useVentureState();
 
   const [alerts, setAlerts]       = useState([]);
   const [dismissed, setDismissed] = useState(new Set());
+  const [resendState, setResendState] = useState('idle');
   const pollRef = useRef(null);
 
   const suppress = SUPPRESS_PATHS.includes(location.pathname) || !isAuthenticated;
@@ -159,9 +160,17 @@ export default function GlobalPlatformAlerts() {
 
   if (suppress) return null;
 
+  const showEmailVerificationBanner = Boolean(user && user.email_verified === false);
+  const handleResendVerification = async () => {
+    if (resendState === 'sending') return;
+    setResendState('sending');
+    const res = await apiService.post('/auth/resend-verification', {});
+    setResendState(res?.success ? 'sent' : 'error');
+  };
+
   // Filter out dismissed alerts (non-blocker only)
   const visible = alerts.filter(a => !a.dismissKey || !dismissed.has(a.dismissKey));
-  if (visible.length === 0) return null;
+  if (visible.length === 0 && !showEmailVerificationBanner) return null;
 
   const top = visible[0];
 
@@ -192,40 +201,69 @@ export default function GlobalPlatformAlerts() {
     },
   };
 
-  const s = STYLES[top.type] || STYLES.stale;
+  const s = top ? (STYLES[top.type] || STYLES.stale) : STYLES.stale;
 
   return (
-    <div className={`w-full px-4 py-2.5 flex flex-wrap items-center gap-3 ${s.bar} z-40`}>
-      {s.icon}
-      <p
-        role={top.type === 'blocker' ? 'alert' : 'status'}
-        className={`flex-1 min-w-48 text-sm leading-snug ${s.text}`}
-      >
-        {top.message}
-      </p>
-      <div className="flex items-center gap-2 shrink-0">
-        {top.path && (
-          <button
-            onClick={() => navigate(top.path)}
-            className={`flex items-center gap-1 text-xs border rounded-md px-2 py-1 transition-colors ${s.btn}`}
+    <>
+      {showEmailVerificationBanner && (
+        <div className="w-full px-4 py-2.5 flex flex-wrap items-center gap-3 bg-amber-50 border-b border-amber-500/30 z-40">
+          <AlertTriangle aria-hidden="true" className="h-4 w-4 text-amber-800 shrink-0" />
+          <p role="status" className="flex-1 min-w-48 text-sm leading-snug text-amber-900">
+            Verify your email address to unlock your 15 starter Venture Credits and protect account recovery.
+          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            {resendState === 'sent' ? (
+              <span className="text-xs font-semibold text-emerald-700">Verification email sent — check your inbox</span>
+            ) : (
+              <button
+                type="button"
+                onClick={handleResendVerification}
+                disabled={resendState === 'sending'}
+                className="text-xs font-medium text-amber-900 border border-amber-600/30 rounded-md px-2.5 py-1 hover:bg-amber-100 disabled:opacity-50"
+              >
+                {resendState === 'sending' ? 'Sending…' : 'Resend verification email'}
+              </button>
+            )}
+            {resendState === 'error' && (
+              <span className="text-xs text-red-700">Could not resend right now</span>
+            )}
+          </div>
+        </div>
+      )}
+      {top && (
+        <div className={`w-full px-4 py-2.5 flex flex-wrap items-center gap-3 ${s.bar} z-40`}>
+          {s.icon}
+          <p
+            role={top.type === 'blocker' ? 'alert' : 'status'}
+            className={`flex-1 min-w-48 text-sm leading-snug ${s.text}`}
           >
-            {top.action}
-            <ChevronRight aria-hidden="true" className="h-3 w-3" />
-          </button>
-        )}
-        {top.dismissKey && (
-          <button
-            onClick={() => setDismissed(prev => new Set([...prev, top.dismissKey]))}
-            className="text-muted-foreground hover:text-muted-foreground transition-colors"
-            aria-label="Dismiss"
-          >
-            <X aria-hidden="true" className="h-3.5 w-3.5" />
-          </button>
-        )}
-        {visible.length > 1 && (
-          <span className="text-xs text-muted-foreground">+{visible.length - 1} more</span>
-        )}
-      </div>
-    </div>
+            {top.message}
+          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            {top.path && (
+              <button
+                onClick={() => navigate(top.path)}
+                className={`flex items-center gap-1 text-xs border rounded-md px-2 py-1 transition-colors ${s.btn}`}
+              >
+                {top.action}
+                <ChevronRight aria-hidden="true" className="h-3 w-3" />
+              </button>
+            )}
+            {top.dismissKey && (
+              <button
+                onClick={() => setDismissed(prev => new Set([...prev, top.dismissKey]))}
+                className="text-muted-foreground hover:text-muted-foreground transition-colors"
+                aria-label="Dismiss"
+              >
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {visible.length > 1 && (
+              <span className="text-xs text-muted-foreground">+{visible.length - 1} more</span>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 }

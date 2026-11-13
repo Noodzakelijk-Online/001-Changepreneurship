@@ -9,7 +9,7 @@ import logging
 
 from flask import Blueprint, jsonify, request
 
-from src.models.credits import CREDIT_VALUE_EUR
+from src.models.credits import CREDIT_VALUE_EUR, INTRODUCTORY_CREDITS
 from src.services import credit_service
 from src.services.stripe_checkout_service import (
     StripeCheckoutConflictError,
@@ -36,9 +36,12 @@ def _usage_payload(user_id: int) -> dict:
     markup_multiplier = credit_service.markup_multiplier_for_user(user_id)
     return {
         "billing_model": "attributable_usage",
+        "introductory_credits": INTRODUCTORY_CREDITS,
+        "supported_payment_methods": ["card", "ideal"],
         "pricing": {
             "actual_cost_markup": markup_multiplier,
             "credit_value_eur": CREDIT_VALUE_EUR,
+            "introductory_credits": INTRODUCTORY_CREDITS,
             "statement": (
                 f"Attributable provider cost is multiplied by {markup_multiplier:g}. "
                 "Cached and zero-cost actions are not charged."
@@ -51,6 +54,7 @@ def _usage_payload(user_id: int) -> dict:
             "minimum_credits": StripeCheckoutService.MIN_CREDITS,
             "maximum_credits": StripeCheckoutService.MAX_CREDITS,
             "currency": "EUR",
+            "supported_payment_methods": ["card", "ideal"],
         },
     }
 

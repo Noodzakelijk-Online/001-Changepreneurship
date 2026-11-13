@@ -10,6 +10,9 @@ from types import MappingProxyType
 ANONYMOUS_API_ENDPOINTS = MappingProxyType({
     "auth.login": "auth_entry",
     "auth.register": "auth_entry",
+    "auth.forgot_password": "auth_recovery",
+    "auth.reset_password": "auth_recovery",
+    "auth.verify_email": "auth_verification",
     "health": "health",
     "readiness": "readiness",
     "ai.health_check": "health",

@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Allow: /pricing
+Allow: /terms
+Allow: /privacy-notice
+Disallow: /api/
+Disallow: /va-dashboard
+Disallow: /settings
+Disallow: /account-settings
+
+Sitemap: https://changepreneurship.nl/sitemap.xml

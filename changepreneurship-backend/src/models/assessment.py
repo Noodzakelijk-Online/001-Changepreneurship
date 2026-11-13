@@ -2,8 +2,10 @@ from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
 import json
 from sqlalchemy import event, inspect as sa_inspect, select, text
+import sqlalchemy as sa
 from sqlalchemy.orm import Session
 from src.services.owner_http_operation_policy import USER_ERASURE_ADVISORY_LOCK_NAMESPACE
+from src.utils.operator_access import is_operator_user
 
 db = SQLAlchemy()
 
@@ -180,6 +182,9 @@ class User(db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     last_login = db.Column(db.DateTime)
+    email_verified = db.Column(db.Boolean, nullable=False, default=True, server_default=sa.true())
+    email_verified_at = db.Column(db.DateTime, nullable=True)
+    terms_accepted_at = db.Column(db.DateTime, nullable=True)
 
     # Sprint E1: durable user type for adaptive routing (survives sessions)
     # Canonical values from UserTypeDetectionService:
@@ -200,6 +205,8 @@ class User(db.Model):
             'id': self.id,
             'username': self.username,
             'email': self.email,
+            'email_verified': bool(self.email_verified),
+            'is_operator': is_operator_user(self.id),
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'last_login': self.last_login.isoformat() if self.last_login else None
         }

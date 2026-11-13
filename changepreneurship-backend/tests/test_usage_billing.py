@@ -23,7 +23,9 @@ def test_usage_billing_exposes_cost_rule_and_receipts_not_subscription_tiers(cli
     data = response.get_json()
     assert data["billing_model"] == "attributable_usage"
     assert data["pricing"]["actual_cost_markup"] == 2.5
-    assert data["account"]["balance"] == 50
+    assert data["account"]["balance"] == 15
+    assert data["introductory_credits"] == 15
+    assert data["supported_payment_methods"] == ["card", "ideal"]
     assert "tier" not in data
     assert "subscription" not in str(data).lower()
 

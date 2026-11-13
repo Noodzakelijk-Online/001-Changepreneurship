@@ -89,7 +89,7 @@ def test_real_sdk_checkout_preserves_version_and_exact_form_contract(app, offlin
     offline_stripe.responses.append(_checkout_response())
     with app.app_context():
         _owner()
-        result = StripeCheckoutService.create_session(OWNER_ID, 50)
+        result = StripeCheckoutService.create_session(OWNER_ID, 100)
         intent = CreditCheckoutIntent.query.one()
         checkout_key = intent.checkout_key
         expires_at = int(intent.expires_at.replace(
@@ -106,7 +106,7 @@ def test_real_sdk_checkout_preserves_version_and_exact_form_contract(app, offlin
     assert headers["Idempotency-Key"] == f"venture-credit-checkout:{checkout_key}"
     metadata = {
         "checkout_intent_id": checkout_key,
-        "credits": "50",
+        "credits": "100",
         "kind": "venture_credit_replenishment",
     }
     expected = {
@@ -118,8 +118,8 @@ def test_real_sdk_checkout_preserves_version_and_exact_form_contract(app, offlin
         "expires_at": [str(expires_at)],
         "line_items[0][quantity]": ["1"],
         "line_items[0][price_data][currency]": ["eur"],
-        "line_items[0][price_data][unit_amount]": ["500"],
-        "line_items[0][price_data][product_data][name]": ["50 Changepreneurship credits"],
+        "line_items[0][price_data][unit_amount]": ["1000"],
+        "line_items[0][price_data][product_data][name]": ["100 Changepreneurship credits"],
     }
     for key, value in metadata.items():
         expected[f"metadata[{key}]"] = [value]
@@ -136,9 +136,9 @@ def test_real_sdk_ambiguous_retry_reuses_exact_body_and_idempotency_key(app, off
     with app.app_context():
         _owner()
         with pytest.raises(StripeCheckoutError, match="outcome is not yet known"):
-            StripeCheckoutService.create_session(OWNER_ID, 50)
+            StripeCheckoutService.create_session(OWNER_ID, 100)
         assert CreditCheckoutIntent.query.one().status == CHECKOUT_STATUS_CREATING
-        StripeCheckoutService.create_session(OWNER_ID, 50)
+        StripeCheckoutService.create_session(OWNER_ID, 100)
         assert CreditCheckoutIntent.query.count() == 1
     assert len(offline_stripe.requests) == 2
     first, second = offline_stripe.requests
@@ -221,16 +221,16 @@ def test_real_sdk_signed_delivery_reconciles_once_via_billing_route(app, client,
     offline_stripe.responses.append(_checkout_response())
     with app.app_context():
         _owner()
-        StripeCheckoutService.create_session(OWNER_ID, 50)
+        StripeCheckoutService.create_session(OWNER_ID, 100)
         intent = CreditCheckoutIntent.query.one()
         metadata = {
             "checkout_intent_id": intent.checkout_key,
-            "credits": "50", "kind": "venture_credit_replenishment",
+            "credits": "100", "kind": "venture_credit_replenishment",
         }
         session = {
             **_checkout_response(),
             "mode": "payment", "payment_status": "paid", "currency": "eur",
-            "amount_total": 500, "metadata": metadata,
+            "amount_total": 1000, "metadata": metadata,
             "client_reference_id": intent.checkout_key,
             "payment_intent": {
                 "id": "pi_sdk_contract", "object": "payment_intent",
@@ -256,7 +256,7 @@ def test_real_sdk_signed_delivery_reconciles_once_via_billing_route(app, client,
         receipt = CreditLedgerEntry.query.filter_by(
             provider_reference="cs_sdk_contract",
         ).one()
-        assert receipt.billed_credits == -50
+        assert receipt.billed_credits == -100
     assert len(offline_stripe.requests) == 1
 
 

@@ -42,7 +42,7 @@ def test_new_purchase_refunds_preserve_every_paid_cent_and_replay_once(
     with app.app_context():
         purchase = CreditLedgerEntry.query.one()
         checkout = CreditCheckoutIntent.query.one()
-        assert CreditAccount.query.one().balance == 150 - Fraction(amount, 10)
+        assert CreditAccount.query.one().balance == 115 - Fraction(amount, 10)
         assert purchase.reversed_credits == Fraction(amount, 10)
         assert checkout.reversed_credits == Fraction(amount, 10)
         assert purchase.to_dict()['reversed_credits'] == reversed_value
@@ -61,7 +61,7 @@ def test_cumulative_cent_refunds_do_not_wait_for_a_whole_credit(app, client, mon
         assert response.status_code == 200
         assert response.json['reversed_credits'] == expected
     with app.app_context():
-        assert CreditAccount.query.one().balance == 148
+        assert CreditAccount.query.one().balance == 113
         assert CreditCheckoutIntent.query.one().reversed_amount_cents == 20
 
 
@@ -75,21 +75,21 @@ def test_failed_or_canceled_cent_hold_restores_exact_available_value(
     ))
     assert held.json['reversed_credits'] == '0.1'
     with app.app_context():
-        assert CreditAccount.query.one().balance == Fraction('149.9')
+        assert CreditAccount.query.one().balance == Fraction('114.9')
     released = _post_event(client, monkeypatch, _refund_event(
         intent, event_id='evt_release', amount=1, status=terminal_status, created=1_700_000_200,
     ))
     assert released.status_code == 200
     assert released.json['reversed_credits'] == 0
     with app.app_context():
-        assert CreditAccount.query.one().balance == 150
+        assert CreditAccount.query.one().balance == 115
         assert CreditCheckoutIntent.query.one().reconciliation_required is False
 
 
 def test_spent_purchase_cent_refund_records_exact_debt_without_affecting_usage(app, client, monkeypatch):
     intent = _paid_purchase(app, client, monkeypatch)
     with app.app_context():
-        allowed, _ = credit_service.charge(USER_ID, 'spent', 'AI_REASONING', actual_cost_eur=6)
+        allowed, _ = credit_service.charge(USER_ID, 'spent', 'AI_REASONING', actual_cost_eur='4.6')
         assert allowed
     response = _post_event(client, monkeypatch, _refund_event(
         intent, event_id='evt_spent', amount=1, status='succeeded',
@@ -98,7 +98,7 @@ def test_spent_purchase_cent_refund_records_exact_debt_without_affecting_usage(a
     with app.app_context():
         account = CreditAccount.query.one()
         assert account.balance == Fraction('-0.1')
-        assert account.monthly_spend == 150
+        assert account.monthly_spend == 115
         allowed, _ = credit_service.charge(USER_ID, 'must_block', 'AI_REASONING', actual_cost_eur='0.001')
         assert not allowed
         assert CreditLedgerEntry.query.count() == 2
@@ -125,7 +125,7 @@ def test_cent_dispute_and_refund_overlap_are_capped_then_reinstated_exactly(app,
     assert release.status_code == 200
     assert release.json['reversed_credits'] == '99.9'
     with app.app_context():
-        assert CreditAccount.query.one().balance == Fraction('50.1')
+        assert CreditAccount.query.one().balance == Fraction('15.1')
 
 
 def test_erased_owner_cent_hold_release_retains_obligation_without_recreating_account(app, client, monkeypatch):
@@ -155,7 +155,7 @@ def test_legacy_purchase_keeps_original_rounding_after_new_events(app, client, m
         ))
         assert response.json['reversed_credits'] == expected
     with app.app_context():
-        assert CreditAccount.query.one().balance == 149
+        assert CreditAccount.query.one().balance == 114
         assert CreditLedgerEntry.query.one().reversal_calculation_version == 'legacy_whole_credit'
 
 
@@ -178,7 +178,7 @@ def test_early_cent_refund_is_deducted_once_when_payment_confirmation_arrives(ap
     duplicate['id'] = 'evt_paid_again'
     assert _post_event(client, monkeypatch, duplicate).json['credited'] is False
     with app.app_context():
-        assert CreditAccount.query.one().balance == Fraction('149.9')
+        assert CreditAccount.query.one().balance == Fraction('114.9')
         assert CreditLedgerEntry.query.count() == 1
         assert CreditCheckoutIntent.query.one().reconciliation_required is False
 
@@ -194,7 +194,7 @@ def test_unknown_or_mismatched_purchase_policy_rolls_back_event_and_balance(app,
     ))
     assert rejected.status_code == 500
     with app.app_context():
-        assert CreditAccount.query.one().balance == 150
+        assert CreditAccount.query.one().balance == 115
         assert CreditLedgerEntry.query.one().reversed_credits == 0
         assert CreditPurchaseAdjustment.query.count() == 0
         assert StripeWebhookEvent.query.filter_by(event_id='evt_bad_policy').count() == 0

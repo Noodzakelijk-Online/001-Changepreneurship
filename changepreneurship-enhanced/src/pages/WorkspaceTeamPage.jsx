@@ -485,6 +485,7 @@ export default function WorkspaceTeamPage() {
         setInvitation({
           code: token,
           email,
+          emailSent: Boolean(result.data?.email_sent),
           expiresAt: result.data?.expires_at,
           link: invitationLink(token),
           workspaceId,
@@ -718,7 +719,11 @@ export default function WorkspaceTeamPage() {
                       <div className="mt-4 space-y-3 rounded-lg border border-emerald-400/25 bg-emerald-500/[0.07] p-3" role="status">
                         <div>
                           <p className="text-sm font-semibold text-emerald-700">{t('workspace.invitation.ready')}</p>
-                          <p className="mt-1 break-words text-xs leading-5 text-emerald-700">{t('workspace.invitation.noEmail', { email: invitation.email })}</p>
+                          <p className="mt-1 break-words text-xs leading-5 text-emerald-700">
+                            {invitation.emailSent
+                              ? t('workspace.invitation.emailSent', { email: invitation.email })
+                              : t('workspace.invitation.noEmail', { email: invitation.email })}
+                          </p>
                         </div>
                         <div>
                           <label htmlFor="invitation-link" className="text-xs font-medium text-foreground">{t('workspace.invitation.linkLabel')}</label>

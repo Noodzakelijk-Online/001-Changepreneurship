@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { accountNavigation, actionNavigation, displayText, experienceRoute, navigationIsActive, pathMatches, primaryNavigation, supportNavigation, toolNavigation } from './experienceNavigation.js'
+import { accountNavigation, actionNavigation, displayText, experienceRoute, navigationIsActive, pathMatches, primaryNavigation, supportNavigation, toolNavigation, visibleToolNavigation } from './experienceNavigation.js'
 import { journeyStages, nextJourneyStage, presentJourneyStage, validatedJourneyCount } from './journeyPresentation.js'
 
 test('four core tasks keep specialist and account routes reachable', () => {
@@ -32,4 +32,20 @@ test('journey presentation keeps unknown later stages locked and drafts separate
   assert.equal(presentJourneyStage(journeyStages[0], changedGates).statusLabel, 'Needs review')
   assert.equal(nextJourneyStage(changedGates).id, 'self_discovery')
   assert.equal(validatedJourneyCount(changedGates), 0)
+})
+
+test('visibleToolNavigation hides operator tools from standard founders and gates late-stage tools', () => {
+  const defaultFounderTools = visibleToolNavigation()
+  assert.equal(defaultFounderTools.some(item => item.path === '/va-dashboard'), false)
+  assert.equal(defaultFounderTools.some(item => item.path === '/resources'), false)
+  assert.equal(defaultFounderTools.some(item => item.path === '/graduation'), false)
+  assert.equal(defaultFounderTools.some(item => item.path === '/startup-toolkit'), true)
+
+  const lateStageTools = visibleToolNavigation(toolNavigation, { isOperator: false, showLateStage: true })
+  assert.equal(lateStageTools.some(item => item.path === '/graduation'), true)
+  assert.equal(lateStageTools.some(item => item.path === '/va-dashboard'), false)
+
+  const operatorTools = visibleToolNavigation(toolNavigation, { isOperator: true, showLateStage: false })
+  assert.equal(operatorTools.some(item => item.path === '/va-dashboard'), true)
+  assert.equal(operatorTools.some(item => item.path === '/resources'), true)
 })
