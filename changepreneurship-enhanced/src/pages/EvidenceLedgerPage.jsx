@@ -422,7 +422,7 @@ export default function EvidenceLedgerPage() {
   const loadSequence = useRef(0)
   const hasLoadedRef = useRef(Boolean(initialData))
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ forceRefresh = false } = {}) => {
     const sequence = ++loadSequence.current
     if (!hasLoadedRef.current) {
       setLoading(true)
@@ -439,7 +439,10 @@ export default function EvidenceLedgerPage() {
       params.set('per_page', 25)
       const qs = params.toString()
 
-      const evResp = await apiService.get(`/v1/evidence${qs ? '?' + qs : ''}`)
+      const evResp = await apiService.get(
+        `/v1/evidence${qs ? '?' + qs : ''}`,
+        forceRefresh ? { skipCache: true } : {},
+      )
       if (sequence !== loadSequence.current) return
       if (!evResp.success) {
         setListError(evResp.error || 'Evidence could not be loaded')
@@ -495,7 +498,7 @@ export default function EvidenceLedgerPage() {
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={load}
+              onClick={() => load({ forceRefresh: true })}
               disabled={loading}
               aria-label="Refresh evidence ledger"
               className="p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
@@ -526,7 +529,7 @@ export default function EvidenceLedgerPage() {
                 ? 'The existing ledger snapshot and guidance may be out of date.'
                 : 'Ledger totals, entries, and guidance are unavailable.'}
             </p>
-            <button onClick={load} className="mt-3 text-xs font-semibold text-primary hover:text-primary">
+            <button onClick={() => load({ forceRefresh: true })} className="mt-3 text-xs font-semibold text-primary hover:text-primary">
               Try again
             </button>
           </div>

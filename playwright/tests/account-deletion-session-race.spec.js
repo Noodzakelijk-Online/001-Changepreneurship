@@ -217,7 +217,7 @@ test('@phase116 receipt recovery 429 persists a probe-only cooldown across reloa
 
   await page.goto('/account-deleted')
   await expect(page.getByRole('heading', {
-    name: 'Wait before checking deletion status again',
+    name: 'Wait before checking the deletion receipt',
   })).toBeVisible()
   await expect(page.getByRole('button', {
     name: /^Check again in \d+s$/,
@@ -231,18 +231,18 @@ test('@phase116 receipt recovery 429 persists a probe-only cooldown across reloa
 
   await page.reload()
   await expect(page.getByRole('heading', {
-    name: 'Wait before checking deletion status again',
+    name: 'Wait before checking the deletion receipt',
   })).toBeVisible()
   expect(recoveryRequests).toBe(1)
 
   await page.clock.runFor(30_000)
   await expect(page.getByRole('button', {
-    name: 'Check deletion status again',
+    name: 'Check deletion receipt',
   })).toBeEnabled({ timeout: 4_000 })
   await page.getByRole('button', {
-    name: 'Check deletion status again',
+    name: 'Check deletion receipt',
   }).click()
-  await expect(page.getByRole('heading', { name: 'Account deleted' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Saved account-deletion receipt' })).toBeVisible()
   expect(recoveryRequests).toBe(2)
   expect(browserErrors).toEqual([])
 })
@@ -455,7 +455,7 @@ test('@phase116 erased session reload recovers receipt publicly and clears owner
   } finally {
     releaseRecovery()
   }
-  await expect(page.getByRole('heading', { name: 'Account deleted' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Saved account-deletion receipt' })).toBeVisible()
   await expect(page.getByText(`del_${'a'.repeat(32)}`)).toBeVisible()
   const finalState = await page.evaluate(({
     operationKey,

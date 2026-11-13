@@ -221,7 +221,7 @@ jobs:
           BACKUP_DRILL_COMMAND_TIMEOUT_SECONDS: '300'
           PGPASSWORD: ci-backup-restore-password
           PGSSLMODE: disable
-      - run: python -m pytest -p no:black -p no:flake8 -p no:mypy tests -q
+      - run: python -m pytest -n auto -p no:black -p no:flake8 -p no:mypy tests -q
       - name: Upload PostgreSQL verification evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

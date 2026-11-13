@@ -181,7 +181,7 @@ test('@phase116 completed deletion signs out and retains only minimal tab-scoped
   await page.getByRole('button', { name: 'Delete my account permanently' }).click()
 
   await expect(page).toHaveURL(/\/account-deleted$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'Account deleted' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Saved account-deletion receipt' })).toBeVisible()
   await expect(page.getByText(receiptId)).toBeVisible()
   await expect(page.getByText('must-not-survive@example.test')).toHaveCount(0)
 
@@ -207,7 +207,7 @@ test('@phase116 completed deletion signs out and retains only minimal tab-scoped
   })
 
   await page.reload()
-  await expect(page.getByRole('heading', { level: 1, name: 'Account deleted' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Saved account-deletion receipt' })).toBeVisible()
   await expect.poll(() => page.evaluate(
     () => sessionStorage.getItem('changepreneurship_session_token'),
   )).toBeNull()
@@ -377,6 +377,8 @@ test('@phase116 workspace invitation and peer reviewer decision use durable API 
               : [{
                   id: 404,
                   user_id: 202,
+                  workspace_id: 7,
+                  approval_status: 'PROPOSED',
                   title: 'Publish pricing experiment',
                   action_type: 'PUBLISH_EXPERIMENT',
                   rationale: 'A second reviewer must check the evidence.',
