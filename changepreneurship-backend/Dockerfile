@@ -48,6 +48,7 @@ RUN PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels \
     python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt && \
     PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels \
     python -m pip install -r requirements.txt -c constraints-py315.txt && \
+    python -m pip uninstall -y pip && \
     rm -rf /wheels
 
 # Create non-root user for security
