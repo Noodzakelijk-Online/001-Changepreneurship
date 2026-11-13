@@ -8,7 +8,9 @@ from src.models.mvp_infrastructure import UserAction as LegacyUserAction
 from src.models.user_action import UserAction as CanonicalUserAction
 from src.services.legacy_action_migration import (
     _legacy_fingerprint,
+    assess_legacy_action_migration_gates,
     backfill_legacy_actions,
+    reconcile_migrated_legacy_actions,
 )
 
 
@@ -331,3 +333,124 @@ def test_cli_requires_explicit_confirmation_before_writing(app):
     with app.app_context():
         assert CanonicalUserAction.query.count() == 1
         assert LegacyActionMigrationMap.query.count() == 1
+
+
+def test_reconcile_post_backfill_outcome_and_policy_gates_idempotently(app, client):
+    with app.app_context():
+        owner = User(
+            username='legacy-reconcile-owner',
+            email='legacy-reconcile-owner@example.test',
+            password_hash='hashed',
+        )
+        db.session.add(owner)
+        db.session.flush()
+        token = 'legacy-reconcile-owner-token'
+        db.session.add(UserSession(
+            user_id=owner.id,
+            session_token=token,
+            expires_at=datetime.utcnow() + timedelta(hours=1),
+        ))
+        open_action = _legacy_action(owner.id, status='approved')
+        db.session.add(open_action)
+        db.session.commit()
+
+        before_backfill = assess_legacy_action_migration_gates()
+        assert before_backfill['unmigrated_actions'] == 1
+        assert before_backfill['open_legacy_actions'] == 1
+        assert before_backfill['open_actions_without_equivalent_policy'] == 1
+        assert before_backfill['gates_satisfied'] is False
+
+        assert backfill_legacy_actions(apply=True, limit=10)['migrated'] == 1
+        assert assess_legacy_action_migration_gates()['gates_satisfied'] is True
+
+        # Simulate post-backfill legacy writes via compatibility routes
+        db.session.add(ActionOutcome(
+            action_id=open_action.id,
+            user_id=owner.id,
+            venture_id=None,
+            outcome_status='completed',
+            outcome_summary='Late legacy outcome synced to canonical history.',
+            next_recommended_action_type='FOLLOW_UP',
+        ))
+        db.session.add(ActionPermissionPolicy(
+            action_id=open_action.id,
+            user_id=owner.id,
+            permission_scope='send',
+            execution_mode='manual',
+            requires_external_effect=True,
+            requires_explicit_approval=True,
+            allowed_operations_json='["review", "send"]',
+        ))
+        db.session.commit()
+
+        stale_gates = assess_legacy_action_migration_gates()
+        assert stale_gates['stale_migrated_actions'] == 1
+        assert stale_gates['open_actions_without_equivalent_policy'] == 1
+        assert stale_gates['gates_satisfied'] is False
+
+        dry_run = reconcile_migrated_legacy_actions(apply=False, limit=10)
+        assert dry_run == {'scanned': 1, 'stale': 1, 'reconciled': 0, 'errors': []}
+
+        applied = reconcile_migrated_legacy_actions(apply=True, limit=10)
+        assert applied == {'scanned': 1, 'stale': 1, 'reconciled': 1, 'errors': []}
+
+        rerun = reconcile_migrated_legacy_actions(apply=True, limit=10)
+        assert rerun == {'scanned': 1, 'stale': 0, 'reconciled': 0, 'errors': []}
+
+        final_gates = assess_legacy_action_migration_gates()
+        assert final_gates['gates_satisfied'] is True
+        assert final_gates['stale_migrated_actions'] == 0
+        assert final_gates['open_actions_without_equivalent_policy'] == 0
+
+    history_resp = client.get(
+        '/api/v1/actions/history',
+        headers={'Authorization': f'Bearer {token}'},
+    )
+    assert history_resp.status_code == 200
+    items = history_resp.get_json()['history']
+    assert len(items) == 1
+    assert items[0]['outcome_data']['legacy_mvp_outcomes'][0]['outcome_summary'] == (
+        'Late legacy outcome synced to canonical history.'
+    )
+
+
+def test_reconcile_rejects_cross_owner_outcome_without_mutating_canonical(app):
+    with app.app_context():
+        owner = User(
+            username='legacy-reconcile-a',
+            email='legacy-reconcile-a@example.test',
+            password_hash='hashed',
+        )
+        other = User(
+            username='legacy-reconcile-b',
+            email='legacy-reconcile-b@example.test',
+            password_hash='hashed',
+        )
+        db.session.add_all([owner, other])
+        db.session.flush()
+        action = _legacy_action(owner.id, status='approved')
+        db.session.add(action)
+        db.session.commit()
+
+        assert backfill_legacy_actions(apply=True, limit=10)['migrated'] == 1
+        canonical = CanonicalUserAction.query.filter_by(user_id=owner.id).one()
+        original_audit_len = len(canonical.audit_trail or [])
+
+        db.session.add(ActionOutcome(
+            action_id=action.id,
+            user_id=other.id,
+            venture_id=None,
+            outcome_status='completed',
+            outcome_summary='Unauthorized cross-owner outcome',
+        ))
+        db.session.commit()
+
+        result = reconcile_migrated_legacy_actions(apply=True, limit=10)
+        assert result['reconciled'] == 0
+        assert result['errors'] == [{
+            'legacy_action_id': action.id,
+            'error_code': 'legacy outcome owner or action does not match',
+        }]
+        refreshed = CanonicalUserAction.query.filter_by(user_id=owner.id).one()
+        assert refreshed.outcome_data is None
+        assert len(refreshed.audit_trail or []) == original_audit_len

@@ -323,6 +323,59 @@ def _legacy_source_mapping(
     return source
 
 
+def _load_legacy_children(
+    action_ids: list[int], *, lock: bool = False,
+) -> tuple[dict[int, list[dict[str, Any]]], dict[int, list[dict[str, Any]]]]:
+    outcomes_by_action: dict[int, list[dict[str, Any]]] = {}
+    policies_by_action: dict[int, list[dict[str, Any]]] = {}
+    if not action_ids:
+        return outcomes_by_action, policies_by_action
+
+    outcomes_query = (
+        LegacyActionOutcome.query
+        .filter(LegacyActionOutcome.action_id.in_(action_ids))
+        .order_by(
+            LegacyActionOutcome.action_id,
+            LegacyActionOutcome.created_at,
+            LegacyActionOutcome.id,
+        )
+    )
+    if lock:
+        outcomes_query = outcomes_query.with_for_update()
+    for outcome in outcomes_query.all():
+        outcomes_by_action.setdefault(outcome.action_id, []).append({
+            key: getattr(outcome, key)
+            for key in (
+                'id', 'action_id', 'user_id', 'venture_id', 'outcome_status',
+                'outcome_summary', 'next_follow_up_at',
+                'next_recommended_action_type', 'created_at', 'updated_at',
+            )
+        })
+
+    policies_query = (
+        LegacyActionPermissionPolicy.query
+        .filter(LegacyActionPermissionPolicy.action_id.in_(action_ids))
+        .order_by(
+            LegacyActionPermissionPolicy.action_id,
+            LegacyActionPermissionPolicy.created_at,
+            LegacyActionPermissionPolicy.id,
+        )
+    )
+    if lock:
+        policies_query = policies_query.with_for_update()
+    for policy in policies_query.all():
+        policies_by_action.setdefault(policy.action_id, []).append({
+            key: getattr(policy, key)
+            for key in (
+                'id', 'action_id', 'user_id', 'permission_scope',
+                'execution_mode', 'requires_external_effect',
+                'requires_explicit_approval', 'allowed_operations_json',
+                'created_at', 'updated_at',
+            )
+        })
+    return outcomes_by_action, policies_by_action
+
+
 def backfill_legacy_actions(*, apply: bool = False, limit: int = 100) -> dict[str, Any]:
     """Convert one bounded, restartable batch; dry-run is the default.
 
@@ -342,50 +395,9 @@ def backfill_legacy_actions(*, apply: bool = False, limit: int = 100) -> dict[st
         .with_for_update(skip_locked=True)
         .all()
     )
-    outcomes_by_action = {}
-    policies_by_action = {}
-    if rows:
-        legacy_outcomes = (
-            LegacyActionOutcome.query
-            .filter(LegacyActionOutcome.action_id.in_([row.id for row in rows]))
-            .order_by(
-                LegacyActionOutcome.action_id,
-                LegacyActionOutcome.created_at,
-                LegacyActionOutcome.id,
-            )
-            .with_for_update()
-            .all()
-        )
-        for outcome in legacy_outcomes:
-            outcomes_by_action.setdefault(outcome.action_id, []).append({
-                key: getattr(outcome, key)
-                for key in (
-                    'id', 'action_id', 'user_id', 'venture_id', 'outcome_status',
-                    'outcome_summary', 'next_follow_up_at',
-                    'next_recommended_action_type', 'created_at', 'updated_at',
-                )
-            })
-        legacy_policies = (
-            LegacyActionPermissionPolicy.query
-            .filter(LegacyActionPermissionPolicy.action_id.in_([row.id for row in rows]))
-            .order_by(
-                LegacyActionPermissionPolicy.action_id,
-                LegacyActionPermissionPolicy.created_at,
-                LegacyActionPermissionPolicy.id,
-            )
-            .with_for_update()
-            .all()
-        )
-        for policy in legacy_policies:
-            policies_by_action.setdefault(policy.action_id, []).append({
-                key: getattr(policy, key)
-                for key in (
-                    'id', 'action_id', 'user_id', 'permission_scope',
-                    'execution_mode', 'requires_external_effect',
-                    'requires_explicit_approval', 'allowed_operations_json',
-                    'created_at', 'updated_at',
-                )
-            })
+    outcomes_by_action, policies_by_action = _load_legacy_children(
+        [row.id for row in rows], lock=True,
+    )
     converted_rows = []
     errors = []
     for row in rows:
@@ -457,4 +469,215 @@ def backfill_legacy_actions(*, apply: bool = False, limit: int = 100) -> dict[st
         'eligible': len(converted_rows),
         'migrated': len(converted_rows),
         'errors': [],
+    }
+
+
+_OPEN_LEGACY_STATUSES = frozenset({'proposed', 'edited', 'approved', 'executing'})
+
+
+def reconcile_migrated_legacy_actions(*, apply: bool = False, limit: int = 100) -> dict[str, Any]:
+    """Reconcile post-backfill legacy outcomes/policies into mapped canonical actions.
+
+    Idempotent and owner-scoped: compares the persisted ``legacy_fingerprint``
+    against the current legacy action + outcomes + permission policies and
+    updates canonical history/provenance without deleting or rewriting legacy rows.
+    """
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+        raise ValueError('limit must be an integer from 1 through 1000')
+
+    mapped_rows = (
+        db.session.query(LegacyActionMigrationMap, LegacyUserAction, CanonicalUserAction)
+        .join(
+            LegacyUserAction,
+            LegacyUserAction.id == LegacyActionMigrationMap.legacy_action_id,
+        )
+        .join(
+            CanonicalUserAction,
+            CanonicalUserAction.id == LegacyActionMigrationMap.canonical_action_id,
+        )
+        .order_by(LegacyActionMigrationMap.legacy_action_id.asc())
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+        .all()
+    )
+    outcomes_by_action, policies_by_action = _load_legacy_children(
+        [legacy_row.id for _, legacy_row, _ in mapped_rows], lock=True,
+    )
+
+    to_reconcile = []
+    errors = []
+    for mapping, legacy_row, canonical_row in mapped_rows:
+        if (
+            mapping.user_id != legacy_row.user_id
+            or canonical_row.user_id != legacy_row.user_id
+        ):
+            errors.append({
+                'legacy_action_id': legacy_row.id,
+                'error_code': 'legacy migration ownership mismatch',
+            })
+            continue
+        row_outcomes = outcomes_by_action.get(legacy_row.id, [])
+        row_policies = policies_by_action.get(legacy_row.id, [])
+        current_fp = _legacy_fingerprint(
+            legacy_row,
+            outcomes=row_outcomes,
+            permission_policies=row_policies,
+        )
+        if current_fp == mapping.legacy_fingerprint:
+            continue
+        try:
+            source = _legacy_source_mapping(
+                legacy_row,
+                outcomes=row_outcomes,
+                permission_policies=row_policies,
+            )
+            converted = convert_legacy_action(source)
+            to_reconcile.append((mapping, legacy_row, canonical_row, converted, current_fp))
+        except LegacyActionMappingError as exc:
+            errors.append({
+                'legacy_action_id': legacy_row.id,
+                'error_code': exc.args[0] if exc.args else 'invalid legacy action',
+            })
+
+    if errors:
+        db.session.rollback()
+        return {
+            'scanned': len(mapped_rows),
+            'stale': 0,
+            'reconciled': 0,
+            'errors': errors,
+        }
+    if not apply:
+        db.session.rollback()
+        return {
+            'scanned': len(mapped_rows),
+            'stale': len(to_reconcile),
+            'reconciled': 0,
+            'errors': [],
+        }
+
+    now = datetime.utcnow()
+    try:
+        for mapping, legacy_row, canonical_row, converted, current_fp in to_reconcile:
+            action_data = dict(canonical_row.action_data or {})
+            action_data['legacy_mvp_action'] = converted['action_data']['legacy_mvp_action']
+            canonical_row.action_data = action_data
+
+            if converted['outcome_data']:
+                outcome_data = dict(canonical_row.outcome_data or {})
+                outcome_data['legacy_mvp_outcomes'] = (
+                    converted['outcome_data']['legacy_mvp_outcomes']
+                )
+                canonical_row.outcome_data = outcome_data
+                canonical_row.outcome_summary = converted['outcome_summary']
+                canonical_row.outcome_recorded_at = converted['outcome_recorded_at']
+
+            audit_trail = list(canonical_row.audit_trail or [])
+            audit_trail.append({
+                'event': 'RECONCILED_FROM_LEGACY_MVP',
+                'at': now.isoformat(),
+                'by': 'migration',
+                'data': {'legacy_action_id': legacy_row.id},
+            })
+            canonical_row.audit_trail = audit_trail
+            mapping.legacy_fingerprint = current_fp
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+
+    return {
+        'scanned': len(mapped_rows),
+        'stale': len(to_reconcile),
+        'reconciled': len(to_reconcile),
+        'errors': [],
+    }
+
+
+def assess_legacy_action_migration_gates() -> dict[str, Any]:
+    """Evaluate Gate 1 (outcome visibility/reconciliation) and Gate 2 (open-action policy parity)."""
+    legacy_rows = LegacyUserAction.query.order_by(LegacyUserAction.id.asc()).all()
+    if not legacy_rows:
+        return {
+            'total_legacy_actions': 0,
+            'unmigrated_actions': 0,
+            'stale_migrated_actions': 0,
+            'open_legacy_actions': 0,
+            'open_actions_without_equivalent_policy': 0,
+            'gates_satisfied': True,
+        }
+
+    action_ids = [row.id for row in legacy_rows]
+    outcomes_by_action, policies_by_action = _load_legacy_children(action_ids, lock=False)
+    mappings_by_legacy_id = {
+        mapping.legacy_action_id: mapping
+        for mapping in LegacyActionMigrationMap.query.filter(
+            LegacyActionMigrationMap.legacy_action_id.in_(action_ids)
+        ).all()
+    }
+    canonical_ids = [m.canonical_action_id for m in mappings_by_legacy_id.values()]
+    canonical_by_id = (
+        {
+            row.id: row
+            for row in CanonicalUserAction.query.filter(
+                CanonicalUserAction.id.in_(canonical_ids)
+            ).all()
+        }
+        if canonical_ids else {}
+    )
+
+    unmigrated_actions = 0
+    stale_migrated_actions = 0
+    open_legacy_actions = 0
+    open_actions_without_equivalent_policy = 0
+
+    for row in legacy_rows:
+        is_open = str(row.status or '').lower() in _OPEN_LEGACY_STATUSES
+        if is_open:
+            open_legacy_actions += 1
+
+        mapping = mappings_by_legacy_id.get(row.id)
+        if mapping is None:
+            unmigrated_actions += 1
+            if is_open:
+                open_actions_without_equivalent_policy += 1
+            continue
+
+        row_outcomes = outcomes_by_action.get(row.id, [])
+        row_policies = policies_by_action.get(row.id, [])
+        current_fp = _legacy_fingerprint(
+            row, outcomes=row_outcomes, permission_policies=row_policies,
+        )
+        if current_fp != mapping.legacy_fingerprint:
+            stale_migrated_actions += 1
+
+        if is_open:
+            canonical = canonical_by_id.get(mapping.canonical_action_id)
+            legacy_snapshot = (
+                (canonical.action_data or {}).get('legacy_mvp_action')
+                if canonical is not None else None
+            )
+            snapshot_policies = (
+                legacy_snapshot.get('permission_policies', [])
+                if isinstance(legacy_snapshot, dict) else []
+            )
+            if (
+                canonical is None
+                or canonical.user_id != row.user_id
+                or canonical.approval_status not in {'PROPOSED', 'APPROVED', 'FAILED'}
+                or len(snapshot_policies) != len(row_policies)
+            ):
+                open_actions_without_equivalent_policy += 1
+
+    return {
+        'total_legacy_actions': len(legacy_rows),
+        'unmigrated_actions': unmigrated_actions,
+        'stale_migrated_actions': stale_migrated_actions,
+        'open_legacy_actions': open_legacy_actions,
+        'open_actions_without_equivalent_policy': open_actions_without_equivalent_policy,
+        'gates_satisfied': (
+            unmigrated_actions == 0
+            and stale_migrated_actions == 0
+            and open_actions_without_equivalent_policy == 0
+        ),
     }
