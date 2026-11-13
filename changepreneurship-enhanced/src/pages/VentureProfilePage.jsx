@@ -19,6 +19,7 @@ import {
   CheckCircle2, Lock, ChevronRight, Target, TrendingUp,
   AlertTriangle, Zap, Tag, BarChart3, ShieldAlert,
   ThumbsUp, RotateCcw, Download, FlaskConical, History, Sparkles,
+  Share2, Copy, Check, Trash2,
 } from 'lucide-react'
 
 const STATUS_COLORS = {
@@ -107,7 +108,7 @@ const PHASE_NUM_TO_ID = {
   7: 'business_prototype_testing',
 }
 
-function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables, onDeliverableAction, onViewHistory }) {
+function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables, onDeliverableAction, onViewHistory, onShareCreated }) {
   const IconComp = phase.icon
   const iconCls = ICON_COLOR[phase.color] || ICON_COLOR.cyan
   const hasData = data && Object.keys(data).length > 0
@@ -125,6 +126,8 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
   const [actioning, setActioning] = useState(null)
   const [exportError, setExportError] = useState(null)
   const [exportingFormat, setExportingFormat] = useState(null)
+  const [sharing, setSharing] = useState(false)
+  const [sharedUrl, setSharedUrl] = useState('')
 
   async function handleApprove() {
     setActioning('approve')
@@ -166,6 +169,28 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
       }
     } finally {
       setExportingFormat(null)
+    }
+  }
+
+  async function handleShareLink() {
+    setExportError(null)
+    setSharing(true)
+    try {
+      const res = await apiService.post(`/v1/deliverables/${backendKey}/share-links`, { expires_in_days: 14 })
+      if (res.success && res.data?.share_link?.share_path) {
+        const fullUrl = `${window.location.origin}${res.data.share_link.share_path}`
+        setSharedUrl(fullUrl)
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(fullUrl).catch(() => null)
+        }
+        onShareCreated?.()
+      } else {
+        setExportError(res.error || 'Unable to create share link.')
+      }
+    } catch {
+      setExportError('Unable to create share link.')
+    } finally {
+      setSharing(false)
     }
   }
 
@@ -262,6 +287,19 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
                   History
                 </button>
               )}
+              {hasData && (
+                <button type="button" onClick={handleShareLink} disabled={sharing}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 border border-primary/20 text-xs text-primary hover:bg-primary/20 disabled:opacity-40 transition-colors">
+                  {sharing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Share2 className="h-3 w-3" />}
+                  Share link
+                </button>
+              )}
+            </div>
+          )}
+          {sharedUrl && (
+            <div className="mt-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-2.5 py-1.5 text-xs text-emerald-700 flex items-center justify-between gap-2">
+              <span className="truncate font-mono">{sharedUrl}</span>
+              <span className="shrink-0 font-semibold">14-day read-only link copied</span>
             </div>
           )}
           {exportError && <p className="mt-2 text-xs text-rose-300" role="alert">{exportError}</p>}
@@ -499,6 +537,28 @@ function AudienceBlueprintExportCard() {
     }
   }
 
+  async function handleShareLink() {
+    setExportError(null)
+    setSharing(true)
+    try {
+      const res = await apiService.post(`/v1/deliverables/${backendKey}/share-links`, { expires_in_days: 14 })
+      if (res.success && res.data?.share_link?.share_path) {
+        const fullUrl = `${window.location.origin}${res.data.share_link.share_path}`
+        setSharedUrl(fullUrl)
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(fullUrl).catch(() => null)
+        }
+        onShareCreated?.()
+      } else {
+        setExportError(res.error || 'Unable to create share link.')
+      }
+    } catch {
+      setExportError('Unable to create share link.')
+    } finally {
+      setSharing(false)
+    }
+  }
+
   return (
     <div className="mb-8 rounded-xl border border-primary/20 bg-primary/5 p-5" data-testid="audience-blueprint-export-card">
       <div className="flex items-center gap-2 mb-2">
@@ -565,6 +625,107 @@ function AudienceBlueprintExportCard() {
   )
 }
 
+function DeliverableShareLinksCard({ refreshToken }) {
+  const [links, setLinks] = useState([])
+  const [loadingLinks, setLoadingLinks] = useState(true)
+  const [revokingId, setRevokingId] = useState(null)
+  const [error, setError] = useState('')
+
+  const loadLinks = useCallback(async () => {
+    setLoadingLinks(true)
+    try {
+      const res = await apiService.get('/v1/deliverables/share-links')
+      if (res.success) {
+        setLinks(res.data?.share_links || [])
+        setError('')
+      } else {
+        setError(res.error || 'Could not load share links.')
+      }
+    } catch {
+      setError('Could not load share links.')
+    } finally {
+      setLoadingLinks(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadLinks()
+  }, [loadLinks, refreshToken])
+
+  async function handleRevoke(link) {
+    const linkId = link.id
+    setRevokingId(linkId)
+    setError('')
+    try {
+      const res = await apiService.delete(`/v1/deliverables/share-links/${linkId}`)
+      if (res.success) {
+        setLinks(prev => prev.map(item => (
+          item.id === linkId ? { ...item, revoked_at: res.data?.share_link?.revoked_at || new Date().toISOString() } : item
+        )))
+      } else {
+        setError(res.error || 'Could not revoke share link.')
+      }
+    } catch {
+      setError('Could not revoke share link.')
+    } finally {
+      setRevokingId(null)
+    }
+  }
+
+  const activeLinks = links.filter(l => !l.revoked_at)
+
+  return (
+    <div className="mb-8 rounded-xl border border-border bg-card p-5 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <Share2 className="h-4 w-4 text-primary" />
+            Active Read-Only Share Links
+          </h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Time-bounded deliverable snapshots (/share/...) you can revoke anytime.
+          </p>
+        </div>
+      </div>
+
+      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+
+      {loadingLinks ? (
+        <div className="text-xs text-muted-foreground flex items-center gap-2">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading share links…
+        </div>
+      ) : activeLinks.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No active share links. Click “Share link” on any completed Phase Deliverable below to generate a read-only URL.
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {activeLinks.map(link => (
+            <div key={link.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+              <div>
+                <span className="font-semibold text-foreground">{link.title}</span>
+                <span className="text-muted-foreground ml-2">
+                  {link.view_count || 0} view{link.view_count === 1 ? '' : 's'}
+                  {link.expires_at ? ` · expires ${String(link.expires_at).slice(0, 10)}` : ''}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={revokingId === link.id}
+                onClick={() => handleRevoke(link)}
+                className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-500/20 disabled:opacity-40"
+              >
+                <Trash2 className="h-3 w-3" />
+                {revokingId === link.id ? 'Revoking…' : 'Revoke'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function VentureProfilePage() {
   const [profile, setProfile]             = useState(() => {
     const cached = apiService.peekCache?.('/v1/ventures/profile')
@@ -577,6 +738,7 @@ export default function VentureProfilePage() {
   const [loading, setLoading]             = useState(() => !apiService.peekCache?.('/v1/ventures/profile')?.success)
   const [err, setErr]                     = useState('')
   const [historyPhase, setHistoryPhase]   = useState(null) // TASK-10
+  const [shareRefreshToken, setShareRefreshToken] = useState(0)
   const { ventureState, deliverables: ventureDeliverables, phaseGates, refresh: refreshVentureState } = useVentureState()
 
   const [refreshing, setRefreshing]       = useState(false)
@@ -846,6 +1008,9 @@ export default function VentureProfilePage() {
         {/* Audience-Tailored Startup Blueprint Suite */}
         <AudienceBlueprintExportCard />
 
+        {/* Read-only share links */}
+        <DeliverableShareLinksCard refreshToken={shareRefreshToken} />
+
         {/* Phase deliverables */}
         <div>
           <h2 className="text-sm font-semibold text-muted-foreground mb-3">Phase Deliverables</h2>
@@ -859,6 +1024,7 @@ export default function VentureProfilePage() {
                 ventureDeliverables={ventureDeliverables}
                 onDeliverableAction={() => { load(true); refreshVentureState(); }}
                 onViewHistory={phase.num <= 6 ? () => setHistoryPhase(phase.num) : undefined} // TASK-10
+                onShareCreated={() => setShareRefreshToken(n => n + 1)}
               />
             ))}
           </div>

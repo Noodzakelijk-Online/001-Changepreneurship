@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertTriangle, ArrowRight, Compass, Loader2, Rocket, ShieldCheck } from 'lucide-react';
 import apiService from '../services/api';
+import { trackFunnelEvent } from '../lib/funnelTelemetry.js';
 
 const STORAGE_KEY = 'cp_presignup_snapshot_v1';
 
@@ -67,6 +68,7 @@ export default function PreSignupSnapshotWidget({ locale = 'en', onContinueToReg
         return;
       }
       setPreview(response.data.preview);
+      trackFunnelEvent('snapshot_preview_completed', locale);
     } catch {
       setError(isNl ? 'Netwerkfout tijdens stresstest.' : 'Network error during stress-test.');
     } finally {

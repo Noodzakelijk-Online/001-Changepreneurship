@@ -13,6 +13,7 @@ import apiService from '../services/api.js';
 import { evaluateFoundationAnswers } from './onboardingClassification.js';
 import { onboardingAnswerLabel, onboardingAnswersComplete, onboardingFallbackPath } from './onboardingGuidedState.js';
 import UnsavedDraftGuard from '../components/layout/UnsavedDraftGuard.jsx';
+import { trackFunnelEvent } from '../lib/funnelTelemetry.js';
 import './onboardingGuided.css';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -279,6 +280,7 @@ export default function OnboardingPage() {
       // No local success or navigation until the owner-scoped server save succeeds.
       savedRef.current = true;
       markOnboardingDone();
+      trackFunnelEvent('onboarding_completed', locale);
       try { sessionStorage.removeItem(PRESIGNUP_SNAPSHOT_KEY); } catch (_) {}
       setStartingPoint(startingPoint);
       navigate(result.data?.first_action_path || onboardingFallbackPath(startingPoint), { replace: true });

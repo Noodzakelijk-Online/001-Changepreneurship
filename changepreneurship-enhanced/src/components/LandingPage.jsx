@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Activity, AlertTriangle, ArrowDown, ArrowRight, ArrowUpRight, Bell, Box, CheckCircle2, Compass, Database, Euro, FileText, Layers, Lightbulb, Lock, Map, Menu, Network, Plus, Rocket, Route, Search, ShieldCheck, Sparkles, SquareArrowRight, Target, UserRound, Users, X, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
@@ -9,6 +9,7 @@ import UserProfile from './UserProfile';
 import { landingCopy } from './landingCopy.js';
 import PreSignupSnapshotWidget from './PreSignupSnapshotWidget.jsx';
 import SampleDeliverablesShowcase from './SampleDeliverablesShowcase.jsx';
+import { trackFunnelEvent } from '../lib/funnelTelemetry.js';
 
 const COMPONENT_ICONS = {
   customer: UserRound,
@@ -189,6 +190,13 @@ function LandingPage() {
   const startButton = (className = '') => isAuthenticated
     ? <Link className={`cp-button ${className}`} to="/dashboard">{copy.openOverview}<ArrowRight aria-hidden="true" /></Link>
     : <button className={`cp-button ${className}`} type="button" onClick={start}>{copy.startIdea}<ArrowRight aria-hidden="true" /></button>;
+
+  const landingTrackedRef = useRef(false);
+  useEffect(() => {
+    if (landingTrackedRef.current) return;
+    landingTrackedRef.current = true;
+    trackFunnelEvent('landing_view', locale);
+  }, [locale]);
 
   useEffect(() => {
     const previousTitle = document.title;

@@ -1143,3 +1143,157 @@ def venture_snapshot_export():
     }
 
     return jsonify({'snapshot': snapshot}), 200
+
+
+# ---------------------------------------------------------------------------
+# Phase C: Read-only Deliverable Share Links (/share/:token)
+# ---------------------------------------------------------------------------
+
+def _build_deliverable_share_snapshot(rec, model_class, label: str, venture, owner_username: str) -> dict:
+    skip_cols = {
+        'id', 'user_id', 'venture_id', 'assessment_session_id',
+        'invalidated_at', 'invalidated_reason', 'created_at', 'updated_at',
+    }
+    fields = []
+    for col in model_class.__table__.columns:
+        if col.name in skip_cols:
+            continue
+        val = getattr(rec, col.name, None)
+        if val is not None and val != '':
+            fields.append({
+                'label': col.name.replace('_', ' ').title(),
+                'value': val,
+            })
+    venture_name = (
+        getattr(venture, 'idea_clarified', None)
+        or getattr(venture, 'idea_raw', None)
+        or owner_username
+    ) if venture else owner_username
+    generated_at = getattr(rec, 'created_at', None) or getattr(rec, 'updated_at', None)
+    return {
+        'title': label,
+        'venture_name': venture_name,
+        'status': getattr(rec, 'deliverable_status', 'DRAFT'),
+        'confidence_score': getattr(rec, 'confidence_score', None),
+        'evidence_count_at_generation': getattr(rec, 'evidence_count_at_generation', None),
+        'generated_at': generated_at.isoformat() if generated_at else None,
+        'fields': fields[:30],
+    }
+
+
+@deliverables_bp.route('/deliverables/<phase_key>/share-links', methods=['POST'])
+@limiter.limit('30 per hour')
+def create_deliverable_share_link(phase_key: str):
+    """Create a revocable, time-bounded read-only share snapshot link for a deliverable."""
+    user, _session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    try:
+        model_class, label = _load_model(phase_key)
+    except ValueError:
+        return jsonify({'error': 'Unknown phase key'}), 400
+
+    rec, venture = _find_deliverable(model_class, user.id)
+    if not rec:
+        return jsonify({'error': f'No {label} found. Complete the phase first.'}), 404
+
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+    expires_in_days = data.get('expires_in_days', 14)
+    if isinstance(expires_in_days, bool) or not isinstance(expires_in_days, int) or expires_in_days < 1 or expires_in_days > 90:
+        return jsonify({'error': 'expires_in_days must be an integer between 1 and 90'}), 400
+
+    import hashlib
+    import json
+    import secrets
+    from datetime import timedelta
+    from src.models.startup_growth import DeliverableShareLink
+
+    raw_token = secrets.token_urlsafe(24)
+    token_hash = hashlib.sha256(raw_token.encode('utf-8')).hexdigest()
+    snapshot_payload = _build_deliverable_share_snapshot(rec, model_class, label, venture, user.username)
+    link = DeliverableShareLink(
+        user_id=user.id,
+        venture_id=venture.id if venture else None,
+        phase_key=phase_key,
+        token_hash=token_hash,
+        title=label,
+        snapshot_json=json.dumps(snapshot_payload, default=str),
+        expires_at=datetime.utcnow() + timedelta(days=expires_in_days),
+    )
+    db.session.add(link)
+    db.session.commit()
+
+    payload = link.to_dict()
+    payload['share_path'] = f'/share/{raw_token}'
+    return jsonify({'share_link': payload}), 201
+
+
+@deliverables_bp.route('/deliverables/share-links', methods=['GET'])
+def list_deliverable_share_links():
+    """List read-only deliverable share links created by the current founder."""
+    user, _session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.models.startup_growth import DeliverableShareLink
+    links = (
+        DeliverableShareLink.query
+        .filter_by(user_id=user.id)
+        .order_by(DeliverableShareLink.created_at.desc(), DeliverableShareLink.id.desc())
+        .limit(50)
+        .all()
+    )
+    return jsonify({'share_links': [link.to_dict() for link in links]}), 200
+
+
+@deliverables_bp.route('/deliverables/share-links/<int:link_id>', methods=['DELETE'])
+@limiter.limit('60 per hour')
+def revoke_deliverable_share_link(link_id: int):
+    """Revoke a previously generated deliverable share link."""
+    user, _session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.models.startup_growth import DeliverableShareLink
+    link = DeliverableShareLink.query.filter_by(id=link_id, user_id=user.id).first()
+    if not link:
+        return jsonify({'error': 'Share link not found'}), 404
+
+    if link.revoked_at is None:
+        link.revoked_at = datetime.utcnow()
+        db.session.commit()
+    return jsonify({'revoked': True, 'share_link': link.to_dict()}), 200
+
+
+@deliverables_bp.route('/public/shared-deliverables/<token>', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_public_shared_deliverable(token: str):
+    """Read-only public view of a non-revoked, unexpired deliverable snapshot."""
+    clean_token = (token or '').strip()
+    if len(clean_token) < 12 or len(clean_token) > 128:
+        return jsonify({'error': 'Shared deliverable link is invalid, expired, or revoked.'}), 404
+
+    import hashlib
+    import json
+    from src.models.startup_growth import DeliverableShareLink
+
+    token_hash = hashlib.sha256(clean_token.encode('utf-8')).hexdigest()
+    link = DeliverableShareLink.query.filter_by(token_hash=token_hash).first()
+    if not link or not link.is_accessible():
+        return jsonify({'error': 'Shared deliverable link is invalid, expired, or revoked.'}), 404
+
+    link.view_count = (link.view_count or 0) + 1
+    db.session.commit()
+
+    return jsonify({
+        'shared_deliverable': {
+            'phase_key': link.phase_key,
+            'title': link.title,
+            'expires_at': link.expires_at.isoformat() if link.expires_at else None,
+            'view_count': link.view_count,
+            'snapshot': json.loads(link.snapshot_json),
+        }
+    }), 200

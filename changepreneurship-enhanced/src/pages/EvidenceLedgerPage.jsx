@@ -390,6 +390,123 @@ function EvidenceRow({ entry }) {
   )
 }
 
+function InterviewNotesExtractor({ onSaved }) {
+  const [rawNotes, setRawNotes] = useState('')
+  const [phase, setPhase] = useState(3)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [previewItems, setPreviewItems] = useState([])
+
+  async function runExtract(persistFlag) {
+    if (rawNotes.trim().length < 20) {
+      setError('Paste at least 20 characters of raw customer interview notes.')
+      return
+    }
+    setLoading(true)
+    setError('')
+    try {
+      const res = await apiService.post('/v1/evidence/extract-notes', {
+        raw_notes: rawNotes.trim(),
+        phase: Number(phase),
+        persist: persistFlag,
+      })
+      if (!res.success) {
+        setError(res.error || 'Could not extract evidence signals.')
+        return
+      }
+      const items = res.data?.items || []
+      setPreviewItems(items)
+      if (persistFlag) {
+        window.dispatchEvent(new CustomEvent('cp:evidence-added'))
+        onSaved?.()
+      }
+    } catch (err) {
+      setError(err?.message || 'Network error while extracting notes.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-primary/20 bg-primary/5 p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-primary flex items-center gap-2">
+            <FileText className="h-4 w-4" /> Paste Interview Notes (0 credits)
+          </h3>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Paste raw interview notes or call snippets — extract up to 5 structured evidence entries automatically without spending credits.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <label htmlFor="extract-phase" className="text-xs text-muted-foreground">Phase</label>
+          <select
+            id="extract-phase"
+            value={phase}
+            onChange={e => setPhase(Number(e.target.value))}
+            className="bg-card border border-border rounded-lg px-2 py-1 text-xs text-foreground"
+          >
+            {[1, 2, 3, 4, 5, 6, 7].map(p => (
+              <option key={p} value={p}>Phase {p}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <textarea
+        rows={5}
+        value={rawNotes}
+        onChange={e => setRawNotes(e.target.value)}
+        placeholder={'- Customer spends 4 hours/week copying invoices in Excel\n- Paid €250/month for an external agency workaround\n- Willing to test a pilot next week'}
+        className="w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
+      />
+
+      {error && (
+        <p role="alert" className="text-xs text-red-700 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+          {error}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => runExtract(false)}
+          className="px-3 py-1.5 rounded-lg border border-border bg-card text-xs font-medium text-foreground hover:bg-muted disabled:opacity-40"
+        >
+          {loading ? 'Extracting…' : 'Extract Signals (0 credits)'}
+        </button>
+        <button
+          type="button"
+          disabled={loading || rawNotes.trim().length < 20}
+          onClick={() => runExtract(true)}
+          className="px-3 py-1.5 rounded-lg bg-primary text-xs font-semibold text-foreground hover:opacity-90 disabled:opacity-40"
+        >
+          Save Top Signals to Ledger (0 credits)
+        </button>
+      </div>
+
+      {previewItems.length > 0 && (
+        <div className="space-y-2 pt-2 border-t border-border/60">
+          <p className="text-xs font-semibold text-foreground">
+            Extracted preview ({previewItems.length} signal{previewItems.length === 1 ? '' : 's'} — top 5 saved on confirm):
+          </p>
+          {previewItems.map((item, idx) => (
+            <div key={idx} className="rounded-lg border border-border bg-card p-3 text-xs space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-primary uppercase">{item.strength}</span>
+                <span className="text-muted-foreground">· {item.evidence_type}</span>
+                <span className="text-muted-foreground">· {item.pain_or_signal}</span>
+              </div>
+              <p className="text-foreground">{item.description}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ---------------------------------------------------------------------------
 // Main page
 // ---------------------------------------------------------------------------
@@ -407,6 +524,7 @@ export default function EvidenceLedgerPage() {
   const [total, setTotal] = useState(() => initialData?.total ?? 0)
   const [loading, setLoading] = useState(() => !initialData)
   const [showForm, setShowForm] = useState(false)
+  const [showNotesExtractor, setShowNotesExtractor] = useState(false)
   const [filterStrength, setFilterStrength] = useState('')
   const [filterPhase, setFilterPhase] = useState(searchParams.get('phase') || '')
   const [filterType, setFilterType] = useState('')
@@ -507,6 +625,13 @@ export default function EvidenceLedgerPage() {
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
             <button
+              onClick={() => setShowNotesExtractor(v => !v)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-primary/30 bg-primary/10 hover:bg-primary/15 text-primary text-xs font-semibold transition-colors"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Paste Notes (0 credits)
+            </button>
+            <button
               onClick={() => setShowForm(v => !v)}
               className="flex items-center gap-2 px-3 py-2 rounded-lg bg-primary hover:bg-primary text-foreground text-sm font-semibold transition-colors"
             >
@@ -565,6 +690,10 @@ export default function EvidenceLedgerPage() {
               </p>
             </div>
           </div>
+        )}
+
+        {showNotesExtractor && (
+          <InterviewNotesExtractor onSaved={() => { setShowNotesExtractor(false); load({ forceRefresh: true }) }} />
         )}
 
         {/* Add form */}

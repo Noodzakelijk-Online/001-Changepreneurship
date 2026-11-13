@@ -11,9 +11,12 @@ import { Link } from 'react-router'
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
+  Link2,
   Loader2,
   Plus,
   RefreshCw,
@@ -130,6 +133,285 @@ function AssumptionCard({ assumption, onStatusChange, onDelete }) {
         </button>
       </div>
     </div>
+  )
+}
+
+function ValidationSurveyPanel({ assumptions }) {
+  const [surveys, setSurveys] = useState([])
+  const [loadingSurveys, setLoadingSurveys] = useState(true)
+  const [panelError, setPanelError] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [showCreate, setShowCreate] = useState(false)
+  const [title, setTitle] = useState('')
+  const [problemPrompt, setProblemPrompt] = useState('')
+  const [targetSegment, setTargetSegment] = useState('')
+  const [selectedAssumptionId, setSelectedAssumptionId] = useState('')
+  const [copiedSlug, setCopiedSlug] = useState('')
+  const [togglingId, setTogglingId] = useState(null)
+
+  const fetchSurveys = useCallback(async () => {
+    setLoadingSurveys(true)
+    try {
+      const res = await apiService.get('/v1/validation-surveys')
+      if (res.success) {
+        setSurveys(res.data?.surveys || [])
+        setPanelError('')
+      } else {
+        setPanelError(res.error || 'Could not load validation survey links.')
+      }
+    } catch (err) {
+      setPanelError(err?.message || 'Could not load validation survey links.')
+    } finally {
+      setLoadingSurveys(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchSurveys()
+  }, [fetchSurveys])
+
+  async function handleCreateSurvey(e) {
+    e.preventDefault()
+    if (title.trim().length < 3 || problemPrompt.trim().length < 10) {
+      setPanelError('Enter a survey title (3+ chars) and problem prompt (10+ chars).')
+      return
+    }
+    setCreating(true)
+    setPanelError('')
+    try {
+      const payload = {
+        title: title.trim(),
+        problem_prompt: problemPrompt.trim(),
+        target_segment: targetSegment.trim() || undefined,
+      }
+      if (selectedAssumptionId) {
+        payload.assumption_id = Number(selectedAssumptionId)
+      }
+      const res = await apiService.post('/v1/validation-surveys', payload)
+      if (res.success && res.data?.survey) {
+        setSurveys(prev => [{ ...res.data.survey, recent_responses: [] }, ...prev])
+        setTitle('')
+        setProblemPrompt('')
+        setTargetSegment('')
+        setSelectedAssumptionId('')
+        setShowCreate(false)
+      } else {
+        setPanelError(res.error || 'Could not create validation survey link.')
+      }
+    } catch (err) {
+      setPanelError(err?.message || 'Could not create validation survey link.')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  async function handleToggleSurvey(survey) {
+    const surveyId = survey.id
+    setTogglingId(surveyId)
+    setPanelError('')
+    try {
+      const res = await apiService.patch(`/v1/validation-surveys/${surveyId}`, {
+        is_active: !survey.is_active,
+      })
+      if (res.success && res.data?.survey) {
+        setSurveys(prev => prev.map(item => (
+          item.id === surveyId ? { ...item, ...res.data.survey } : item
+        )))
+      } else {
+        setPanelError(res.error || 'Could not update survey status.')
+      }
+    } catch (err) {
+      setPanelError(err?.message || 'Could not update survey status.')
+    } finally {
+      setTogglingId(null)
+    }
+  }
+
+  function handleCopyLink(slug) {
+    const url = `${window.location.origin}/v/${slug}`
+    setCopiedSlug(slug)
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(url).catch(() => setCopiedSlug(''))
+    }
+    setTimeout(() => setCopiedSlug(curr => (curr === slug ? '' : curr)), 2500)
+  }
+
+  return (
+    <section className="bg-card border border-border rounded-xl p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <Link2 aria-hidden="true" className="h-4 w-4 text-primary" />
+            Customer Validation Micro-Surveys
+          </h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Share zero-PII discovery links (/v/slug). Anonymous responses flow straight into your Evidence Ledger.
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant={showCreate ? 'outline' : 'default'}
+          onClick={() => setShowCreate(v => !v)}
+          className="h-8 text-xs gap-1.5"
+        >
+          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+          {showCreate ? 'Cancel' : 'New Survey Link'}
+        </Button>
+      </div>
+
+      {panelError && (
+        <p role="alert" className="text-xs text-red-700 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+          {panelError}
+        </p>
+      )}
+
+      {showCreate && (
+        <form onSubmit={handleCreateSurvey} className="space-y-3 rounded-xl border border-border bg-muted/40 p-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="vs-title" className="block text-xs font-medium text-muted-foreground mb-1">
+                Survey Title
+              </label>
+              <input
+                id="vs-title"
+                type="text"
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+                placeholder="e.g. Monthly bookkeeping friction check"
+                className="w-full bg-card border border-border rounded-lg px-3 py-1.5 text-sm text-foreground"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="vs-segment" className="block text-xs font-medium text-muted-foreground mb-1">
+                Target Segment (optional)
+              </label>
+              <input
+                id="vs-segment"
+                type="text"
+                value={targetSegment}
+                onChange={e => setTargetSegment(e.target.value)}
+                placeholder="e.g. Solo agency owners in NL"
+                className="w-full bg-card border border-border rounded-lg px-3 py-1.5 text-sm text-foreground"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="vs-prompt" className="block text-xs font-medium text-muted-foreground mb-1">
+              Problem Question
+            </label>
+            <textarea
+              id="vs-prompt"
+              rows={2}
+              value={problemPrompt}
+              onChange={e => setProblemPrompt(e.target.value)}
+              placeholder="What makes reconciling client invoices painful or slow for you today?"
+              className="w-full bg-card border border-border rounded-lg px-3 py-1.5 text-sm text-foreground"
+              required
+            />
+          </div>
+
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex-1 min-w-[200px]">
+              <label htmlFor="vs-assumption" className="block text-xs font-medium text-muted-foreground mb-1">
+                Linked Assumption (optional)
+              </label>
+              <select
+                id="vs-assumption"
+                value={selectedAssumptionId}
+                onChange={e => setSelectedAssumptionId(e.target.value)}
+                className="w-full bg-card border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground"
+              >
+                <option value="">Not linked to a specific assumption</option>
+                {assumptions.map(a => (
+                  <option key={a.id} value={a.id}>
+                    {a.assumption_text.slice(0, 90)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button type="submit" size="sm" disabled={creating} className="h-8 text-xs">
+              {creating ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
+              Create Public Link
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {loadingSurveys ? (
+        <div className="text-xs text-muted-foreground flex items-center gap-2 py-2">
+          <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+          Loading survey links…
+        </div>
+      ) : surveys.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No micro-surveys created yet. Create a link above to collect structured pain evidence from real customers.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {surveys.map(survey => {
+            const shareUrl = `${window.location.origin}/v/${survey.slug}`
+            return (
+              <div key={survey.id} className="rounded-xl border border-border bg-muted/30 p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-foreground">{survey.title}</span>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                        survey.is_active
+                          ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700'
+                          : 'bg-muted border-border text-muted-foreground'
+                      }`}>
+                        {survey.is_active ? 'Active' : 'Paused'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {survey.response_count || 0} response{survey.response_count === 1 ? '' : 's'}
+                      {survey.target_segment ? ` · ${survey.target_segment}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyLink(survey.slug)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-foreground hover:bg-muted"
+                    >
+                      {copiedSlug === survey.slug
+                        ? <><Check aria-hidden="true" className="h-3 w-3 text-emerald-700" /> Copied</>
+                        : <><Copy aria-hidden="true" className="h-3 w-3" /> Copy /v/{survey.slug}</>}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={togglingId === survey.id}
+                      onClick={() => handleToggleSurvey(survey)}
+                      className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-40"
+                    >
+                      {survey.is_active ? 'Pause' : 'Resume'}
+                    </button>
+                  </div>
+                </div>
+                <div className="text-[11px] font-mono text-muted-foreground truncate">
+                  {shareUrl}
+                </div>
+                {Array.isArray(survey.recent_responses) && survey.recent_responses.length > 0 && (
+                  <div className="pt-1 space-y-1 border-t border-border/60">
+                    {survey.recent_responses.slice(0, 3).map(resp => (
+                      <div key={resp.id} className="text-xs text-muted-foreground">
+                        <span className="font-semibold text-foreground">Pain {resp.pain_severity}/5</span>
+                        {' · '}{resp.problem_frequency}
+                        {resp.open_feedback ? ` — “${resp.open_feedback}”` : ''}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -518,6 +800,8 @@ export default function AssumptionTrackerPage() {
             </button>
           </div>
         )}
+
+        <ValidationSurveyPanel assumptions={assumptions} />
 
         {/* Link to evidence ledger */}
         {totalCount > 0 && (

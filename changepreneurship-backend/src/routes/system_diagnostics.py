@@ -14,6 +14,7 @@ from src.services.scanner_engine.ai_evaluation import (
 from src.services.scanner_engine.orchestrator import ScannerOrchestrator
 from src.services.scanner_engine.speed_profilers import run_gopsutil_monitor
 from src.utils.auth import verify_session_token
+from src.utils.limiter import limiter
 from src.utils.operator_access import is_operator_user
 from src.utils.production_config import is_production_environment
 
@@ -127,6 +128,8 @@ FULL_TOOLCHAIN_CATALOG = {
 
 @system_diagnostics_bp.before_request
 def _require_valid_session_when_enforced():
+    if request.endpoint == "system_diagnostics.record_public_funnel_event":
+        return None
     enforce_session = (
         not current_app.testing
         or bool(request.headers.get("Authorization"))
@@ -270,3 +273,95 @@ def get_system_resources():
             "metrics": [m.to_dict() for m in metrics],
         }
     )
+
+
+_ALLOWED_FUNNEL_EVENTS = frozenset({
+    "landing_view",
+    "snapshot_preview_completed",
+    "register_submitted",
+    "email_verified",
+    "onboarding_completed",
+})
+
+
+@system_diagnostics_bp.route("/public/funnel-event", methods=["POST"])
+@limiter.limit("120 per hour")
+def record_public_funnel_event():
+    """Record a zero-PII daily aggregate funnel counter event."""
+    from datetime import date
+    from sqlalchemy.exc import IntegrityError
+    from src.models.assessment import db
+    from src.models.startup_growth import FunnelDailyMetric
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Request body must be a JSON object"}), 400
+
+    event_name = (data.get("event_name") or "").strip()
+    if event_name not in _ALLOWED_FUNNEL_EVENTS:
+        return jsonify({"error": "Unsupported funnel event_name"}), 400
+
+    locale = (data.get("locale") or "en").strip().lower()
+    if locale not in {"en", "nl"}:
+        locale = "en"
+
+    today = date.today()
+    row = FunnelDailyMetric.query.filter_by(
+        metric_date=today,
+        event_name=event_name,
+        locale=locale,
+    ).first()
+    if row is None:
+        try:
+            row = FunnelDailyMetric(
+                metric_date=today,
+                event_name=event_name,
+                locale=locale,
+                event_count=1,
+            )
+            db.session.add(row)
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            row = FunnelDailyMetric.query.filter_by(
+                metric_date=today,
+                event_name=event_name,
+                locale=locale,
+            ).first()
+            if row is not None:
+                row.event_count = (row.event_count or 0) + 1
+                db.session.commit()
+    else:
+        row.event_count = (row.event_count or 0) + 1
+        db.session.commit()
+
+    return jsonify({"recorded": True}), 202
+
+
+@system_diagnostics_bp.route("/system/funnel-metrics", methods=["GET"])
+def get_system_funnel_metrics():
+    """Return 30-day zero-PII aggregate startup funnel metrics for operators."""
+    from datetime import date, timedelta
+    from src.models.startup_growth import FunnelDailyMetric
+
+    cutoff = date.today() - timedelta(days=30)
+    rows = (
+        FunnelDailyMetric.query
+        .filter(FunnelDailyMetric.metric_date >= cutoff)
+        .order_by(FunnelDailyMetric.metric_date.asc(), FunnelDailyMetric.event_name.asc())
+        .all()
+    )
+    totals = {event_name: 0 for event_name in sorted(_ALLOWED_FUNNEL_EVENTS)}
+    daily_map = {}
+    for row in rows:
+        count = int(row.event_count or 0)
+        totals[row.event_name] = totals.get(row.event_name, 0) + count
+        day_key = row.metric_date.isoformat()
+        bucket = daily_map.setdefault(day_key, {"date": day_key})
+        bucket[row.event_name] = bucket.get(row.event_name, 0) + count
+
+    return jsonify({
+        "days": 30,
+        "totals": totals,
+        "daily": list(daily_map.values()),
+    }), 200

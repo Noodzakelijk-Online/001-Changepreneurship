@@ -107,6 +107,8 @@ const PrivacyNoticePage = React.lazy(() => import('./pages/PrivacyNoticePage.jsx
 const TermsPage = React.lazy(() => import('./pages/TermsPage.jsx'));
 const ResetPasswordPage = React.lazy(() => import('./pages/ResetPasswordPage.jsx'));
 const VerifyEmailPage = React.lazy(() => import('./pages/VerifyEmailPage.jsx'));
+const PublicValidationSurveyPage = React.lazy(() => import('./pages/PublicValidationSurveyPage.jsx'));
+const SharedDeliverablePage = React.lazy(() => import('./pages/SharedDeliverablePage.jsx'));
 const AccountDeletionConfirmationPage = React.lazy(() => import('./pages/AccountDeletionConfirmationPage.jsx'));
 const NotificationInboxPage = React.lazy(() => import('./pages/NotificationInboxPage.jsx'));
 const HelpCenterPage = React.lazy(() => import('./pages/HelpCenterPage.jsx'));
@@ -572,6 +574,8 @@ function ApplicationRoutes() {
                 <Route path="/terms" element={<TermsPage />} />
                 <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route path="/verify-email" element={<VerifyEmailPage />} />
+                <Route path="/v/:slug" element={<PublicValidationSurveyPage />} />
+                <Route path="/share/:token" element={<SharedDeliverablePage />} />
                 <Route path="/privacy-notice" element={<PrivacyNoticePage />} />
                 <Route path="/workspaces/invitations/accept" element={<WorkspaceInvitationPage storageKey={WORKSPACE_INVITATION_STORAGE_KEY} />} />
                 <Route path="/account-deleted" element={<AccountDeletionConfirmationPage />} />

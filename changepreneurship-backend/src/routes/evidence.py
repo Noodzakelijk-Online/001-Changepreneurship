@@ -486,3 +486,138 @@ def _strength_feedback_message(strength: str, evidence_type: str) -> str:
         'Belief or assumption recorded. '
         'This is the weakest evidence type — actively seek to confirm or refute it.'
     )
+
+
+def _extract_interview_items(raw_notes: str) -> list[dict]:
+    """Deterministically extract structured evidence snippets from raw founder interview notes (0 credits)."""
+    import re
+
+    behavioral_markers = (
+        'paid', 'invoice', 'letter of intent', 'loi', 'signed', 'deposit', 'subscribed',
+        'betaald', 'factuur', 'contract', 'pilot gestart', 'aanbetaling',
+    )
+    direct_markers = (
+        'problem', 'pain', 'cost', 'currently', 'workaround', 'spreadsheet', 'excel',
+        'every week', 'every day', 'hours', 'manual', 'euro', '€', '$',
+        'probleem', 'kosten', 'handmatig', 'uren', 'elke week', 'momenteel', 'uitbesteden',
+    )
+    revenue_markers = ('revenue', 'paid', 'price', '€', '$', 'budget', 'omzet', 'betaald', 'prijs')
+    pilot_markers = ('pilot', 'prototype', 'test', 'trial', 'proef')
+
+    normalized = raw_notes.replace('\r\n', '\n')
+    candidates: list[str] = []
+    for raw_line in normalized.split('\n'):
+        cleaned = re.sub(r'^[\-\*\u2022\d\.\)\s]+', '', raw_line).strip()
+        if not cleaned:
+            continue
+        if len(cleaned) > 360:
+            for sentence in re.split(r'(?<=[.!?])\s+', cleaned):
+                sent = sentence.strip()
+                if len(sent) >= 12:
+                    candidates.append(sent)
+        elif len(cleaned) >= 12:
+            candidates.append(cleaned)
+
+    if not candidates and len(normalized.strip()) >= 20:
+        candidates = [normalized.strip()[:360]]
+
+    seen = set()
+    extracted: list[dict] = []
+    for snippet in candidates:
+        key = snippet.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        lowered = snippet.lower()
+        if any(m in lowered for m in behavioral_markers):
+            strength = 'BEHAVIORAL'
+            signal = 'Behavioral payment/commitment signal'
+        elif any(m in lowered for m in direct_markers) or '"' in snippet or '“' in snippet:
+            strength = 'DIRECT'
+            signal = 'Direct observed customer pain / workflow'
+        else:
+            strength = 'INDIRECT'
+            signal = 'Interview observation (validate quantified pain)'
+
+        if any(m in lowered for m in revenue_markers):
+            evidence_type = 'revenue_signal'
+        elif any(m in lowered for m in pilot_markers):
+            evidence_type = 'pilot_result'
+        else:
+            evidence_type = 'customer_interview'
+
+        extracted.append({
+            'evidence_type': evidence_type,
+            'strength': strength,
+            'description': snippet[:1900],
+            'pain_or_signal': signal,
+        })
+        if len(extracted) >= 10:
+            break
+
+    return extracted
+
+
+@evidence_bp.route('/evidence/extract-notes', methods=['POST'])
+@limiter.limit('60 per hour')
+def extract_interview_notes():
+    """Extract (and optionally persist) structured evidence items from raw interview notes at 0 credit cost."""
+    user, _session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+
+    raw_notes = data.get('raw_notes')
+    if not isinstance(raw_notes, str):
+        return jsonify({'error': 'raw_notes must be a string'}), 400
+    cleaned_notes = raw_notes.strip()
+    if len(cleaned_notes) < 20 or len(cleaned_notes) > 20_000:
+        return jsonify({'error': 'raw_notes must be between 20 and 20,000 characters'}), 400
+
+    phase = data.get('phase')
+    if phase is not None and phase != '':
+        if isinstance(phase, bool) or not isinstance(phase, int) or phase not in range(1, 8):
+            return jsonify({'error': 'phase must be an integer 1–7'}), 400
+    else:
+        phase = 3
+
+    persist = bool(data.get('persist', False))
+    items = _extract_interview_items(cleaned_notes)
+    persisted_entries = []
+
+    if persist and items:
+        venture_id = _active_venture_id(user.id)
+        today = date.today()
+        for item in items[:5]:
+            stale_at = _analysis_svc.compute_stale_at(item['evidence_type'], today)
+            entry = EvidenceLedgerEntry(
+                user_id=user.id,
+                venture_id=venture_id,
+                phase=phase,
+                evidence_type=item['evidence_type'],
+                strength=item['strength'],
+                description=item['description'],
+                collected_at=today,
+                stale_at=stale_at,
+                externally_validated=False,
+                validated_by=None,
+            )
+            db.session.add(entry)
+            db.session.flush()
+            persisted_entries.append(entry.to_dict())
+        db.session.commit()
+
+        try:
+            from src.routes.venture_state import trigger_state_refresh
+            trigger_state_refresh(user.id)
+        except Exception:
+            logger.warning('[Evidence] state refresh failed after notes extract user_id=%d', user.id)
+
+    return jsonify({
+        'items': items,
+        'persisted_entries': persisted_entries,
+        'credits_charged': 0,
+    }), 200

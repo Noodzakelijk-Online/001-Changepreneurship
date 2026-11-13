@@ -38,6 +38,7 @@ export default function VADashboardPage() {
   const [aiEval, setAiEval] = useState(null)
   const [toolchainCatalog, setToolchainCatalog] = useState(null)
   const [diagnosticsHistory, setDiagnosticsHistory] = useState([])
+  const [funnelMetrics, setFunnelMetrics] = useState(null)
   const [_loading, setLoading] = useState(true)
   const [runningAction, setRunningAction] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
@@ -59,12 +60,13 @@ export default function VADashboardPage() {
     }
     try {
       setLoading(true)
-      const [latestRes, resRes, aiRes, statusRes, historyRes] = await Promise.all([
+      const [latestRes, resRes, aiRes, statusRes, historyRes, funnelRes] = await Promise.all([
         apiService.get('/v1/system/diagnostics/latest').catch(() => null),
         apiService.get('/v1/system/resources').catch(() => null),
         apiService.get('/v1/system/ai-evaluation').catch(() => null),
         apiService.get('/v1/system/diagnostics/status').catch(() => null),
         apiService.get('/v1/system/diagnostics/history').catch(() => null),
+        apiService.get('/v1/system/funnel-metrics').catch(() => null),
       ])
 
       const latestData = unwrap(latestRes)
@@ -72,12 +74,14 @@ export default function VADashboardPage() {
       const aiData = unwrap(aiRes)
       const statusData = unwrap(statusRes)
       const historyData = unwrap(historyRes)
+      const funnelData = unwrap(funnelRes)
 
       if (latestData) setReport(latestData)
       if (resData?.metrics) setResources(resData.metrics)
       if (aiData) setAiEval(aiData)
       if (statusData?.toolchain_catalog) setToolchainCatalog(statusData.toolchain_catalog)
       if (Array.isArray(historyData?.history)) setDiagnosticsHistory(historyData.history)
+      if (funnelData?.totals) setFunnelMetrics(funnelData)
     } catch (err) {
       console.error('Failed to load VA dashboard data', err)
     } finally {
@@ -321,6 +325,36 @@ export default function VADashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* Startup Conversion Funnel (30d, Zero-PII) */}
+      {funnelMetrics?.totals && (
+        <div className="rounded-2xl border border-border bg-card p-4">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-foreground">
+              {isNl ? 'Startup Conversietunnel (30d, Zero-PII)' : 'Startup Conversion Funnel (30d, Zero-PII)'}
+            </h2>
+            <span className="text-[11px] text-muted-foreground">
+              {isNl ? 'Alleen dagelijkse tellingen' : 'Daily aggregate counters only'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            {[
+              ['landing_view', isNl ? 'Landing bezocht' : 'Landing views'],
+              ['snapshot_preview_completed', isNl ? 'Stresstest voltooid' : 'Snapshot previews'],
+              ['register_submitted', isNl ? 'Registraties' : 'Registrations'],
+              ['email_verified', isNl ? 'E-mail geverifieerd' : 'Verified emails'],
+              ['onboarding_completed', isNl ? 'Onboarding afgerond' : 'Onboarding completed'],
+            ].map(([key, label]) => (
+              <div key={key} className="rounded-xl border border-border/60 bg-muted/20 p-3">
+                <div className="text-muted-foreground">{label}</div>
+                <div className="mt-1 text-xl font-bold text-foreground">
+                  {funnelMetrics.totals[key] ?? 0}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Live System Resource Telemetry (gopsutil / psutil) */}
       {resources && (

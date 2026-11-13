@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, Loader2, MailCheck } from 'lucide-react';
 import apiService from '../services/api.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useI18n } from '../contexts/I18nContext.jsx';
+import { trackFunnelEvent } from '../lib/funnelTelemetry.js';
 
 export default function VerifyEmailPage() {
   const [searchParams] = useSearchParams();
@@ -25,6 +26,7 @@ export default function VerifyEmailPage() {
       if (res?.success && res.data?.email_verified) {
         setGrantedCredits(Number(res.data?.starter_credits_granted || 0));
         setState('verified');
+        trackFunnelEvent('email_verified', isNl ? 'nl' : 'en');
         if (isAuthenticated && retrySessionVerification) {
           await retrySessionVerification();
         }

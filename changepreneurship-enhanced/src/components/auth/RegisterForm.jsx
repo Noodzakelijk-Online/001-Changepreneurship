@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { ArrowUpRight } from 'lucide-react';
 import { useI18n } from '../../contexts/I18nContext.jsx';
+import { trackFunnelEvent } from '../../lib/funnelTelemetry.js';
 
 const RegisterForm = ({ onSwitchToLogin, onClose }) => {
   const { register } = useAuth();
@@ -104,6 +105,7 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
         accept_terms: formData.acceptTerms,
       });
       if (result.success) {
+        trackFunnelEvent('register_submitted', locale);
         onClose();
       } else {
         setErrors({ general: result.error || copy.failed });
