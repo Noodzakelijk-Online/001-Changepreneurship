@@ -40,6 +40,18 @@ def exact_amount(value) -> Fraction:
     return result
 
 
+def _int_to_digits(n: int) -> str:
+    """Render a non-negative integer to base-10 digits without raising the global digit limit."""
+    if n == 0:
+        return '0'
+    chunk_base = 10 ** 1000
+    parts: list[str] = []
+    while n:
+        n, rem = divmod(n, chunk_base)
+        parts.append(str(rem).zfill(1000) if n else str(rem))
+    return ''.join(reversed(parts))
+
+
 def decimal_amount(value) -> str:
     amount = exact_amount(value)
     denominator = amount.denominator
@@ -52,10 +64,9 @@ def decimal_amount(value) -> str:
         fives += 1
     scale = max(twos, fives)
     integer = abs(amount.numerator) * 2 ** (scale - twos) * 5 ** (scale - fives)
-    # Decimal(int) is exact and does not use context precision. Its decimal
-    # rendering also avoids Python's int-to-string digit ceiling without
-    # weakening that process-wide safety setting. Input size is bounded above.
-    digits = str(Decimal(integer)).zfill(scale + 1)
+    # Chunked divmod rendering avoids Python's int-to-string digit ceiling
+    # without weakening that process-wide safety setting. Input size is bounded above.
+    digits = _int_to_digits(integer).zfill(scale + 1)
     text = digits if not scale else (digits[:-scale] + '.' + digits[-scale:]).rstrip('0').rstrip('.')
     return ('-' if amount < 0 else '') + text
 

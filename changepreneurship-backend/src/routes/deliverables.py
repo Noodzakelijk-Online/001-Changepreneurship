@@ -644,9 +644,9 @@ def export_audience_document(target: str = None):
             branding=branding_mode,
             brand_name=brand_name,
         )
-    except ValueError as ve:
+    except ValueError:
         return jsonify({
-            'error': str(ve),
+            'error': 'Invalid audience document request',
             'error_code': 'AUDIENCE_DOCUMENT_GENERATION_FAILED',
         }), 400
 
