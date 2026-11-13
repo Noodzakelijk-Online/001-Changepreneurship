@@ -537,28 +537,6 @@ function AudienceBlueprintExportCard() {
     }
   }
 
-  async function handleShareLink() {
-    setExportError(null)
-    setSharing(true)
-    try {
-      const res = await apiService.post(`/v1/deliverables/${backendKey}/share-links`, { expires_in_days: 14 })
-      if (res.success && res.data?.share_link?.share_path) {
-        const fullUrl = `${window.location.origin}${res.data.share_link.share_path}`
-        setSharedUrl(fullUrl)
-        if (navigator.clipboard?.writeText) {
-          navigator.clipboard.writeText(fullUrl).catch(() => null)
-        }
-        onShareCreated?.()
-      } else {
-        setExportError(res.error || 'Unable to create share link.')
-      }
-    } catch {
-      setExportError('Unable to create share link.')
-    } finally {
-      setSharing(false)
-    }
-  }
-
   return (
     <div className="mb-8 rounded-xl border border-primary/20 bg-primary/5 p-5" data-testid="audience-blueprint-export-card">
       <div className="flex items-center gap-2 mb-2">
