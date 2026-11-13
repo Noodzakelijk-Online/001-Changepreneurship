@@ -54,6 +54,10 @@
       "notice_file": "notices/esbuild-0.25.12.LICENSE.md",
       "source": "https://github.com/evanw/esbuild/blob/v0.25.12/LICENSE.md"
     },
+    "npm:@rolldown/binding-*@1.2.14": {
+      "notice_file": "notices/rolldown-1.2.14.LICENSE",
+      "source": "https://github.com/rolldown/rolldown/blob/v1.2.14/LICENSE"
+    },
     "npm:@rollup/rollup-*@4.59.0": {
       "notice_file": "notices/rollup-4.59.0.LICENSE.md",
       "source": "https://github.com/rollup/rollup/blob/v4.59.0/LICENSE.md"
@@ -77,6 +81,10 @@
     "python:ordered-set@4.1.0": {
       "notice_file": "notices/ordered-set-4.1.0.LICENSE",
       "source": "https://github.com/rspeer/ordered-set/blob/release/4.1.0/MIT-LICENSE"
+    },
+    "python:flask-cors@6.0.5": {
+      "notice_file": "notices/flask-cors-6.0.5.LICENSE",
+      "source": "https://github.com/corydolphin/flask-cors/blob/6.0.5/LICENSE"
     },
     "python:pillow@13.0.0": {
       "notice_file": "notices/pillow-13.0.0.NOTICES",
