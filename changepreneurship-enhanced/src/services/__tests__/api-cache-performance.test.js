@@ -111,3 +111,62 @@ test('apiService.peekCache and apiService.preload allow instant synchronous cach
   assert.equal(apiService.peekCache('/auth/verify'), null);
 });
 
+test('apiService supports SWR background revalidation, If-None-Match 304 preservation, and bounded 200-entry LRU', async (t) => {
+  const originalWindow = globalThis.window;
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  let version = 1;
+
+  globalThis.window = {
+    location: { protocol: 'https:', pathname: '/', origin: 'https://app.example.test' },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    dispatchEvent: () => true,
+  };
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push({ url, headers: options.headers || {} });
+    const ifNoneMatch = options.headers?.['If-None-Match'];
+    if (ifNoneMatch === 'W/"v1"') {
+      return {
+        ok: false,
+        status: 304,
+        statusText: 'Not Modified',
+        headers: new Headers({ ETag: 'W/"v1"' }),
+        json: async () => ({}),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers({ ETag: `W/"v${version}"` }),
+      json: async () => ({ success: true, data: { version } }),
+    };
+  };
+  t.after(() => {
+    globalThis.window = originalWindow;
+    globalThis.fetch = originalFetch;
+  });
+
+  const { default: apiService } = await import(`../api.js?swr-test=${Date.now()}`);
+  const first = await apiService.request('/v1/dashboard/summary');
+  assert.equal(first.data.version, 1);
+
+  // Move timestamp into stale window (20s old -> between 15s and 60s)
+  const key = [...apiService.cache.keys()][0];
+  apiService.cache.get(key).timestamp = Date.now() - 20000;
+
+  const staleHit = await apiService.request('/v1/dashboard/summary');
+  assert.equal(staleHit.data.version, 1);
+  // Wait for background revalidation to finish and verify If-None-Match was sent + 304 preserved data
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].headers['If-None-Match'], 'W/"v1"');
+  assert.equal(apiService.cache.get(key).data.data.version, 1);
+
+  // LRU eviction caps cache at 200 entries
+  for (let i = 0; i < 210; i += 1) {
+    apiService._setCacheEntry(`k:${i}`, { success: true, data: i }, '');
+  }
+  assert.equal(apiService.cache.size, 200);
+});
+

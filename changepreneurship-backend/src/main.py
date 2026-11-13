@@ -173,7 +173,60 @@ if _flask_env == "production" and not origins:
 
 print(f"[Startup] CORS ALLOWED_ORIGINS => {origins}")
 
+import hashlib
+
 configure_api_policy(app, allowed_origins=origins)
+
+_CONDITIONAL_ETAG_EXCLUDED_PREFIXES = (
+    '/api/auth/',
+    '/api/users',
+    '/api/health',
+    '/api/readiness',
+    '/api/privacy',
+)
+
+
+def _etag_matches(header_value, etag):
+    if not header_value:
+        return False
+    target = etag[2:] if etag.startswith('W/') else etag
+    for raw_tag in header_value.split(','):
+        candidate = raw_tag.strip()
+        if candidate == '*':
+            return True
+        normalized = candidate[2:] if candidate.startswith('W/') else candidate
+        if normalized == target:
+            return True
+    return False
+
+
+@app.after_request
+def apply_conditional_api_etag(response):
+    """Add weak ETag and 304 Not Modified on safe cacheable JSON API reads."""
+    if request.method not in ('GET', 'HEAD'):
+        return response
+    if response.status_code != 200:
+        return response
+    path = request.path or ''
+    if not path.startswith('/api/'):
+        return response
+    if any(path == prefix.rstrip('/') or path.startswith(prefix) for prefix in _CONDITIONAL_ETAG_EXCLUDED_PREFIXES):
+        return response
+    if response.direct_passthrough:
+        return response
+    mimetype = response.mimetype or ''
+    if 'json' not in mimetype:
+        return response
+    payload = response.get_data()
+    if not payload:
+        return response
+    etag = response.headers.get('ETag') or f'W/"{hashlib.sha256(payload).hexdigest()}"'
+    response.headers['ETag'] = etag
+    if _etag_matches(request.headers.get('If-None-Match'), etag):
+        response.status_code = 304
+        response.set_data(b'')
+        response.headers.pop('Content-Length', None)
+    return response
 
 # Register blueprints
 app.register_blueprint(user_bp, url_prefix="/api")

@@ -1,3 +1,9 @@
+{
+    servers {
+        protocols h1 h2 h3
+    }
+}
+
 {$CADDY_SITE_ADDRESS:changepreneurship.duckdns.org} {
     # Enable high-performance zstd and gzip compression for end-users
     encode zstd gzip
@@ -30,17 +36,39 @@
         reverse_proxy redisinsight:5540
     }
 
-    # API requests → Flask backend
+    # Zero-buffering SSE / streaming endpoints
+    @streams path /api/*/stream /api/*/stream/* /api/events*
+    handle @streams {
+        reverse_proxy backend:5000 {
+            flush_interval -1
+            transport http {
+                keepalive 64s
+                keepalive_idle_conns 64
+            }
+        }
+    }
+
+    # API requests → Flask backend with persistent keep-alive pool
     handle /api/* {
-        reverse_proxy backend:5000
+        reverse_proxy backend:5000 {
+            transport http {
+                keepalive 64s
+                keepalive_idle_conns 64
+            }
+        }
     }
 
     # Static assets long-term immutable cache for instant repeats
     @static path /assets/*
     header @static Cache-Control "public, max-age=31536000, immutable"
 
-    # Everything else → React frontend
+    # Everything else → React frontend with persistent keep-alive pool
     handle {
-        reverse_proxy frontend:80
+        reverse_proxy frontend:80 {
+            transport http {
+                keepalive 64s
+                keepalive_idle_conns 64
+            }
+        }
     }
 }

@@ -220,6 +220,56 @@ class ApiService {
     this.inFlight.clear();
   }
 
+  _setCacheEntry(cacheKey, data, etag = '') {
+    this.cache.delete(cacheKey);
+    this.cache.set(cacheKey, { data, etag: etag || '', timestamp: Date.now() });
+    while (this.cache.size > 200) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.cache.delete(oldestKey);
+    }
+  }
+
+  _revalidateInBackground(endpoint, cacheKey, requestSession, requestOptions, callerHeaders, existingEntry) {
+    if (this.inFlight.has(cacheKey)) {
+      return;
+    }
+    const headers = mergeRequestHeaders(
+      this.getHeaders(requestSession),
+      callerHeaders,
+    );
+    if (existingEntry?.etag) {
+      headers['If-None-Match'] = existingEntry.etag;
+    }
+    const revalPromise = (async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+          credentials: 'include',
+          ...requestOptions,
+          headers,
+        });
+        if (this.captureSession().generation !== requestSession.generation) {
+          return existingEntry.data;
+        }
+        const responseEtag = typeof response?.headers?.get === 'function' ? response.headers.get('etag') || '' : '';
+        if (response.status === 304 && existingEntry?.data) {
+          this._setCacheEntry(cacheKey, existingEntry.data, responseEtag || existingEntry.etag);
+          return existingEntry.data;
+        }
+        const result = await this.handleResponse(response, requestSession, requestOptions.method);
+        if (result?.success) {
+          this._setCacheEntry(cacheKey, result, responseEtag || existingEntry?.etag || '');
+        }
+        return result;
+      } catch {
+        return existingEntry.data;
+      } finally {
+        this.inFlight.delete(cacheKey);
+      }
+    })();
+    this.inFlight.set(cacheKey, revalPromise);
+  }
+
   peekCache(endpoint) {
     if (typeof endpoint !== 'string' || endpoint.startsWith('/auth/')) return null;
     const requestSession = this.captureSession();
@@ -248,12 +298,21 @@ class ApiService {
     const canDedupe = canCache && !requestOptions.signal;
 
     const cacheKey = canCache ? `${requestSession.token || 'anon'}:${requestSession.generation}:${endpoint}` : null;
+    let staleEntry = null;
 
     if (canCache && this.cache.has(cacheKey)) {
       const entry = this.cache.get(cacheKey);
-      if (Date.now() - entry.timestamp < 15000) {
+      const age = Date.now() - entry.timestamp;
+      if (age < 15000) {
         return entry.data;
       }
+      if (age < 60000) {
+        if (canDedupe) {
+          this._revalidateInBackground(endpoint, cacheKey, requestSession, requestOptions, callerHeaders, entry);
+        }
+        return entry.data;
+      }
+      staleEntry = entry;
       this.cache.delete(cacheKey);
     }
 
@@ -263,17 +322,26 @@ class ApiService {
 
     const execute = async () => {
       try {
+        const headers = mergeRequestHeaders(
+          this.getHeaders(requestSession),
+          callerHeaders,
+        );
+        if (staleEntry?.etag) {
+          headers['If-None-Match'] = staleEntry.etag;
+        }
         const response = await fetch(`${API_BASE_URL}${endpoint}`, {
           credentials: 'include',
           ...requestOptions,
-          headers: mergeRequestHeaders(
-            this.getHeaders(requestSession),
-            callerHeaders,
-          ),
+          headers,
         });
+        const responseEtag = typeof response?.headers?.get === 'function' ? response.headers.get('etag') || '' : '';
+        if (canCache && response.status === 304 && staleEntry?.data) {
+          this._setCacheEntry(cacheKey, staleEntry.data, responseEtag || staleEntry.etag);
+          return staleEntry.data;
+        }
         const result = await this.handleResponse(response, requestSession, requestOptions.method);
         if (canCache && result.success) {
-          this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
+          this._setCacheEntry(cacheKey, result, responseEtag);
         }
         return result;
       } catch (error) {
