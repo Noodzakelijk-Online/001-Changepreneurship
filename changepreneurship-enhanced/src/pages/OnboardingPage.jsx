@@ -18,6 +18,7 @@ import './onboardingGuided.css';
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const ONBOARDING_KEY = 'cp_onboarding_v1_done';
+const PRESIGNUP_SNAPSHOT_KEY = 'cp_presignup_snapshot_v1';
 
 const STARTING_POINTS = [
   { id: 'vague_idea',            icon: Lightbulb,  labelKey: 'onboarding.starting.vagueIdea.label', descKey: 'onboarding.starting.vagueIdea.desc' },
@@ -150,6 +151,7 @@ export default function OnboardingPage() {
   const [step, setStep] = useState(0);
   const [startingPoint, setLocalStartingPoint] = useState(null);
   const [answers, setAnswers] = useState({});
+  const [presignupHydrated, setPresignupHydrated] = useState(false);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [saveError, setSaveError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -166,6 +168,28 @@ export default function OnboardingPage() {
   const stepLabels = nl
     ? ['Kennismaken', 'Vertrekpunt', 'Jouw situatie', 'Overzicht']
     : ['Welcome', 'Starting point', 'Your situation', 'Review'];
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(PRESIGNUP_SNAPSHOT_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.starting_point === 'string' && parsed.starting_point) {
+          setLocalStartingPoint(parsed.starting_point);
+        }
+        if (parsed.answers && typeof parsed.answers === 'object') {
+          setAnswers(parsed.answers);
+          setStep(2);
+        } else if (parsed.starting_point) {
+          setStep(1);
+        }
+        setPresignupHydrated(true);
+      }
+    } catch {
+      // Ignore storage access errors in restricted environments.
+    }
+  }, []);
 
   useEffect(() => {
     const heading = headingRef.current;
@@ -255,6 +279,7 @@ export default function OnboardingPage() {
       // No local success or navigation until the owner-scoped server save succeeds.
       savedRef.current = true;
       markOnboardingDone();
+      try { sessionStorage.removeItem(PRESIGNUP_SNAPSHOT_KEY); } catch (_) {}
       setStartingPoint(startingPoint);
       navigate(result.data?.first_action_path || onboardingFallbackPath(startingPoint), { replace: true });
     } catch (_error) {
@@ -278,6 +303,11 @@ export default function OnboardingPage() {
           <ol>{stepLabels.map((label, index) => <li key={label} data-state={index === step ? 'current' : index < step ? 'past' : 'future'}><button type="button" disabled={saving || (index > step && !(index === 2 && startingPoint) && !(index === 3 && allAnswered && startingPoint))} onClick={() => visitStep(index)} aria-current={index === step ? 'step' : undefined}><span className="cp-onboarding-step-number">{index < step ? <Check size={16} aria-hidden="true" /> : index + 1}</span><span>{label}</span></button></li>)}</ol>
         </nav>
         <main className={'cp-onboarding-content' + (step === 0 ? ' cp-onboarding-welcome' : '')}>
+          {presignupHydrated && (
+            <div className="mb-4 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-2.5 text-xs text-cyan-900 dark:text-cyan-100">
+              {t('onboarding.presignupHydrated')}
+            </div>
+          )}
           {step === 0 && <>
             <h1 ref={headingRef} tabIndex={-1}>{t('onboarding.welcome.title')}</h1>
             <p className="cp-onboarding-lead">{t('onboarding.welcome.description')}</p>

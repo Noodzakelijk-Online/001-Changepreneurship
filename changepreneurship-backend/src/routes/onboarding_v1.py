@@ -308,6 +308,66 @@ def _normalized_answers(value):
     return answers, None
 
 
+# ─── POST /api/v1/public/onboarding-preview ──────────────────────────────────
+
+_VALID_STARTING_POINTS = frozenset({
+    'vague_idea', 'clear_idea', 'side_hustle',
+    'no_idea', 'impact', 'returning',
+    'team_venture', 'regulated_high_risk', 'restart_after_failure',
+})
+
+
+@onboarding_v1_bp.route('/public/onboarding-preview', methods=['POST'])
+@limiter.limit('30 per hour')
+def public_onboarding_preview():
+    """
+    Stateless anonymous 60-second venture orientation snapshot (0 credits, no DB writes).
+    """
+    data, error_response = _json_object()
+    if error_response:
+        return error_response
+
+    raw_starting = data.get('starting_point')
+    if raw_starting is None or raw_starting == '':
+        starting_point = 'vague_idea'
+    elif not isinstance(raw_starting, str):
+        return jsonify({'error': 'starting_point must be a string'}), 400
+    else:
+        starting_point = raw_starting.strip() or 'vague_idea'
+
+    if starting_point not in _VALID_STARTING_POINTS:
+        return jsonify({'error': f'Invalid starting_point: {starting_point}'}), 400
+
+    answers_value = data.get('answers')
+    if answers_value is None:
+        answers_value = {}
+    answers, validation_error = _normalized_answers(answers_value)
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
+
+    computed = _compute_snapshot(starting_point, answers)
+    recommended_phase = (
+        computed.get('initial_phase_route')
+        or _STARTING_POINT_PHASE.get(starting_point, 1)
+    )
+    return jsonify({
+        'preview': {
+            'starting_point': starting_point,
+            'stage': computed.get('stage'),
+            'biggest_risk': computed.get('biggest_risk'),
+            'next_step': computed.get('next_step'),
+            'do_not_do_yet': computed.get('do_not_do_yet'),
+            'all_risks': computed.get('all_risks') or [],
+            'recommended_phase': recommended_phase,
+            'founder_readiness': computed.get('founder_readiness'),
+            'idea_clarity': computed.get('idea_clarity'),
+            'evidence_signal': computed.get('evidence_signal'),
+            'confidence': computed.get('confidence'),
+            'regulatory_flag': bool(computed.get('is_regulated')),
+        }
+    }), 200
+
+
 # ─── POST /api/v1/onboarding/intake ─────────────────────────────────────────
 
 @onboarding_v1_bp.route('/onboarding/intake', methods=['POST'])

@@ -107,6 +107,9 @@ def get_runway():
         'financial_readiness_score': profile.financial_readiness_score,
         'financial_readiness_level': profile.financial_readiness_level,
         'runway_months': snapshot.get('runway_months') if snapshot else None,
+        'current_savings': snapshot.get('current_savings') if snapshot else None,
+        'monthly_expenses': snapshot.get('monthly_expenses') if snapshot else None,
+        'has_income': snapshot.get('has_income') if snapshot else None,
         'updated_at': snapshot.get('updated_at') if snapshot else None,
         'stale': _is_runway_stale(snapshot),
     }), 200

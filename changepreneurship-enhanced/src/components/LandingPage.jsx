@@ -7,6 +7,8 @@ import { useI18n } from '../contexts/I18nContext.jsx';
 import AuthModal from './auth/AuthModal';
 import UserProfile from './UserProfile';
 import { landingCopy } from './landingCopy.js';
+import PreSignupSnapshotWidget from './PreSignupSnapshotWidget.jsx';
+import SampleDeliverablesShowcase from './SampleDeliverablesShowcase.jsx';
 
 const COMPONENT_ICONS = {
   customer: UserRound,
@@ -493,6 +495,10 @@ function LandingPage() {
             </div>
           </div>
         </section>
+
+        <PreSignupSnapshotWidget locale={locale} onContinueToRegister={() => openAuth('register')} />
+
+        <SampleDeliverablesShowcase locale={locale} />
 
         <section className="cp-faq cp-container" id="vragen" aria-labelledby="faq-title">
           <div><h2 id="faq-title">{copy.faqTitle}<br /><span>{copy.faqTitleAccent}</span></h2><p>{copy.faqLead}</p></div>

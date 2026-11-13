@@ -166,6 +166,48 @@ export default function StartupToolkitPage() {
     monthly_churn_rate_percent: 3.5,
   })
   const [runwayResult, setRunwayResult] = useState(null)
+  const [syncingRunway, setSyncingRunway] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    apiService.get('/v1/user/runway')
+      .then((res) => {
+        const d = res?.data ?? res
+        if (!active || !d || d.current_savings == null || d.monthly_expenses == null) return
+        setRunwayForm(prev => ({
+          ...prev,
+          current_cash_reserve_eur: Number(d.current_savings) || prev.current_cash_reserve_eur,
+          monthly_fixed_costs_eur: Math.max(0, Number(d.monthly_expenses) - prev.monthly_variable_costs_eur) || prev.monthly_fixed_costs_eur,
+          monthly_revenue_eur: d.has_income === false ? 0 : prev.monthly_revenue_eur,
+        }))
+      })
+      .catch(() => null)
+    return () => { active = false }
+  }, [])
+
+  const syncCanonicalRunway = async () => {
+    try {
+      setSyncingRunway(true)
+      const totalExpenses = Math.max(1, Number(runwayForm.monthly_fixed_costs_eur || 0) + Number(runwayForm.monthly_variable_costs_eur || 0))
+      const res = await apiService.request('/v1/user/runway', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          current_savings: Math.max(0, Number(runwayForm.current_cash_reserve_eur || 0)),
+          monthly_expenses: totalExpenses,
+          has_income: Number(runwayForm.monthly_revenue_eur || 0) > 0,
+        }),
+      })
+      if (res?.success) {
+        showToast(isNl ? 'Runway gesynchroniseerd met je venture-dossier!' : 'Synced canonical venture runway!')
+      } else {
+        showToast(res?.error || (isNl ? 'Rond eerst Fase 1 af om runway op te slaan.' : 'Complete Phase 1 first to enable canonical runway sync.'))
+      }
+    } catch {
+      showToast(isNl ? 'Runway synchronisatie mislukt' : 'Failed to sync canonical runway')
+    } finally {
+      setSyncingRunway(false)
+    }
+  }
 
   const simulateRunway = useCallback(async () => {
     try {
@@ -760,6 +802,17 @@ export default function StartupToolkitPage() {
                   />
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={syncCanonicalRunway}
+                disabled={syncingRunway}
+                className="w-full rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-600 disabled:opacity-60 transition-colors"
+              >
+                {syncingRunway
+                  ? (isNl ? 'Synchroniseren...' : 'Syncing...')
+                  : (isNl ? 'Synchroniseer met Venture Runway' : 'Sync to Canonical Venture Runway')}
+              </button>
             </div>
 
             {/* Results Dashboard */}
