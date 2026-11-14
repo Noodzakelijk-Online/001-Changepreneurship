@@ -4,6 +4,8 @@ services:
     image: postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
     container_name: changepreneurship-db
     restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 512m
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-changepreneurship}
       POSTGRES_USER: ${POSTGRES_USER:-admin}
@@ -30,7 +32,9 @@ services:
     image: redis:8.10.2-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0
     container_name: changepreneurship-redis
     restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    cpus: 0.5
+    mem_limit: 384m
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env} --maxmemory 256mb --maxmemory-policy volatile-lru
     # No port exposure — internal network only
     volumes:
       - redis_data:/data
@@ -48,6 +52,8 @@ services:
     image: clamav/clamav:1.5.4-debian13-slim@sha256:d7ede3cefeaf3b8a72ebcdee849d13f504bbca3f3b3cfade5bc7b6ee06a4f62c
     container_name: changepreneurship-clamav
     restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 1536m
     volumes:
       - clamav_data:/var/lib/clamav
     healthcheck:
@@ -66,7 +72,11 @@ services:
       dockerfile: Dockerfile
     container_name: changepreneurship-backend
     restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 1g
     environment: &backend-environment
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
       # Database
       DATABASE_URL: postgresql://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-changepreneurship}
       
@@ -147,6 +157,8 @@ services:
       dockerfile: Dockerfile
     container_name: changepreneurship-action-worker
     restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 512m
     command: ["python", "-m", "src.services.action_queue_worker"]
     environment: *backend-environment
     depends_on:
@@ -171,8 +183,12 @@ services:
       dockerfile: Dockerfile
     container_name: changepreneurship-notification-reminder-worker
     restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 512m
     command: ["python", "-m", "src.services.notification_reminder_worker"]
     environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
       DATABASE_URL: postgresql://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-changepreneurship}
       REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379/0
       FLASK_ENV: production
@@ -229,6 +245,8 @@ services:
     profiles: ["e2e"]
     image: postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
     restart: "no"
+    cpus: "1.0"
+    mem_limit: 512m
     environment:
       POSTGRES_DB: changepreneurship_e2e
       POSTGRES_USER: e2e
@@ -251,7 +269,9 @@ services:
     profiles: ["e2e"]
     image: redis:8.10.2-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0
     restart: "no"
-    command: redis-server --appendonly yes --requirepass ${E2E_REDIS_PASSWORD:-}
+    cpus: "0.5"
+    mem_limit: 256m
+    command: redis-server --appendonly yes --requirepass ${E2E_REDIS_PASSWORD:-} --maxmemory 256mb --maxmemory-policy volatile-lru
     volumes:
       - e2e_redis_data:/data
     healthcheck:
@@ -271,6 +291,8 @@ services:
       context: ./changepreneurship-backend
       dockerfile: Dockerfile
     restart: "no"
+    cpus: "1.0"
+    mem_limit: 1g
     environment: &e2e-backend-environment
       DATABASE_URL: postgresql://e2e@postgres-e2e:5432/changepreneurship_e2e
       PGPASSWORD: ${E2E_POSTGRES_PASSWORD}
@@ -380,6 +402,8 @@ services:
       dockerfile: Dockerfile
     container_name: changepreneurship-frontend
     restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 256m
     ports:
       - "127.0.0.1:3000:80"  # localhost dev access
     depends_on:
@@ -399,6 +423,8 @@ services:
     image: caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f
     container_name: changepreneurship-caddy
     restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 256m
     ports:
       - "80:80"
       - "443:443"
@@ -426,6 +452,8 @@ services:
     image: redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84
     container_name: changepreneurship-redisinsight
     restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 256m
     volumes:
       - redisinsight_data:/data
     # No direct port exposure — Caddy proxies /redis-ui/ with basic auth

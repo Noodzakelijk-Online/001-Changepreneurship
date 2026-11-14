@@ -44,6 +44,7 @@
             transport http {
                 keepalive 64s
                 keepalive_idle_conns 64
+                keepalive_idle_conns_per_host 32
             }
         }
     }
@@ -54,6 +55,7 @@
             transport http {
                 keepalive 64s
                 keepalive_idle_conns 64
+                keepalive_idle_conns_per_host 32
             }
         }
     }
@@ -68,6 +70,7 @@
             transport http {
                 keepalive 64s
                 keepalive_idle_conns 64
+                keepalive_idle_conns_per_host 32
             }
         }
     }

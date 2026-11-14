@@ -6,12 +6,14 @@ import os
 bind = "0.0.0.0:5000"
 
 # Worker processes
-workers = int(os.getenv("GUNICORN_WORKERS", multiprocessing.cpu_count() * 2 + 1))
-worker_class = "sync"
+workers = int(os.getenv("GUNICORN_WORKERS", "2"))
+threads = int(os.getenv("GUNICORN_THREADS", "4"))
+worker_class = os.getenv("GUNICORN_WORKER_CLASS", "gthread")
 worker_connections = 1000
-max_requests = 1000
-max_requests_jitter = 50
+max_requests = 5000
+max_requests_jitter = 500
 timeout = 120
+keepalive = 65
 
 # Logging
 accesslog = "-"  # Log to stdout
