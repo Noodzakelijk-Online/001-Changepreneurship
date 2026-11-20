@@ -18,6 +18,9 @@
 > - **Key Decision:** Onboarding Wedge (Q1: Y): Start new users with the simple 15-minute checkup + 1 approved email action first, unlocking all 7 phases and 44 Venture Brain modules progressively as evidence is validated.
 <!-- AUTHORITATIVE-DIRECTION-END -->
 
+[Feature checklist](dev/FEATURES.md) · [Test reports](dev/TEST-RESULTS.md)
+
+
 ---
 
 ## Keep the bigger picture in view
