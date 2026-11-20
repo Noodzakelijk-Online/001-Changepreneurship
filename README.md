@@ -10,6 +10,14 @@
 
 </div>
 
+<!-- AUTHORITATIVE-DIRECTION-START -->
+> [!IMPORTANT]
+> **Authoritative Direction (`2026-11-20`):** **Commercial Flagship (Venture OS)** — See [PROJECT_DIRECTION.md](PROJECT_DIRECTION.md) for the locked product scope, pricing/governance model, and hosting target.
+>
+> - **Pricing / Governance:** 100% pay-per-usage at actual aggregated AI token cost x 2.5 via non-expiring Stripe prepaid wallet (no monthly subscriptions; same formula for solo founders and Dutch incubators/institutions); 100% commission-free advisor/mentor referrals.
+> - **Key Decision:** Onboarding Wedge (Q1: Y): Start new users with the simple 15-minute checkup + 1 approved email action first, unlocking all 7 phases and 44 Venture Brain modules progressively as evidence is validated.
+<!-- AUTHORITATIVE-DIRECTION-END -->
+
 ---
 
 ## Keep the bigger picture in view
