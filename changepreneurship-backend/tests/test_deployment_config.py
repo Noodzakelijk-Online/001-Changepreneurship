@@ -17,6 +17,8 @@ REMINDER_WORKER_ENVIRONMENT_KEYS = {
     'ENCRYPTION_KEY',
     'FLASK_ENV',
     'OPERATOR_SAFETY_STOP',
+    'PYTHONDONTWRITEBYTECODE',
+    'PYTHONUNBUFFERED',
     'REDIS_URL',
     'SECRET_KEY',
     'UPLOAD_MALWARE_SCANNER',
@@ -187,10 +189,11 @@ def test_render_blocks_every_service_rollout_on_migrations_and_required_checks()
         'changepreneurship-notification-reminder-worker',
     ):
         assert 'healthCheckPath:' not in service_blocks[worker_name]
-    assert (
-        f'{stripe_identity_gate} && gunicorn --bind 0.0.0.0:5000'
-        in dockerfile
+    gunicorn_conf = (ROOT / 'changepreneurship-backend' / 'gunicorn.conf.py').read_text(
+        encoding='utf-8'
     )
+    assert f'{stripe_identity_gate} && gunicorn -c gunicorn.conf.py wsgi:app' in dockerfile
+    assert 'bind = "0.0.0.0:5000"' in gunicorn_conf
     operator_runbook_flat = ' '.join(operator_runbook.split())
     release_runbook_flat = ' '.join(release_runbook.split())
     assert 'web service and both workers' in operator_runbook_flat

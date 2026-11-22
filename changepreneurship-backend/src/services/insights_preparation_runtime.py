@@ -167,7 +167,7 @@ class _PrewarmedInsightsProcess:
         self._startup_deadline = startup_deadline
         self._process = self._job = self._reader = self._writer = self._watchdog = None
         self._frames, self._invalid, self._write_failed = Queue(maxsize=4), Event(), Event()
-        self._finished, self._expired = Event(), Event()
+        self._finished, self._expired, self._eof = Event(), Event(), Event()
         self._ownership = Lock()
         self._used = self._ready = self._closed = False
         self._guard_ready = False
@@ -234,6 +234,7 @@ class _PrewarmedInsightsProcess:
             for _ in range(self._MAX_REPLY_FRAMES):
                 raw = self._process.stdout.readline(self._MAX_FRAME_BYTES + 1)
                 if not raw:
+                    self._eof.set()
                     self._frames.put_nowait(None)
                     return
                 if len(raw) > self._MAX_FRAME_BYTES or not raw.endswith(b'\n'):
@@ -279,7 +280,15 @@ class _PrewarmedInsightsProcess:
             return self.cleanup_confirmed
         self._closed = True
         self._ready = False
-        self._kill()
+        if (self._process is not None and self._eof.is_set()
+                and not self._invalid.is_set() and not self._expired.is_set()
+                and self._process.poll() is None):
+            try:
+                self._process.wait(timeout=min(0.25, max(0.0, deadline - monotonic())))
+            except Exception:
+                pass
+        if self._process is None or self._process.poll() is None:
+            self._kill()
         exited = not self._spawn_attempted
         if self._process is not None:
             try:
