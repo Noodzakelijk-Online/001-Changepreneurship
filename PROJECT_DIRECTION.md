@@ -20,3 +20,5 @@
 ---
 
 *Synchronized across the repository and Noodzakelijk Online (`NOB`) portfolio records (`2026-11-20`).*
+
+- **Canonical Single Source of Truth:** [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md)
