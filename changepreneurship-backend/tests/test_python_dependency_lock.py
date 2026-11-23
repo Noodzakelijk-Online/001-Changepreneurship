@@ -83,7 +83,7 @@ def test_idna_is_a_direct_pinned_runtime_dependency():
     assert "idna==3.20" in constraints
 
 
-def test_security_pins_cover_pdf_runtime_and_both_docker_pip_stages():
+def test_security_pins_cover_pdf_runtime_and_offline_container_install():
     from importlib.metadata import version
 
     assert version('pypdf') == '6.21.4'
@@ -95,11 +95,19 @@ def test_security_pins_cover_pdf_runtime_and_both_docker_pip_stages():
     assert 'pip==26.2.1' in _requirement_lines(BACKEND / 'constraints-py315.txt')
     dockerfile = (BACKEND / 'Dockerfile').read_text(encoding='utf-8')
     builder, runtime = dockerfile.split(' AS app-runtime', 1)
-    assert 'python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt' in builder
-    assert 'pip==26.2.1 -r requirements.txt' in builder
-    assert 'PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels' in runtime
-    assert 'python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt' in runtime
-    assert 'python -m pip install -r requirements.txt -c constraints-py315.txt' in runtime
+    for architecture in ('amd64', 'arm64'):
+        assert re.search(
+            r'ADD --checksum=sha256:[a-f0-9]{64} '
+            r'https://files\.pythonhosted\.org/\S+/uv-0\.13\.5-\S+\.whl '
+            rf'/bootstrap/wheels/uv-{architecture}\.whl',
+            builder,
+        )
+    assert '/uv pip compile' in builder
+    assert '--format pylock.toml --no-build' in builder
+    assert 'materialize_release_wheels.py' in builder
+    assert '/uv pip sync --system --offline --no-index --no-build' in runtime
+    assert '--find-links /wheels --require-hashes /tmp/requirements.release.txt' in runtime
+    assert 'pip-26.2.1-py3-none-any.whl' not in dockerfile
     assert 'so:libpango-1.0.so.0' in runtime
     assert 'so:libfontconfig.so.1' in runtime
 
@@ -162,7 +170,7 @@ def test_backend_install_consumers_use_matching_python_constraints():
     assert "pip_audit --strict --no-deps -r constraints-py315.txt" in ci
     assert "pip install -r requirements.txt -c constraints-py315.txt" in mvp_ci
     assert "COPY requirements.txt constraints-py315.txt ./" in dockerfile
-    assert "pip install -r requirements.txt -c constraints-py315.txt" in dockerfile
+    assert "--constraint constraints-py315.txt" in dockerfile
     assert "pip install -r requirements.txt -c constraints-py315.txt" in render
     assert (
         "pip install -r requirements.txt -r requirements-test.txt "
@@ -178,19 +186,22 @@ def test_backend_runtime_image_excludes_test_and_build_dependencies():
     dockerfile = (BACKEND / "Dockerfile").read_text(encoding="utf-8")
     dockerignore = (BACKEND / ".dockerignore").read_text(encoding="utf-8")
 
-    assert dockerfile.count("FROM python:3.15-alpine@sha256:") == 2
+    assert "FROM python-toolchain AS uv-tool" in dockerfile
+    assert "FROM python-toolchain AS wheels" in dockerfile
+    assert "FROM python-toolchain AS app-runtime" in dockerfile
+    assert "ENV PYTHON_VERSION=3.15.2" in dockerfile
+    assert "--with-ensurepip=no" in dockerfile
     assert " AS wheels" in dockerfile
     assert " AS runtime" in dockerfile
     assert "FROM app-runtime AS e2e-fixtures" in dockerfile
-    assert "COPY --from=wheels /wheels /wheels" in dockerfile
-    assert "--only-binary=:all:" in dockerfile
+    assert "RUN --network=none --mount=type=bind,from=wheels,source=/wheels,target=/wheels" in dockerfile
+    assert "--format pylock.toml --no-build" in dockerfile
     assert "adduser -D -u 1000 appuser" in dockerfile
     assert "requirements-test.txt" not in dockerfile
-    assert "gcc" not in dockerfile
-    assert "libpq-dev" not in dockerfile
-    assert "postgresql-client" not in dockerfile
     runtime = dockerfile.split("FROM app-runtime AS runtime", 1)[0]
     app_runtime = runtime.split("FROM app-runtime AS e2e-fixtures", 1)[0]
+    runtime_stage = app_runtime.split("FROM python-toolchain AS app-runtime", 1)[1]
+    assert not any(package in runtime_stage for package in ("gcc", "libpq-dev", "postgresql-client"))
     assert "seed_demo_full.py" not in app_runtime
     assert "seed_draft_phase3.py" not in app_runtime
     assert "seed_action_lifecycle.py" not in app_runtime

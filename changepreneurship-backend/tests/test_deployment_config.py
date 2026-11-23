@@ -40,6 +40,7 @@ RENDER_PROTECTED_ENVIRONMENT_KEYS = {
 def _resolved_production_compose():
     environment = os.environ.copy()
     environment.pop('COMPOSE_ENV_FILES', None)
+    environment.pop('REDISINSIGHT_ENCRYPTION_KEY', None)
     environment.update({
         'COMPOSE_DISABLE_ENV_FILE': 'true',
         'POSTGRES_PASSWORD': 'ci-postgres-password',
@@ -218,14 +219,11 @@ def test_production_compose_runs_clamav_and_the_action_worker_after_readiness():
     backend_block = compose.split('  backend:', 1)[1].split('  action-worker:', 1)[0]
     worker_block = compose.split('  action-worker:', 1)[1].split('  # The Playwright profile', 1)[0]
 
-    assert 'clamav:' in compose
-    assert (
-        'image: clamav/clamav:1.5.4-debian13-slim@sha256:'
-        'd7ede3cefeaf3b8a72ebcdee849d13f504bbca3f3b3cfade5bc7b6ee06a4f62c'
-    ) in compose
-    assert 'clamav_data:/var/lib/clamav' in compose
     clamav_block = compose.split('  clamav:', 1)[1].split('  # Flask Backend', 1)[0]
-    assert 'clamdscan --ping 1' in clamav_block
+    assert 'context: ./clamav' in clamav_block
+    assert 'clamav_data:/var/lib/clamav' in clamav_block
+    assert '"clamdscan", "--config-file=/etc/clamav/clamd.conf", "--ping", "1"' in clamav_block
+    assert '    ports:' not in clamav_block
     assert 'UPLOAD_MALWARE_SCANNER: clamav' in backend_block
     assert 'UPLOAD_MALWARE_SCANNER_HOST: clamav' in backend_block
     assert '      clamav:\n        condition: service_healthy' in backend_block
@@ -286,23 +284,32 @@ def test_production_compose_runs_reminder_worker_after_migrated_backend_readines
 def test_optional_operator_and_dev_images_are_immutable_and_profile_scoped():
     compose = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
     redisinsight_block = compose.split('  redisinsight:', 1)[1].split(
-        '  # Mailhog', 1,
+        '  # Mailpit', 1,
     )[0]
-    mailhog_block = compose.split('  mailhog:', 1)[1].split(
+    mailpit_block = compose.split('  mailhog:', 1)[1].split(
         '  # Playwright E2E', 1,
     )[0]
 
-    assert (
-        'image: redis/redisinsight:3.8.0@sha256:'
-        'b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84'
-    ) in redisinsight_block
+    assert 'context: ./redisinsight' in redisinsight_block
+    assert 'RI_PROXY_PATH: /redis-ui' in redisinsight_block
+    redisinsight_environment = _resolved_production_compose()['services']['redisinsight']['environment']
+    assert redisinsight_environment['RI_ENCRYPTION_KEY'] == f'{TEST_FERNET_KEY}:redisinsight'
+    recipe = (ROOT / 'redisinsight/Dockerfile').read_text(encoding='utf-8')
+    assert len(re.findall(r'^FROM alpine:\S+@sha256:[0-9a-f]{64}', recipe, re.MULTILINE)) == 2
+    assert len(re.findall(r'^ADD --checksum=sha256:[0-9a-f]{64} https://', recipe, re.MULTILINE)) == 2
+    caddy = (ROOT / 'Caddyfile').read_text(encoding='utf-8')
+    assert 'uri strip_prefix /redis-ui' not in caddy
+    admin = caddy.split('handle /redis-ui/* {', 1)[1].split('    }\n\n', 1)[0]
+    assert 'basicauth' in admin and 'reverse_proxy redisinsight:5540' in admin
     assert ':latest' not in redisinsight_block
     assert (
-        'image: mailhog/mailhog:v1.0.1@sha256:'
-        '8d76a3d4ffa32a3661311944007a415332c4bb855657f4f6c57996405c009bea'
-    ) in mailhog_block
-    assert 'profiles: ["dev-tools"]' in mailhog_block
-    assert ':latest' not in mailhog_block
+        'image: axllent/mailpit:v1.34.0@sha256:'
+        '23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e'
+    ) in mailpit_block
+    assert 'profiles: ["dev-tools"]' in mailpit_block
+    assert '"127.0.0.1:8025:8025"' in mailpit_block
+    assert 'MP_DISABLE_VERSION_CHECK: "true"' in mailpit_block
+    assert ':latest' not in mailpit_block
     assert re.search(
         r'^\s+image:\s+\S+:latest(?:\s|$)',
         compose,
@@ -429,34 +436,37 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
     router_engine = application_lock['packages'][f'react-router@{router_version}']['engines']['node']
     minimum_node = re.fullmatch(r'>=(\d+\.\d+\.\d+)', router_engine)
     assert minimum_node, f'Explicitly review unsupported Node engine expression: {router_engine}'
-    shipping_node = re.search(r'^FROM node:(\d+\.\d+\.\d+)-alpine@', dockerfile, re.MULTILINE)
+    shipping_node = re.search(r'\bnodejs-current=(\d+\.\d+\.\d+)-r\d+\b', dockerfile)
     assert shipping_node
     assert tuple(map(int, shipping_node.group(1).split('.'))) >= tuple(map(int, minimum_node.group(1).split('.')))
     assert re.search(
-        r'^FROM node:26\.12\.1-alpine@sha256:[0-9a-f]{64} AS build$',
+        r'^FROM alpine:3\.24\.4@sha256:[0-9a-f]{64} AS frontend-toolchain$',
         dockerfile,
         re.MULTILINE,
     )
     # Upstream calls 1.31 mainline, not stable. Keep the reviewed stable
     # release, Alpine series and verified multi-platform index together.
     assert (
-        'FROM nginx:1.30.6-alpine3.24-slim@sha256:'
-        '3028fc1419f99b95c1c69f844bbaf49dc1b881750c51b497fc721ac4f02a14e6'
+        'FROM nginx:1.30.7-alpine3.24-slim@sha256:'
+        '8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55'
         ' AS runtime'
     ) in dockerfile.splitlines()
     assert 'apk upgrade --no-cache' not in dockerfile
     for package_pin in (
-        'alpine-release=3.24.2-r0',
-        'apk-tools=3.0.8-r0',
-        'ca-certificates-bundle=20260909-r0',
-        'libapk=3.0.8-r0',
+        'alpine-release=3.24.4-r0',
+        'apk-tools=3.0.9-r0',
+        'ca-certificates-bundle=20261020-r0',
+        'libapk=3.0.9-r0',
         'libcrypto3=3.5.9-r0',
         'libssl3=3.5.9-r0',
-        'tzdata=2026e-r0',
+        'tzdata=2026f-r0',
     ):
         assert package_pin in dockerfile
     pnpm_version = manifest['packageManager'].removeprefix('pnpm@').split('+', 1)[0]
-    assert re.search(r'\bnpm install -g (?:--allow-scripts=pnpm )?pnpm@' + re.escape(pnpm_version) + r'\s', dockerfile)
+    assert f'exe.$platform-{pnpm_version}.tgz' in dockerfile
+    assert f'test "$(pnpm --version)" = "{pnpm_version}"' in dockerfile
+    assert 'sha512sum -c -' in dockerfile
+    assert 'FROM frontend-toolchain AS build' in dockerfile
     import yaml
     for workflow_name in ('ci.yml', 'compliance.yml', 'mvp-infra-checks.yml'):
         workflow = yaml.safe_load((ROOT / '.github/workflows' / workflow_name).read_text(encoding='utf-8'))
@@ -466,8 +476,8 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
         for step in setups:
             assert step['with']['package_json_file'] == 'changepreneurship-enhanced/package.json'
             assert 'version' not in step['with'], f'{workflow_name} must not override packageManager'
-    assert "node-version: '26.12.1'" in ci
-    assert "node-version: '26.12.1'" in mvp_ci
+    assert f"node-version: '{shipping_node.group(1)}'" in ci
+    assert f"node-version: '{shipping_node.group(1)}'" in mvp_ci
 
 
 def test_compliance_node_setup_and_base_match_the_shipping_frontend():
@@ -476,12 +486,13 @@ def test_compliance_node_setup_and_base_match_the_shipping_frontend():
 
     dockerfile = (ROOT / 'changepreneurship-enhanced' / 'Dockerfile').read_text(encoding='utf-8')
     shipping = re.search(
-        r'^FROM (node:(26\.12\.1)-alpine@sha256:[0-9a-f]{64}) AS build$',
+        r'^FROM (alpine:3\.24\.4@sha256:[0-9a-f]{64}) AS frontend-toolchain$',
         dockerfile,
         re.MULTILINE,
     )
-    assert shipping, 'shipping frontend must select the reviewed Node security patch'
-    version, reference = shipping.group(2, 1)
+    assert shipping
+    reference = shipping.group(1)
+    version = re.search(r'\bnodejs-current=(\d+\.\d+\.\d+)-r\d+\b', dockerfile).group(1)
     workflow = yaml.safe_load((ROOT / '.github/workflows/compliance.yml').read_text(encoding='utf-8'))
     steps = [step for job in workflow['jobs'].values() for step in job.get('steps', [])]
     setups = [step for step in steps if step.get('uses', '').startswith('actions/setup-node@')]
@@ -652,14 +663,13 @@ def test_container_dependency_inputs_and_playwright_runtime_are_guarded():
     assert 'COPY package.json package-lock.json ./' in playwright_dockerfile
     assert 'RUN npm ci' in playwright_dockerfile
     assert re.search(
-        r'^FROM mcr\.microsoft\.com/playwright:v1\.64\.1-noble'
-        r'@sha256:[0-9a-f]{64}$',
+        r'^FROM ubuntu:26\.04@sha256:[0-9a-f]{64}$',
         playwright_dockerfile,
         re.MULTILINE,
     )
     assert 'snapshot.ubuntu.com' not in playwright_dockerfile
-    assert 'apt-get update' not in playwright_dockerfile
     assert 'apt-get upgrade' not in playwright_dockerfile
+    assert 'node node_modules/@playwright/test/cli.js install --with-deps chromium firefox webkit' in playwright_dockerfile
     assert 'apt-get purge --yes' in playwright_dockerfile
     purge_block = playwright_dockerfile.split('apt-get purge --yes', 1)[1].split(
         '&&',

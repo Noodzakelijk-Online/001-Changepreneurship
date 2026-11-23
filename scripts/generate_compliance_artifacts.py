@@ -42,6 +42,14 @@ DOCKERFILE_FROM = re.compile(
 
 BUILT_IMAGE_SPECS = (
     {
+        "role": "backend-python-toolchain",
+        "repository": "changepreneurship-backend-toolchain",
+        "context": "changepreneurship-backend",
+        "dockerfile": "Dockerfile",
+        "target": "python-toolchain",
+        "used_by": ("backend-runtime", "backend-e2e-fixtures"),
+    },
+    {
         "role": "backend-runtime",
         "repository": "changepreneurship-backend",
         "context": "changepreneurship-backend",
@@ -76,6 +84,50 @@ BUILT_IMAGE_SPECS = (
         "context": "playwright",
         "dockerfile": "Dockerfile",
         "target": "",
+    },
+    {
+        "role": "clamav-runtime",
+        "repository": "changepreneurship-clamav",
+        "context": "clamav",
+        "dockerfile": "Dockerfile",
+        "target": "",
+    },
+    {
+        "role": "postgres-runtime",
+        "repository": "changepreneurship-postgres",
+        "context": "postgres",
+        "dockerfile": "Dockerfile",
+        "target": "",
+    },
+    {
+        "role": "caddy-runtime",
+        "repository": "changepreneurship-caddy",
+        "context": "caddy",
+        "dockerfile": "Dockerfile",
+        "target": "",
+    },
+    {
+        "role": "redisinsight-runtime",
+        "repository": "changepreneurship-redisinsight",
+        "context": "redisinsight",
+        "dockerfile": "Dockerfile",
+        "target": "",
+    },
+    {
+        "role": "frontend-node-toolchain",
+        "repository": "changepreneurship-frontend-toolchain",
+        "context": "changepreneurship-enhanced",
+        "dockerfile": "Dockerfile",
+        "target": "frontend-toolchain",
+        "used_by": ("frontend-runtime", "frontend-e2e"),
+    },
+    {
+        "role": "playwright-node-toolchain",
+        "repository": "changepreneurship-playwright-toolchain",
+        "context": "playwright",
+        "dockerfile": "Dockerfile",
+        "target": "node-toolchain",
+        "used_by": ("playwright-e2e",),
     },
 )
 
@@ -232,6 +284,46 @@ def _canonical_language_base(root: Path, context: str, language: str) -> str:
     if len(bases) != 1:
         raise ComplianceError(f"Canonical {context} must declare exactly one {language} base image")
     return bases[0]
+
+
+def _canonical_backend_python_source(root: Path) -> tuple[str, str]:
+    context = "changepreneurship-backend"
+    dockerfile = root / context / "Dockerfile"
+    source = dockerfile.read_text(encoding="utf-8")
+    stage = re.search(r"^FROM (alpine:[^\s]+) AS python-toolchain$", source, re.MULTILINE)
+    if stage:
+        reference = stage.group(1)
+        _require_digest_pinned(reference, str(dockerfile.relative_to(root)))
+        body = re.split(r"^FROM\s", source[stage.end():], maxsplit=1, flags=re.MULTILINE)[0]
+        versions = re.findall(r"^ENV PYTHON_VERSION=(\d+\.\d+\.\d+)$", body, re.MULTILINE)
+        if len(versions) == 1:
+            return reference, versions[0]
+    else:
+        reference = _canonical_language_base(root, context, "python")
+        version = re.match(r"python:(\d+\.\d+(?:\.\d+)?)-alpine@", reference)
+        if version:
+            return reference, version.group(1)
+    raise ComplianceError("Backend Python must resolve to one digest-pinned Alpine base and Python version")
+
+
+def _canonical_frontend_node_source(root: Path) -> tuple[str, str]:
+    context = "changepreneurship-enhanced"
+    dockerfile = root / context / "Dockerfile"
+    source = dockerfile.read_text(encoding="utf-8")
+    stage = re.search(r"^FROM (alpine:[^\s]+) AS frontend-toolchain$", source, re.MULTILINE)
+    if stage:
+        reference = stage.group(1)
+        _require_digest_pinned(reference, str(dockerfile.relative_to(root)))
+        body = re.split(r"^FROM\s", source[stage.end():], maxsplit=1, flags=re.MULTILINE)[0]
+        versions = re.findall(r"^RUN apk add --no-cache nodejs-current=(\d+\.\d+\.\d+)-r\d+\b", body, re.MULTILINE)
+        if len(versions) == 1:
+            return reference, versions[0]
+    else:
+        reference = _canonical_language_base(root, context, "node")
+        version = re.match(r"node:(\d+\.\d+\.\d+)-alpine@", reference)
+        if version:
+            return reference, version.group(1)
+    raise ComplianceError("Frontend Node must resolve to one digest-pinned Alpine base and one exact Node version")
 
 
 def _compose_services(path: Path) -> dict[str, dict[str, Any]]:
@@ -408,6 +500,14 @@ def _built_role_for_service(service: str, build: dict[str, Any]) -> str:
                 f"Compose service {service} uses unmapped Playwright build args"
             )
         return "playwright-e2e"
+    elif context == "clamav" and dockerfile == "Dockerfile" and not target and not build_args:
+        return "clamav-runtime"
+    elif context == "postgres" and dockerfile == "Dockerfile" and not target and not build_args:
+        return "postgres-runtime"
+    elif service == "caddy" and context == "caddy" and dockerfile == "Dockerfile" and not target and not build_args:
+        return "caddy-runtime"
+    elif service == "redisinsight" and context == "redisinsight" and dockerfile == "Dockerfile" and not target and not build_args:
+        return "redisinsight-runtime"
     raise ComplianceError(
         f"Compose service {service} uses an unmapped build context/Dockerfile/target: "
         f"{context!r}/{dockerfile!r}/{target!r}"
@@ -476,8 +576,8 @@ def _container_image_inventory(
             role = _built_role_for_service(service_name, service["build"])
             compose_consumers[role].append(consumer)
 
-    for spec in BUILT_IMAGE_SPECS:
-        dockerfile = root / spec["context"] / spec["dockerfile"]
+    dockerfiles = {root / spec["context"] / spec["dockerfile"] for spec in BUILT_IMAGE_SPECS}
+    for dockerfile in sorted(dockerfiles):
         for source in _dockerfile_source_images(dockerfile, root):
             source_occurrences.setdefault(source["reference"], []).append(
                 {
@@ -489,7 +589,18 @@ def _container_image_inventory(
     built_images: list[dict[str, Any]] = []
     for spec in BUILT_IMAGE_SPECS:
         role = spec["role"]
-        if not compose_consumers[role]:
+        consumers = compose_consumers[role]
+        if used_by := spec.get("used_by"):
+            dockerfile = root / spec["context"] / spec["dockerfile"]
+            source = dockerfile.read_text(encoding="utf-8")
+            target = re.escape(spec["target"])
+            if not re.search(rf"^FROM \S+ AS {target}$", source, re.MULTILINE) or not re.search(
+                rf"^(?:FROM {target}\s|COPY --from={target}\s)", source, re.MULTILINE
+            ):
+                raise ComplianceError(f"Required toolchain stage is missing or unused: {role}")
+            by_service = {item["service"]: item for consumer_role in used_by for item in compose_consumers[consumer_role]}
+            consumers = list(by_service.values())
+        if not consumers:
             raise ComplianceError(f"Canonical built image role has no Compose consumer: {role}")
         build = {
             "context": spec["context"],
@@ -514,6 +625,17 @@ def _container_image_inventory(
         reference = f"{spec['repository']}:{release_tag}"
         command.extend(["--tag", reference, spec["context"]])
         build["command"] = command
+        build_metadata = {}
+        if role == "caddy-runtime":
+            go_mod = (root / "caddy/go.mod").read_text(encoding="utf-8")
+            versions = re.findall(
+                r"^[ \t]*(?:require[ \t]+)?github\.com/caddyserver/caddy/v2[ \t]+(v2\.\d+\.\d+)[ \t]*$",
+                go_mod,
+                re.MULTILINE,
+            )
+            if len(versions) != 1:
+                raise ComplianceError("Caddy must use exactly one pinned upstream Go module version")
+            build_metadata["caddy_module_version"] = versions[0]
         built_images.append(
             {
                 "kind": "built",
@@ -521,8 +643,9 @@ def _container_image_inventory(
                 "reference": reference,
                 "scan_status": "required",
                 "build": build,
+                **build_metadata,
                 "compose_consumers": sorted(
-                    compose_consumers[role], key=lambda item: item["service"]
+                    consumers, key=lambda item: item["service"]
                 ),
             }
         )
@@ -553,7 +676,16 @@ def _container_image_inventory(
         raise ComplianceError("Container inventory contains duplicate image roles")
     inventory_inputs = [
         compose_path,
-        *(root / spec["context"] / spec["dockerfile"] for spec in BUILT_IMAGE_SPECS),
+        *dockerfiles,
+        root / "Caddyfile",
+        root / "caddy/go.mod",
+        root / "caddy/go.sum",
+        root / "caddy/main.go",
+        root / "changepreneurship-backend/materialize_release_wheels.py",
+        root / "postgres/docker-entrypoint.sh",
+        root / "postgres/docker-ensure-initdb.sh",
+        root / "postgres/LICENSE.docker-library-postgres",
+        root / "postgres/upstream-revision.txt",
         Path(__file__).resolve(),
     ]
     return {
@@ -659,6 +791,7 @@ def _validate_alpine_runtime(
     expected_python_runtime: str = "",
     expected_node_runtime: str = "",
     expected_python_version_prefix: str = "",
+    expected_python_version: str = "",
     expected_node_version: str = "",
     expected_pnpm_version: str = "",
     expected_release_platform: str = "",
@@ -743,6 +876,8 @@ def _validate_alpine_runtime(
         python_runtime.get("python_version", "")
     ).startswith(expected_python_version_prefix):
         raise ComplianceError("Python inventory version does not match the release base")
+    if expected_python_version and python_runtime.get("python_version") != expected_python_version:
+        raise ComplianceError("Python inventory version does not match the pinned toolchain")
     if expected_node_version and node_runtime.get("node_version") != expected_node_version:
         raise ComplianceError("Node inventory version does not match the release base")
     if expected_pnpm_version and node_runtime.get("pnpm_version") != expected_pnpm_version:
@@ -1697,21 +1832,13 @@ def main() -> int:
         for image in container_inventory["images"]
         if image["kind"] == "source"
     }
-    python_base = _canonical_language_base(root, "changepreneurship-backend", "python")
-    node_base = _canonical_language_base(root, "changepreneurship-enhanced", "node")
+    python_base, python_version = _canonical_backend_python_source(root)
+    node_base, node_version = _canonical_frontend_node_source(root)
     if python_base not in source_images or node_base not in source_images:
         raise ComplianceError("Canonical language bases are missing from the required image scan plan")
-    python_version_match = re.search(
-        r"(?:^|/)python:([0-9]+\.[0-9]+)-alpine@",
-        python_base,
-    )
-    node_version_match = re.search(
-        r"(?:^|/)node:([0-9]+\.[0-9]+\.[0-9]+)-alpine@",
-        node_base,
-    )
     package_manager = str(_load_json(frontend / "package.json").get("packageManager", ""))
     pnpm_version_match = re.fullmatch(r"pnpm@([^+\s]+)(?:\+.*)?", package_manager)
-    if not python_version_match or not node_version_match or not pnpm_version_match:
+    if not pnpm_version_match:
         raise ComplianceError(
             "Release Python, Node, and pnpm versions must be explicit in source"
         )
@@ -1750,8 +1877,9 @@ def main() -> int:
             expected_node_base=node_base,
             expected_python_runtime=expected_python_runtime,
             expected_node_runtime=expected_node_runtime,
-            expected_python_version_prefix=f"{python_version_match.group(1)}.",
-            expected_node_version=f"v{node_version_match.group(1)}",
+            expected_python_version_prefix=f"{python_version}." if python_version.count(".") == 1 else "",
+            expected_python_version=python_version if python_version.count(".") == 2 else "",
+            expected_node_version=f"v{node_version}",
             expected_pnpm_version=pnpm_version_match.group(1),
             expected_release_platform=args.release_platform,
         )

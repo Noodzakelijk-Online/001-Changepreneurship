@@ -35,11 +35,18 @@ def test_container_inventory_covers_every_built_base_and_service_image():
     }
     assert "image-metadata" in inventory["required_evidence_per_image"]
     assert {image["role"] for image in inventory["images"] if image["kind"] == "built"} == {
+        "backend-python-toolchain",
         "backend-runtime",
         "backend-e2e-fixtures",
         "frontend-runtime",
         "frontend-e2e",
         "playwright-e2e",
+        "clamav-runtime",
+        "postgres-runtime",
+        "caddy-runtime",
+        "redisinsight-runtime",
+        "frontend-node-toolchain",
+        "playwright-node-toolchain",
     }
     source_images = {
         image["reference"]
@@ -47,18 +54,11 @@ def test_container_inventory_covers_every_built_base_and_service_image():
         if image["kind"] == "source"
     }
     assert source_images == {
-        "alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
-        "caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f",
-        "clamav/clamav:1.5.4-debian13-slim@sha256:d7ede3cefeaf3b8a72ebcdee849d13f504bbca3f3b3cfade5bc7b6ee06a4f62c",
-        "mailhog/mailhog:v1.0.1@sha256:8d76a3d4ffa32a3661311944007a415332c4bb855657f4f6c57996405c009bea",
-        "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf",
-        "nginx:1.30.6-alpine3.24-slim@sha256:3028fc1419f99b95c1c69f844bbaf49dc1b881750c51b497fc721ac4f02a14e6",
-        "node:26.12.1-alpine@sha256:40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64c74f80497af48797",
-        "node:26.12.1-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe",
-        "postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873",
-        "python:3.15-alpine@sha256:2699b90f4d562a22e2dd076c82f964032f64814204bff36d271a54ba4cc2c7e2",
-        "redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84",
-        "redis:8.10.2-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0",
+        "alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
+        "axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e",
+        "ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db",
+        "nginx:1.30.7-alpine3.24-slim@sha256:8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55",
+        "redis:8.10.2-alpine@sha256:9f8d2d789b9a1d1e3f283f979aa9cbf393373806472e1ccd460e2f9c869b833b",
     }
     assert all(
         re.search(r"@sha256:[0-9a-f]{64}$", reference)
@@ -69,6 +69,40 @@ def test_container_inventory_covers_every_built_base_and_service_image():
         if image["role"] == "backend-e2e-fixtures"
     )
     assert fixture_image["build"]["target"] == "e2e-fixtures"
+    assert "changepreneurship-backend/materialize_release_wheels.py" in inventory["input_hashes"]
+    assert {"Caddyfile", "caddy/Dockerfile", "caddy/go.mod", "caddy/go.sum", "caddy/main.go"} <= inventory["input_hashes"].keys()
+    caddy = next(image for image in inventory["images"] if image["role"] == "caddy-runtime")
+    assert caddy["caddy_module_version"] == "v2.11.9"
+    assert caddy["compose_consumers"] == [{"service": "caddy", "profiles": []}]
+    redisinsight = next(image for image in inventory["images"] if image["role"] == "redisinsight-runtime")
+    assert redisinsight["compose_consumers"] == [{"service": "redisinsight", "profiles": []}]
+    assert redisinsight["build"]["context"] == "redisinsight"
+    assert "redisinsight/Dockerfile" in inventory["input_hashes"]
+    toolchain = next(image for image in inventory["images"] if image["role"] == "backend-python-toolchain")
+    assert toolchain["build"]["target"] == "python-toolchain"
+    assert toolchain["compose_consumers"] == sorted(
+        [consumer for image in inventory["images"] if image["role"] in {"backend-runtime", "backend-e2e-fixtures"}
+         for consumer in image["compose_consumers"]], key=lambda consumer: consumer["service"]
+    )
+    scanner = next(image for image in inventory["images"] if image["role"] == "clamav-runtime")
+    assert scanner["compose_consumers"] == [{"service": "clamav", "profiles": []}]
+    assert scanner["build"]["context"] == "clamav"
+    assert "clamav/Dockerfile" in inventory["input_hashes"]
+    assert scanner["reference"] == "changepreneurship-clamav:candidate-a"
+    postgres = next(image for image in inventory["images"] if image["role"] == "postgres-runtime")
+    assert postgres["reference"] == "changepreneurship-postgres:candidate-a"
+    assert postgres["build"]["context"] == "postgres"
+    assert postgres["compose_consumers"] == [
+        {"service": "postgres", "profiles": []},
+        {"service": "postgres-e2e", "profiles": ["e2e"]},
+    ]
+    assert {
+        "postgres/Dockerfile",
+        "postgres/docker-entrypoint.sh",
+        "postgres/docker-ensure-initdb.sh",
+        "postgres/LICENSE.docker-library-postgres",
+        "postgres/upstream-revision.txt",
+    } <= set(inventory["input_hashes"])
     frontend_image = next(
         image for image in inventory["images"]
         if image["role"] == "frontend-runtime"
@@ -93,9 +127,16 @@ def test_container_inventory_covers_every_built_base_and_service_image():
         "changepreneurship-frontend-e2e:candidate-a"
     )
     assert all(image["scan_status"] == "required" for image in inventory["images"])
-    node_images = [image for image in inventory["images"] if image["reference"].startswith('node:')]
-    assert len(node_images) == 2
-    assert len({image['role'] for image in node_images}) == 2
+    images = {image["role"]: image for image in inventory["images"]}
+    frontend_toolchain = images["frontend-node-toolchain"]
+    playwright_toolchain = images["playwright-node-toolchain"]
+    assert frontend_toolchain["build"]["target"] == "frontend-toolchain"
+    assert frontend_toolchain["compose_consumers"] == [
+        {"service": "frontend", "profiles": []},
+        {"service": "frontend-e2e", "profiles": ["e2e"]},
+    ]
+    assert playwright_toolchain["build"]["target"] == "node-toolchain"
+    assert playwright_toolchain["compose_consumers"] == [{"service": "playwright", "profiles": ["e2e"]}]
     for image in inventory["images"]:
         if image["kind"] != "built":
             continue
@@ -128,9 +169,30 @@ def test_container_inventory_covers_every_built_base_and_service_image():
 
 
 def test_canonical_application_bases_do_not_resolve_to_playwright_tooling():
-    assert '-alpine@sha256:' in generator._canonical_language_base(ROOT, 'changepreneurship-enhanced', 'node')
-    assert '-alpine@sha256:' in generator._canonical_language_base(ROOT, 'changepreneurship-backend', 'python')
-    assert '-bookworm-slim@sha256:' in generator._canonical_language_base(ROOT, 'playwright', 'node')
+    frontend_base, frontend_version = generator._canonical_frontend_node_source(ROOT)
+    assert frontend_base.startswith('alpine:3.24.4@sha256:')
+    assert frontend_version == '26.13.1'
+    assert generator._canonical_backend_python_source(ROOT) == (
+        "alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf", "3.15.2"
+    )
+
+
+def test_inventory_rejects_a_toolchain_with_no_dockerfile_consumer(monkeypatch):
+    playwright = ROOT / "playwright" / "Dockerfile"
+    read_text = Path.read_text
+
+    def without_toolchain_copies(path, *args, **kwargs):
+        source = read_text(path, *args, **kwargs)
+        if path == playwright:
+            return source.replace("COPY --from=node-toolchain ", "COPY --from=node-distribution ")
+        return source
+
+    monkeypatch.setattr(Path, "read_text", without_toolchain_copies)
+    with pytest.raises(generator.ComplianceError, match="missing or unused: playwright-node-toolchain"):
+        generator._container_image_inventory(
+            ROOT, revision="a" * 40, created="2026-08-01T00:00:00Z",
+            release_tag="candidate-a", release_platform="linux/amd64",
+        )
 
 
 @pytest.mark.parametrize('extra_base', ['', 'FROM node:26.12.0-bookworm-slim@sha256:' + '2' * 64])
@@ -402,8 +464,8 @@ def test_compliance_workflow_materializes_and_records_alpine_release_inputs():
     assert "{{.Os}} {{.Architecture}}" in workflow
     assert '"$image_os/$image_architecture" != "$RELEASE_PLATFORM"' in workflow
     assert (
-        "node:26.12.1-alpine@sha256:"
-        "40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64c74f80497af48797"
+        "NODE_BASE_IMAGE: alpine:3.24.4@sha256:"
+        "f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
     ) in workflow
     assert "pnpm licenses list --prod --json" in workflow
     assert "--node-license-inventory" in workflow

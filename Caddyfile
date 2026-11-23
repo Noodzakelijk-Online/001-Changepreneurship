@@ -17,8 +17,6 @@
         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
         # Referrer policy
         Referrer-Policy "strict-origin-when-cross-origin"
-        # CSP — Vite/React SPA: bundled JS/CSS, no eval, allow inline styles for Tailwind
-        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self';"
         # Disable browser features not used by this app
         Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), interest-cohort=()"
         # Remove fingerprinting headers
@@ -26,13 +24,16 @@
         -X-Powered-By
     }
 
+    @appPages not path /redis-ui/*
+    header @appPages Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self';"
+    header /redis-ui/* >Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-i3Tv0kXB/hVPpShfEZNqBTjn2VWGCmxt+6EQFLz0gNw=' 'sha256-r0Hz0enI5dAg+gToLFZooAL6uMJ2wL7zut8pD/VpLIg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self';"
+
     # Admin: Redis GUI — protected with basic auth
     # Generate hash: caddy hash-password --plaintext 'yourpassword'
     handle /redis-ui/* {
         basicauth {
             admin {$CADDY_ADMIN_HASH}
         }
-        uri strip_prefix /redis-ui
         reverse_proxy redisinsight:5540
     }
 

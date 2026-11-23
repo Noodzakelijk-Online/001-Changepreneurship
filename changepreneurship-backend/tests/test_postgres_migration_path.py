@@ -268,6 +268,88 @@ def _run(database_url, *arguments, check=True):
     )
 
 
+def _assert_migration_replica_waits_for_lock(engine, database_url):
+    contender_name = f'p116-migration-contender-{uuid4().hex}'
+    contender_env = _process_env(database_url)
+    contender_env.update(PGAPPNAME=contender_name, PYTHONUNBUFFERED='1')
+    contender = None
+    waiting = False
+    try:
+        with engine.connect() as lock_owner:
+            owner_pid = lock_owner.execute(sa.text('SELECT pg_backend_pid()')).scalar_one()
+            lock_owner.execute(
+                sa.text('SELECT pg_advisory_lock(:lock_id)'),
+                {'lock_id': MIGRATION_ADVISORY_LOCK_ID},
+            )
+            lock_owner.commit()
+            try:
+                contender = subprocess.Popen(
+                    [sys.executable, 'migrate_upgrade.py'],
+                    cwd=BACKEND_ROOT,
+                    env=contender_env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                # Allow cold Python startup while requiring PostgreSQL to observe
+                # the replica waiting on this specific lock owner.
+                deadline = monotonic() + 180
+                while monotonic() < deadline and contender.poll() is None:
+                    with engine.connect() as observer:
+                        waiting = bool(observer.execute(
+                            sa.text(
+                                """
+                                SELECT EXISTS (
+                                    SELECT 1
+                                    FROM pg_catalog.pg_locks AS lock
+                                    JOIN pg_catalog.pg_stat_activity AS activity
+                                      ON activity.pid = lock.pid
+                                    WHERE activity.datname = current_database()
+                                      AND activity.application_name = :application_name
+                                      AND lock.locktype = 'advisory'
+                                      AND lock.granted = false
+                                      AND :owner_pid = ANY(pg_blocking_pids(activity.pid))
+                                )
+                                """
+                            ),
+                            {'application_name': contender_name, 'owner_pid': owner_pid},
+                        ).scalar_one())
+                    if waiting:
+                        break
+                    sleep(0.1)
+            finally:
+                released = lock_owner.execute(
+                    sa.text('SELECT pg_advisory_unlock(:lock_id)'),
+                    {'lock_id': MIGRATION_ADVISORY_LOCK_ID},
+                ).scalar_one()
+                lock_owner.commit()
+                assert released, 'The fixture did not release the migration lock it held'
+
+        if not waiting and contender.poll() is None:
+            contender.kill()
+        try:
+            stdout, stderr = contender.communicate(timeout=180)
+        except subprocess.TimeoutExpired as exc:
+            contender.kill()
+            stdout, stderr = contender.communicate()
+            raise AssertionError(
+                'Migration replica timed out after its advisory lock was released: '
+                f'stdout={stdout!r} stderr={stderr!r}'
+            ) from exc
+        assert waiting, (
+            'Concurrent migration process did not wait on the advisory lock owner; '
+            f'stdout={stdout!r} stderr={stderr!r}'
+        )
+        assert contender.returncode == 0, (
+            f'Concurrent migration failed: stdout={stdout!r} stderr={stderr!r}'
+        )
+    finally:
+        if contender is not None and contender.poll() is None:
+            contender.kill()
+            contender.communicate()
+
+
 def _revision_set(connection):
     return set(
         connection.execute(
@@ -657,63 +739,7 @@ def test_postgres_upgrade_from_representative_prior_schema_to_head():
 
     # A second replica must wait on the process-wide migration fence rather
     # than inspecting or invoking Alembic concurrently with the lock holder.
-    contender_name = f"p116-migration-contender-{uuid4().hex}"
-    contender_env = _process_env(database_url)
-    contender_env['PGAPPNAME'] = contender_name
-    with engine.connect() as lock_owner:
-        lock_owner.execute(
-            sa.text('SELECT pg_advisory_lock(:lock_id)'),
-            {'lock_id': MIGRATION_ADVISORY_LOCK_ID},
-        )
-        lock_owner.commit()
-        contender = subprocess.Popen(
-            [sys.executable, 'migrate_upgrade.py'],
-            cwd=BACKEND_ROOT,
-            env=contender_env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        waiting = False
-        deadline = monotonic() + 10
-        try:
-            while monotonic() < deadline and contender.poll() is None:
-                with engine.connect() as observer:
-                    waiting = bool(observer.execute(
-                        sa.text(
-                            """
-                            SELECT EXISTS (
-                                SELECT 1
-                                FROM pg_catalog.pg_locks AS lock
-                                JOIN pg_catalog.pg_stat_activity AS activity
-                                  ON activity.pid = lock.pid
-                                WHERE activity.datname = current_database()
-                                  AND activity.application_name = :application_name
-                                  AND lock.locktype = 'advisory'
-                                  AND lock.granted = false
-                            )
-                            """
-                        ),
-                        {'application_name': contender_name},
-                    ).scalar_one())
-                if waiting:
-                    break
-                sleep(0.02)
-        finally:
-            lock_owner.execute(
-                sa.text('SELECT pg_advisory_unlock(:lock_id)'),
-                {'lock_id': MIGRATION_ADVISORY_LOCK_ID},
-            )
-            lock_owner.commit()
-    stdout, stderr = contender.communicate(timeout=60)
-    assert waiting, (
-        'Concurrent migration process did not wait on the advisory lock; '
-        f'stdout={stdout!r} stderr={stderr!r}'
-    )
-    assert contender.returncode == 0, (
-        f'Concurrent migration failed: stdout={stdout!r} stderr={stderr!r}'
-    )
+    _assert_migration_replica_waits_for_lock(engine, database_url)
 
     with engine.connect() as connection:
         _assert_head_schema(connection)

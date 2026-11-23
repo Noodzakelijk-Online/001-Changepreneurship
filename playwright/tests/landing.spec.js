@@ -144,7 +144,7 @@ for (const width of [320, 390, 768, 1536]) {
     await page.goto('/')
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Begin met jouw idee', exact: true }).first()).toBeVisible()
-    if (width >= 1024) await expect(page.getByRole('navigation').getByRole('link', { name: 'Projectdocumenten' })).toBeVisible()
+    if (width >= 1024) await expect(page.getByRole('navigation').getByRole('link', { name: 'Prijzen', exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
 }

@@ -80,9 +80,9 @@ library required for WebKit launch. Docker Scout saw no fix in the repositories
 consumed by that historical image. Canonical provides
 `1.24.2-1ubuntu4+esm1` through Ubuntu Pro/ESM Apps; this build does not consume
 that channel; see the [Ubuntu CVE record](https://ubuntu.com/security/CVE-2025-3887).
-The current Playwright Dockerfile now uses a dated Ubuntu snapshot, but no
-updated image result is recorded here; rebuild and run the complete 17-image
-plan in `SUPPLY_CHAIN_REVIEW.md` before release.
+The current Playwright Dockerfile installs the locked browsers on digest-pinned
+Ubuntu 26.04. Rebuild and run the complete 17-image plan in
+`SUPPLY_CHAIN_REVIEW.md` before release.
 
 ### Psycopg technical decision
 
@@ -119,7 +119,7 @@ or enabled.
 | PostgreSQL / Redis / Caddy | Self-hosted application, cache, and edge dependencies in canonical Compose | Image licenses/digests, hosting agreement, patch cadence, backup/restore, and operator access control. |
 | ClamAV | Mandatory production upload scanner in canonical Compose; Render expects an operator-supplied ClamAV-compatible endpoint. Uploads fail closed when the scanner is unavailable. | Image/engine/signature-database license and distribution terms, image digest, hosted endpoint owner, signature update/incident owner, capacity, and patch cadence. |
 | RedisInsight | The container is network-internal, but Caddy makes `/redis-ui/` publicly addressable behind Basic Auth. | Image/license terms and digest, strong operator-only credentials, patch cadence, exposure monitoring, and removal/disablement when not operationally required. |
-| MailHog | `dev-tools` profile SMTP catcher for local testing only; it is not automatically wired to the SMTP executor. | Pinned image/license review, loopback-only UI, synthetic data only, explicit test wiring, and exclusion from production. |
+| Mailpit | The `dev-tools` profile captures synthetic SMTP mail for local testing. Compose retains the `mailhog` service name. Testing the SMTP executor requires explicit configuration. | Pinned image/license review, loopback-only UI, synthetic data only, explicit test wiring, and exclusion from production. |
 | Generic SMTP account | Optional app-password/SMTP-credential delivery on ports 465/587 after consent and feature approval; Gmail/Outlook OAuth is not implemented. | Provider-specific terms, credential retention, sender authorization, recipient policy, bounce/abuse handling, and incident owner. |
 
 LinkedIn, calendar, Gmail, and Outlook names that appear only in models, enums,
@@ -139,7 +139,7 @@ it from the release decision.
 | GitHub Actions and artifact storage | CI executes repository code and the compliance workflow retains artifacts for 30 days. | Repository/organization owner, protected branches, least-privilege tokens, action-SHA review, artifact access/retention, and incident response. |
 | PyPI and npm registries | Backend wheels and frontend/Playwright packages are downloaded from version-locked dependency graphs. | Registry terms, dependency provenance, lock/constraint review, outage/cache policy, and an owner for compromise response. |
 | Docker Hub and Microsoft Container Registry | Canonical Compose/Dockerfile bases are pulled by immutable digest from Docker Hub namespaces and `mcr.microsoft.com`. | Registry terms/rate limits, namespace authenticity, digest-change review, mirror/availability plan, and image-license review. |
-| Ubuntu snapshot service | The E2E-only Playwright build resolves OS updates from a dated `snapshot.ubuntu.com` source. | Snapshot timestamp/change review, package-license and CVE decision, availability/mirroring plan, and no extension of the Playwright exception to other images. |
+| Ubuntu package repositories | The E2E-only Playwright image installs browser dependencies from Ubuntu's signed package indexes. | Record the resulting image digest and package inventory. Review package licenses, vulnerabilities and mirror availability. |
 | Gitleaks, pip-audit, npm/pnpm audit, Docker Scout, and advisory sources | CI scans Git history and application dependencies; the release procedure generates CVE reports and image-layer SBOMs. These are evidence tools, not proof of service authorization. | Tool/version owner, account/data-upload boundary where applicable, vulnerability-database freshness, retained raw output, and outage fallback. |
 | DuckDNS and external ACME certificate authorities | Compose/Caddy defaults reference a DuckDNS hostname and automatic HTTPS; the Caddyfile does not pin one certificate authority. Configuration is not evidence of account approval. | DNS and ACME account owner, accepted terms for the selected issuer, credential/key custody, renewal monitoring, domain recovery, and incident contact. |
 | ClamAV signature distribution | The mandatory scanner needs current malware signatures in addition to its pinned engine image. | Signature source/terms, update monitoring, rollback/outage policy, storage ownership, and fail-closed incident procedure. |
@@ -226,10 +226,9 @@ fails. Release approval must verify all `SHA256SUMS` entries and confirm:
 - `dependency-provenance.json` identifies Alpine plus musl for both ecosystems,
   the exact Node base/build and Python base/runtime references, valid local
   image IDs, and a non-empty hashed wheel inventory;
-- `container-images.json` remains a `scan_status: required` plan containing all
-  five built roles (backend runtime, backend E2E fixtures, frontend runtime,
-  frontend E2E and Playwright E2E) and every digest-pinned base/service image;
-  the complete inventory currently has 17 required targets; and
+- `container-images.json` has `scan_status: required` and all 17 targets,
+  including both Node toolchains, ClamAV, PostgreSQL, the application and E2E
+  images, and each digest-pinned base and service image.
 - the complete per-image evidence procedure in `SUPPLY_CHAIN_REVIEW.md` was run
   separately. A passing application-license report does not satisfy image-layer
   scanning or third-party service approval.

@@ -165,7 +165,4 @@ def test_all_container_images_use_immutable_sha256_digests():
     )
 
     image_names = {reference.split("@", 1)[0] for reference in references}
-    assert {
-        "redis/redisinsight:3.8.0",
-        "mailhog/mailhog:v1.0.1",
-    }.issubset(image_names)
+    assert "axllent/mailpit:v1.34.0" in image_names

@@ -27,7 +27,7 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Release automation is dormant. Configure the repository secret RELEASE_PLEASE_TOKEN; see docs/RELEASING.md."
+            echo "::notice::Release automation is dormant. Configure the repository secret RELEASE_PLEASE_TOKEN. See CONTRIBUTING.md#release-automation."
           fi
 
       - name: Create or update the draft release PR

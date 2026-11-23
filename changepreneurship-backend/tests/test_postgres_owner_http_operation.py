@@ -96,6 +96,8 @@ def test_outer_authentication_rechecks_session_after_actual_owner_lock_wait(regi
             blocked = False
             until = monotonic() + 2
             while monotonic() < until and not future.done():
+                # The lock holder stays in one transaction while the worker connects.
+                db.session.execute(text('SELECT pg_stat_clear_snapshot()'))
                 blocked = db.session.execute(text('SELECT EXISTS (SELECT 1 FROM pg_stat_activity '
                     'WHERE :blocker = ANY(pg_blocking_pids(pid)))'), {'blocker': blocker}).scalar_one()
                 if blocked:
@@ -163,6 +165,7 @@ def test_outer_session_expiry_after_outer_row_lock_wait_rolls_back_binding(regis
             blocked = False
             until = monotonic() + 2
             while monotonic() < until and not future.done():
+                db.session.execute(text('SELECT pg_stat_clear_snapshot()'))
                 blocked = db.session.execute(text('SELECT EXISTS (SELECT 1 FROM pg_stat_activity '
                     'WHERE :blocker = ANY(pg_blocking_pids(pid)))'), {'blocker': blocker}).scalar_one()
                 if blocked:
