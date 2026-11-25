@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+
+scanner_pid=
+updater_pid=
+stop_children() {
+    for pid in "$scanner_pid" "$updater_pid"; do
+        if [ -n "$pid" ]; then
+            kill "$pid" 2>/dev/null || true
+        fi
+    done
+    wait || true
+}
+trap 'stop_children; exit 0' INT TERM
+
+for database in main daily bytecode; do
+    if [ ! -s "/var/lib/clamav/$database.cvd" ] && [ ! -s "/var/lib/clamav/$database.cld" ]; then
+        freshclam --stdout --config-file=/etc/clamav/freshclam.conf &
+        updater_pid=$!
+        wait "$updater_pid"
+        updater_pid=
+        break
+    fi
+done
+
+clamd --config-file=/etc/clamav/clamd.conf &
+scanner_pid=$!
+freshclam --stdout --daemon --foreground --config-file=/etc/clamav/freshclam.conf \
+    --daemon-notify=/etc/clamav/clamd.conf &
+updater_pid=$!
+
+status=0
+wait -n "$scanner_pid" "$updater_pid" || status=$?
+stop_children
+if [ "$status" -eq 0 ]; then
+    exit 1
+fi
+exit "$status"

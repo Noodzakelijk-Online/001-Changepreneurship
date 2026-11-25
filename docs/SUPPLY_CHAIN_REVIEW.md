@@ -177,7 +177,7 @@ then passed in GitHub Actions.
   reviewed version graph works across Linux and Windows. CI, Docker, Render,
   local setup, and compliance installs must all pass the constraints file.
 - Canonical Compose and Dockerfile images are immutable digest references,
-  including PostgreSQL, Redis, Caddy, ClamAV, RedisInsight, MailHog, Alpine,
+  including PostgreSQL, Redis, Caddy, ClamAV, RedisInsight, Mailpit, Alpine,
   nginx, Python, Node, and Playwright. Run the generator's
   `--container-inventory-only` mode at the frozen revision; its
   `container-images.json` is the authoritative release scan plan. The current

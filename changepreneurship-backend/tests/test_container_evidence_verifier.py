@@ -64,6 +64,8 @@ def evidence_base(tmp_path_factory, verifier):
         entry = {"kind": "built" if n < 5 else "source", "role": f"role-{n}",
                  "reference": f"example/image-{n}:" + REVISION if n < 5
                  else f"example/image-{n}@{index_id}"}
+        if n == 5:
+            entry["reference"] = f"caddy:2.11.7-alpine@{index_id}"
         if n < 5:
             entry["build"] = {"command": ["docker", "build", "--platform", "linux/amd64",
                                            "--tag", entry["reference"], "."]}
@@ -217,6 +219,62 @@ def test_full_17_synthetic_bundle_passes(verifier, evidence):
     result = verify(verifier, evidence)
     assert result["verified_image_count"] == 17
     assert result["high_critical_count"] == 0
+
+
+@pytest.mark.parametrize("role, module_version, linked, severity, error", [
+    ("role-5", "v2.11.7", True, None, None),
+    ("role-6", "v2.11.7", True, None, "Malformed package inventory"),
+    ("role-5", "v2.11.6", True, None, "Malformed package inventory"),
+    ("role-5", "v2.11.7", False, None, "Malformed package inventory"),
+    ("role-5", "v2.11.7", True, "HIGH", "HIGH/CRITICAL"),
+])
+def test_caddy_root_is_bound_to_versioned_source_and_does_not_hide_findings(
+    verifier, evidence, role, module_version, linked, severity, error,
+):
+    entry = next(item for item in evidence[1]["images"] if item["role"] == role)
+    module = "github.com/caddyserver/caddy/v2"
+    identity = f"{module}@{module_version}"
+    layer = {"Digest": "sha256:" + "a" * 64, "DiffID": "sha256:" + "b" * 64}
+    result = {"Type": "gobinary", "Class": "lang-pkgs", "Target": "usr/bin/caddy", "Packages": [
+        {"ID": "caddy", "Name": "caddy", "AnalyzedBy": "gobinary", "Relationship": "root",
+         "Identifier": {"PURL": "pkg:golang/caddy"}, "Layer": layer, "DependsOn": [identity] if linked else []},
+        {"ID": identity, "Name": module, "Version": module_version, "AnalyzedBy": "gobinary",
+         "Identifier": {"PURL": f"pkg:golang/{identity}"}, "Layer": layer},
+    ]}
+    if severity:
+        result["Vulnerabilities"] = [{"VulnerabilityID": "CVE-2025-0001", "PkgName": module,
+                                      "InstalledVersion": module_version, "Severity": severity}]
+    for stage in ("raw", "gate"):
+        rewrite(evidence, entry, "outputs", stage, lambda report: report["Results"].append(result))
+    for stage in ("raw", "gate", "sbom"):
+        rewrite(evidence, entry, "receipts", stage, lambda receipt: receipt.update(
+            raw_sha256=entry["outputs"]["raw"]["sha256"], output_sha256=entry["outputs"][stage]["sha256"],
+        ))
+    if error:
+        with pytest.raises(verifier.EvidenceError, match=error):
+            verify(verifier, evidence)
+    else:
+        assert verify(verifier, evidence)["verified_image_count"] == 17
+
+
+@pytest.mark.parametrize("pinned, same_layer, accepted", [
+    ("v2.11.9", True, True),
+    ("v2.11.8", True, False),
+    ("v2.11.9", False, False),
+    (None, True, False),
+])
+def test_built_caddy_root_requires_its_pinned_module_on_the_same_layer(verifier, pinned, same_layer, accepted):
+    module = "github.com/caddyserver/caddy/v2"
+    identity = f"{module}@v2.11.9"
+    name = "local.changepreneurship/caddy"
+    layer = {"Digest": "sha256:" + "a" * 64, "DiffID": "sha256:" + "b" * 64}
+    root = {"ID": name, "Name": name, "AnalyzedBy": "gobinary", "Relationship": "root",
+            "Identifier": {"PURL": f"pkg:golang/{name}"}, "Layer": layer, "DependsOn": [identity]}
+    dependency = {"ID": identity, "Name": module, "Version": "v2.11.9", "AnalyzedBy": "gobinary",
+                  "Identifier": {"PURL": f"pkg:golang/{identity}"},
+                  "Layer": layer if same_layer else {**layer, "Digest": "sha256:" + "c" * 64}}
+    result = {"Type": "gobinary", "Class": "lang-pkgs", "Target": "usr/bin/caddy"}
+    assert verifier._versioned_caddy_root(result, [root, dependency], root, None, pinned) is accepted
 
 
 @pytest.mark.parametrize("change", [
@@ -493,8 +551,13 @@ def test_actual_checkout_cli_derives_all_17_without_docker():
     assert plan["inventory"]["revision"] == head
     images = plan["inventory"]["images"]
     assert len(images) == 17
-    assert sum(image["kind"] == "built" for image in images) == 5
-    assert sum(image["kind"] == "source" for image in images) == 12
+    assert sum(image["kind"] == "built" for image in images) == 12
+    assert sum(image["kind"] == "source" for image in images) == 5
+    assert next(image for image in images if image["role"] == "caddy-runtime")["caddy_module_version"] == "v2.11.9"
+    assert next(image for image in images if image["role"] == "backend-python-toolchain")["kind"] == "built"
+    assert next(image for image in images if image["role"] == "postgres-runtime")["kind"] == "built"
+    assert next(image for image in images if image["role"] == "clamav-runtime")["kind"] == "built"
+    assert next(image for image in images if image["role"] == "redisinsight-runtime")["kind"] == "built"
     e2e = next(image for image in images if image["role"] == "frontend-e2e")
     assert e2e["build"]["args"]["VITE_APP_MODE"] == "E2E"
 

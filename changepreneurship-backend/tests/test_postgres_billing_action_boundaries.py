@@ -296,7 +296,9 @@ def test_postgres_deletion_wins_before_checkout_reservation_or_email_disclosure(
                 assert db.session.get(User, user_id).password_hash == "hashed"
                 _set_application_name(checkout_name)
                 try:
-                    StripeCheckoutService.create_session(user_id, 50)
+                    StripeCheckoutService.create_session(
+                        user_id, StripeCheckoutService.MIN_CREDITS
+                    )
                 except StripeCheckoutError as exc:
                     return str(exc)
                 return "created"
@@ -329,6 +331,7 @@ def test_postgres_concurrent_checkout_requests_create_one_active_obligation(
 ):
     app, tracked_user_ids = postgres_billing_action_app
     user_id, _email = _seed_user(app, tracked_user_ids)
+    credits = StripeCheckoutService.MIN_CREDITS
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_valid")
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_valid")
     monkeypatch.setenv(
@@ -369,7 +372,7 @@ def test_postgres_concurrent_checkout_requests_create_one_active_obligation(
     )
     second_name = f"phase116-second-checkout-{uuid4().hex}"
 
-    def create_checkout(credits, application_name=None):
+    def create_checkout(application_name=None):
         with app.app_context():
             try:
                 if application_name:
@@ -386,9 +389,9 @@ def test_postgres_concurrent_checkout_requests_create_one_active_obligation(
                 db.session.remove()
 
     with ThreadPoolExecutor(max_workers=2) as executor:
-        first = executor.submit(create_checkout, 50)
+        first = executor.submit(create_checkout)
         assert provider_entered.wait(timeout=10)
-        second = executor.submit(create_checkout, 50, second_name)
+        second = executor.submit(create_checkout, second_name)
         try:
             _assert_database_lock_wait(app, second_name)
         finally:
@@ -406,7 +409,7 @@ def test_postgres_concurrent_checkout_requests_create_one_active_obligation(
     assert len(provider_calls) == 1
     with app.app_context():
         intent = CreditCheckoutIntent.query.filter_by(user_id=user_id).one()
-        assert intent.credits == 50
+        assert intent.credits == credits
         assert intent.status == CHECKOUT_STATUS_OPEN
         assert intent.provider_session_id == "cs_single_concurrent_checkout"
 

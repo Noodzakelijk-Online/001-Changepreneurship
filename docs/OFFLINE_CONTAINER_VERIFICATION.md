@@ -11,13 +11,24 @@ are not converted into a current 17-image result.
 `scripts/generate_compliance_artifacts.py` remains the authoritative inventory.
 The new `scripts/verify_container_evidence.py` imports that generator, checks
 its inputs against the requested committed Git blobs, and requires all **17**
-roles: five built images and twelve digest-pinned source images. The distinct
-Alpine/glibc Node images and development, E2E and operator images are included.
-Changing that count requires a deliberate verifier-policy review, not accepting
-a smaller subset.
+roles. The current inventory has twelve built images and five digest-pinned
+source images. The Alpine frontend and glibc Playwright Node stages each need
+their own build receipt, scan and SBOM. The Python stage has the same requirement.
+The verifier also supports earlier
+revisions that used pinned Node, Python, ClamAV, PostgreSQL, Caddy or Redis Insight
+source images. The inventory includes
+development, E2E and operator services.
 
-The built roles are `backend-runtime`, `backend-e2e-fixtures`,
-`frontend-runtime`, `frontend-e2e` and `playwright-e2e`. Exact source references,
+Redis Insight uses an encryption key to store connection credentials. Keep the
+same `REDISINSIGHT_ENCRYPTION_KEY` for an existing Redis Insight data volume.
+Compose derives a separate default from `ENCRYPTION_KEY` when the override is
+unset. Set the override before rotating the backend key if the volume already
+contains credentials encrypted with the derived default.
+
+The built roles are `backend-python-toolchain`, `backend-runtime`, `backend-e2e-fixtures`,
+`frontend-runtime`, `frontend-e2e`, `playwright-e2e`, `clamav-runtime`,
+`postgres-runtime`, `caddy-runtime`, `redisinsight-runtime`, `frontend-node-toolchain`
+and `playwright-node-toolchain`. Exact source references,
 Dockerfiles, targets, build arguments, consumers and build argv are emitted by
 the generator; do not maintain a second hand-written reference list here.
 
@@ -146,7 +157,7 @@ revision, reference, platform: exact SHA / canonical reference / "linux/amd64"
 index_digest, manifest_digest, config_digest: sha256-prefixed digests
 index, manifest: descriptors for original raw OCI JSON bytes
 inspect: captured Docker inspection object (Id, Os, Architecture, RepoTags)
-build_receipt: required only for the five built images
+build_receipt: required for each built image
 ```
 
 The source reference's pinned digest must match the original index bytes. The

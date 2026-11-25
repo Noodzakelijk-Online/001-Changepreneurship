@@ -45,11 +45,12 @@ def repository(tmp_path):
     git(repo, "config", "user.email", "snapshot@example.test")
     git(repo, "config", "core.autocrlf", "true")
     (repo / ".gitattributes").write_bytes(
-        b"* text=auto\n*.py text eol=lf\n*.bin -text\nintentional.txt -text\n"
+        b"* text=auto\n*.py text eol=lf\n*.ps1 text eol=crlf\n*.bin -text\nintentional.txt -text\n"
     )
     (repo / ".gitignore").write_bytes(b"docker-compose.override.yml\n")
     (repo / ".gitleaksignore").write_bytes(b"# synthetic fixture\n")
     (repo / "app.py").write_bytes(b"print('fixture')\r\n# host CRLF\r\n")
+    (repo / "run.ps1").write_bytes(b"Write-Output 'fixture'\r\n")
     (repo / "intentional.txt").write_bytes(b"intentional\r\nbytes\r\n")
     (repo / "payload.bin").write_bytes(b"\x00\xff\r\n\x80")
     git(repo, "add", ".")
@@ -83,16 +84,17 @@ def test_real_snapshot_preserves_blobs_and_optional_real_git_context(
     assert result["commit"] == sha
     assert result["tree"] == git(repo, "rev-parse", "HEAD^{tree}").decode().strip()
     assert result["index_tree"] == result["tree"]
-    assert result["verified_regular_files"] == 6
+    assert result["verified_regular_files"] == 7
     assert (output / "git-metadata.tar").exists() is include_git
     assert not any(path.name.startswith("snapshot-scratch-") for path in tmp_path.iterdir())
     with tarfile.open(output / "source.tar") as archive:
         assert archive.pax_headers["comment"] == sha
         assert archive.extractfile("app.py").read() == b"print('fixture')\n# host CRLF\n"
+        assert archive.extractfile("run.ps1").read() == b"Write-Output 'fixture'\n"
         assert archive.extractfile("intentional.txt").read() == b"intentional\r\nbytes\r\n"
         assert archive.extractfile("payload.bin").read() == b"\x00\xff\r\n\x80"
         source_names = {item.name for item in archive.getmembers() if item.isfile()}
-        assert len(source_names) == 6
+        assert len(source_names) == 7
     manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
     assert manifest == result
     assert manifest["source_sha256"] == hashlib.sha256((output / "source.tar").read_bytes()).hexdigest()
@@ -110,6 +112,7 @@ def test_real_snapshot_preserves_blobs_and_optional_real_git_context(
         assert not any(name.startswith((".git/hooks", ".git/logs", ".git/worktrees")) for name in names)
         assert ".git/FETCH_HEAD" not in names
         assert ".git/objects/info/alternates" not in names
+        assert ".git/info/attributes" not in names
         archive.extractall(snapshot, filter="data")
     config = (snapshot / ".git/config").read_text(encoding="utf-8")
     assert "remote" not in config and "fixture-password" not in config and "hooksPath" not in config
@@ -223,7 +226,7 @@ def test_default_global_attributes_cannot_poison_exact_export(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
     output = tmp_path / "global-attributes-export"
     manifest = exporter.export_snapshot(repo, sha, output, include_git=True)
-    assert manifest["verified_regular_files"] == 6
+    assert manifest["verified_regular_files"] == 7
     with tarfile.open(output / "source.tar") as archive:
         assert archive.extractfile("app.py").read() == git(repo, "show", f"{sha}:app.py")
     with tarfile.open(output / "git-metadata.tar") as archive:

@@ -122,6 +122,12 @@ def test_release_please_configuration_matches_repository_release_contract():
     )
     assert "secrets.RELEASE_PLEASE_TOKEN" in workflow
 
+    guide_link = re.search(r"See ([a-zA-Z0-9_./-]+\.md)#([a-z0-9-]+)\.", workflow)
+    assert guide_link, "The missing-token notice must point to the setup instructions"
+    guide, anchor = guide_link.groups()
+    headings = re.findall(r"^## (.+)$", (REPO_ROOT / guide).read_text(encoding="utf-8"), re.MULTILINE)
+    assert anchor in {heading.lower().replace(" ", "-") for heading in headings}
+
 
 def test_release_metadata_checker_rejects_invalid_semver():
     invalid_versions = ("v0.1.0", "0.1", "01.0.0", "0.1.0-rc.01")

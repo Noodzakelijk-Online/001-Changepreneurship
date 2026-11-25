@@ -238,8 +238,18 @@ def export_snapshot(source, commit, output, *, include_git=False):
                 raise SnapshotError("Fetched commit/index identity mismatch")
             stage = "archive"
             entries = _tree_entries(executable, repo, commit)
+            # Git archives normally apply checkout line endings. Keep the
+            # committed bytes in this archive, including Windows entrypoints.
+            info = repo / ".git/info"
+            info.mkdir(exist_ok=True)
+            attributes = info / "attributes"
+            with attributes.open("xb") as stream:
+                stream.write(b"* -text !eol\n")
             archive_path = scratch / "source.tar"
-            _git(executable, repo, "archive", "--format=tar", f"--output={archive_path}", commit)
+            try:
+                _git(executable, repo, "archive", "--format=tar", f"--output={archive_path}", commit)
+            finally:
+                attributes.unlink()
             files = _verify_archive(archive_path, commit, entries)
             with archive_path.open("rb") as incoming, (output / "source.tar").open("xb") as outgoing:
                 shutil.copyfileobj(incoming, outgoing)

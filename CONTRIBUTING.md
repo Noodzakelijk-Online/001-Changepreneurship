@@ -66,6 +66,12 @@ The normal manual gate above continues to apply to subsequent promotions.
 
 Use a short descriptive branch name with `feat/`, `fix/`, `chore/`, or `docs/` prefixes. Use [Conventional Commits](https://www.conventionalcommits.org/). Keep each commit focused, include tests with behavior changes, and explain the regression each new test would catch. Release Please reads the commit history on `main`: use the PR's Conventional Commit title as the squash-merge commit title, or ensure every commit in a non-squash merge follows the convention.
 
+## Release automation
+
+Release Please uses `release-please-config.json` and `.release-please-manifest.json` to prepare a draft release pull request after changes reach `main`. The workflow reads `RELEASE_PLEASE_TOKEN` from the repository's Actions secrets. Use a token authorized to write repository contents and pull requests in this repository. When the secret is absent, the workflow records that release automation is dormant.
+
+Run `python scripts/check_release_metadata.py` from the repository root to verify the release metadata locally.
+
 ## Development and checks
 
 Follow the setup instructions in `README.md`. Run the narrowest relevant checks and report exact commands and outcomes in your pull request. The repository guidance lists the current frontend, backend, and end-to-end commands; do not claim a check passed unless it ran successfully.

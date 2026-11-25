@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from src.models.assessment import db
-from src.models.credits import CreditLedgerEntry, APPROVAL_GUARD
+from src.models.credits import APPROVAL_GUARD, INTRODUCTORY_CREDITS, CreditLedgerEntry
 from src.routes import ai_routes
 from src.services import credit_service
 from tests.test_postgres_ai_boundaries import _seed_user
@@ -65,7 +65,9 @@ def test_postgres_concurrent_same_approval_creates_one_durable_reservation(regis
         db.engine.dispose()
         row = CreditLedgerEntry.query.filter_by(user_id=binding.user_id).one()
         assert row.approval_fingerprint == binding.fingerprint
-        assert credit_service.get_or_create_account(binding.user_id).balance == 40
+        assert row.billed_credits == binding.billed_credits
+        account = credit_service.get_or_create_account(binding.user_id)
+        assert account.balance == INTRODUCTORY_CREDITS - binding.billed_credits
 
 
 @pytest.mark.parametrize('value', [None, 'f' * 64])

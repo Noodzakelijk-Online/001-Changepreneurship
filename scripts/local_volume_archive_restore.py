@@ -241,6 +241,16 @@ def _postgres_data_path(members: list[tarfile.TarInfo]) -> str:
     return "/var/lib/postgresql/data" + (f"/{relative}" if relative else "")
 
 
+def _redis_uses_appendonly(members: list[tarfile.TarInfo]) -> bool:
+    files = {PurePosixPath(member.name) for member in members if member.isfile()}
+    manifest = PurePosixPath("appendonlydir/appendonly.aof.manifest")
+    if manifest in files:
+        return True
+    if any(path.parent == manifest.parent and path.name.startswith("appendonly.aof.") for path in files):
+        raise ValueError("The Redis archive contains AOF files without their manifest.")
+    return PurePosixPath("appendonly.aof") in files
+
+
 def _verify_service(metadata: dict[str, Any], members: list[tarfile.TarInfo], volume: str, timeout: int) -> None:
     image = metadata["image"]
     service = "cp-archive-restore-check-" + secrets.token_hex(5)
@@ -260,9 +270,15 @@ def _verify_service(metadata: dict[str, Any], members: list[tarfile.TarInfo], vo
     if metadata["kind"] == "postgres":
         command.extend(["--env", f"PGDATA={_postgres_data_path(members)}", image, "postgres"])
     else:
+        appendonly = "yes" if _redis_uses_appendonly(members) else "no"
         command.extend(
-            [image, "redis-server", "--bind", "127.0.0.1", "--protected-mode", "yes", "--port", "6379"]
+            [
+                image, "redis-server", "--bind", "127.0.0.1", "--protected-mode", "yes", "--port", "6379",
+                "--appendonly", appendonly,
+            ]
         )
+        if appendonly == "yes":
+            command.extend(["--aof-load-truncated", "no"])
 
     _run(command, timeout=timeout)
     deadline = time.monotonic() + min(timeout, 120)
@@ -287,7 +303,7 @@ def _verify_service(metadata: dict[str, Any], members: list[tarfile.TarInfo], vo
             check=False,
         )
         subprocess.run(
-            ["docker", "rm", service],
+            ["docker", "rm", "--volumes", service],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=30,

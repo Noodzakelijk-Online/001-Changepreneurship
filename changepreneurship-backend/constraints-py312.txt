@@ -54,7 +54,7 @@ markupsafe==3.0.4
 mdurl==0.1.2
 msgpack==1.2.3
 openai==3.35.1
-opentelemetry-api==1.45.1
+opentelemetry-api==1.45.2
 ordered-set==4.1.0
 packageurl-python==0.17.6
 packaging==26.3

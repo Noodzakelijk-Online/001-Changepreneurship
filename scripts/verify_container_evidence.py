@@ -134,9 +134,33 @@ def inventory_for(root, revision):
         require((root / name).read_bytes().replace(b"\r\n", b"\n") == data,
                 f"Inventory input differs from requested revision: {name}")
         inventory["input_hashes"][name] = hashlib.sha256(data).hexdigest()
-    kinds = [item["kind"] for item in inventory["images"]]
-    require(len(kinds) == 17 and kinds.count("built") == 5 and kinds.count("source") == 12,
-            "Inventory changed from 17 (5 built + 12 source); review verifier policy")
+    built = [item["role"] for item in inventory["images"] if item["kind"] == "built"]
+    sources = [item["role"] for item in inventory["images"] if item["kind"] == "source"]
+    clamav_is_built = "clamav-runtime" in built
+    toolchain_roles = {"frontend-node-toolchain", "playwright-node-toolchain"}
+    built_toolchains = toolchain_roles.intersection(built)
+    source_node_count = sum(role == "source-node" or role.startswith("source-node-") for role in sources)
+    require((built_toolchains == toolchain_roles and source_node_count == 0)
+            or (not built_toolchains and source_node_count == 2),
+            "Inventory must cover both Node toolchains")
+    postgres_is_built = "postgres-runtime" in built
+    require(("source-postgres" in sources) != postgres_is_built,
+            "Inventory must cover PostgreSQL as a built image or a pinned source")
+    python_is_built = "backend-python-toolchain" in built
+    require(("source-python" in sources) != python_is_built,
+            "Inventory must cover Python as a built toolchain or a pinned source")
+    caddy_is_built = "caddy-runtime" in built
+    require(("source-caddy" in sources) != caddy_is_built,
+            "Inventory must cover Caddy as a built image or a pinned source")
+    redisinsight_is_built = "redisinsight-runtime" in built
+    require(("source-redisinsight" in sources) != redisinsight_is_built,
+            "Inventory must cover Redis Insight as a built image or a pinned source")
+    local_runtime_count = sum((clamav_is_built, postgres_is_built, python_is_built,
+                               caddy_is_built, redisinsight_is_built))
+    built_count = 5 + local_runtime_count + len(built_toolchains)
+    require(len(inventory["images"]) == 17 and len(built) == built_count
+            and len(sources) == 17 - built_count and (("source-clamav" in sources) != clamav_is_built),
+            "Inventory must cover 17 roles with ClamAV as a built image or a pinned source")
     return inventory
 
 
@@ -400,7 +424,37 @@ def receipt_evidence(base, entry, stage, bundle, db_hash, now):
     return start, end
 
 
-def report_evidence(report, config_id, start, end, *, gate=False):
+def _versioned_caddy_root(result, packages, root, reference, built_version):
+    """Recognize Trivy's Caddy executable row through its pinned Go module."""
+    pin = re.fullmatch(r"caddy:([0-9]+\.[0-9]+\.[0-9]+)-alpine@sha256:[0-9a-f]{64}", reference or "")
+    if (result["Type"], result["Class"], result["Target"]) != ("gobinary", "lang-pkgs", "usr/bin/caddy"):
+        return False
+    if built_version is not None and reference is None and re.fullmatch(r"v2\.\d+\.\d+", built_version):
+        root_name, version = "local.changepreneurship/caddy", built_version
+    elif built_version is None and pin:
+        root_name, version = "caddy", f"v{pin[1]}"
+    else:
+        return False
+    module = "github.com/caddyserver/caddy/v2"
+    identity = f"{module}@{version}"
+    links = root.get("DependsOn")
+    layer = root.get("Layer")
+    identifier = root.get("Identifier")
+    if ("Version" in root or root.get("ID") != root_name or root["Name"] != root_name
+            or root.get("Relationship") != "root" or root.get("AnalyzedBy") != "gobinary"
+            or not isinstance(identifier, dict) or identifier.get("PURL") != f"pkg:golang/{root_name}"
+            or not isinstance(links, list) or links.count(identity) != 1
+            or not isinstance(layer, dict) or not layer.get("Digest") or not layer.get("DiffID")):
+        return False
+    return sum(
+        row.get("ID") == identity and row["Name"] == module and row.get("Version") == version
+        and row.get("AnalyzedBy") == "gobinary" and row.get("Layer") == layer
+        and isinstance(row.get("Identifier"), dict) and row["Identifier"].get("PURL") == f"pkg:golang/{identity}"
+        for row in packages
+    ) == 1
+
+
+def report_evidence(report, config_id, start, end, *, gate=False, reference=None, caddy_module_version=None):
     require(isinstance(report, dict) and report.get("SchemaVersion") == 2
             and report.get("Trivy", {}).get("Version") == TRIVY_VERSION
             and report.get("ArtifactType") == "container_image"
@@ -423,9 +477,12 @@ def report_evidence(report, config_id, start, end, *, gate=False):
                 and result.get("Class") in ("os-pkgs", "lang-pkgs"), "Invalid package result")
         packages = result.get("Packages")
         require(isinstance(packages, list) and packages, "Missing/empty Packages is not a package scan")
-        require(all(isinstance(p, dict) and p.get("Name") and p.get("Version") for p in packages),
+        require(all(isinstance(p, dict) and p.get("Name") for p in packages), "Malformed package inventory")
+        versionless = [package for package in packages if not package.get("Version")]
+        require(not versionless or len(versionless) == 1
+                and _versioned_caddy_root(result, packages, versionless[0], reference, caddy_module_version),
                 "Malformed package inventory")
-        package_count += len(packages)
+        package_count += len(packages) - len(versionless)
         require(not result.get("ExperimentalModifiedFindings"), "Suppressed/modified findings are not allowed")
         # Upstream 0.76 uses `omitempty`: omission is legitimate ONLY after the
         # validated execution envelope above. Null/malformed arrays are not.
@@ -504,7 +561,10 @@ def verify_bundle(root, bundle_path, revision, *, now=None, max_age_hours=24):
 
 def _verify_bundle(root, bundle_path, revision, *, now=None, max_age_hours=24):
     now = now or datetime.now(timezone.utc)
-    base, bundle, _, db_hash, configs = prepared_evidence(root, Path(bundle_path), revision, now, max_age_hours)
+    base, bundle, inventory, db_hash, configs = prepared_evidence(root, Path(bundle_path), revision, now, max_age_hours)
+    references = {image["role"]: image["reference"] for image in inventory["images"] if image["kind"] == "source"}
+    caddy_versions = {image["role"]: image["caddy_module_version"] for image in inventory["images"]
+                      if image["role"] == "caddy-runtime"}
     execution = bundle.get("execution", {})
     require(execution.get("status") == "complete" and re.fullmatch(r"[0-9a-f]{32}", execution.get("attempt_id", "")),
             "No completed full-inventory execution attempt")
@@ -528,8 +588,10 @@ def _verify_bundle(root, bundle_path, revision, *, now=None, max_age_hours=24):
         require(times["raw"][1] <= times["gate"][0] and times["gate"][1] <= times["sbom"][0],
                 "Execution stages are not ordered raw -> gate -> SBOM")
         config = configs[entry["role"]]
-        raw = report_evidence(reports["raw"], config, *times["raw"])
-        gated = report_evidence(reports["gate"], config, *times["gate"], gate=True)
+        reference = references.get(entry["role"])
+        caddy_version = caddy_versions.get(entry["role"])
+        raw = report_evidence(reports["raw"], config, *times["raw"], reference=reference, caddy_module_version=caddy_version)
+        gated = report_evidence(reports["gate"], config, *times["gate"], gate=True, reference=reference, caddy_module_version=caddy_version)
         for key in ("ReportID", "CreatedAt", "ArtifactID", "ArtifactName", "Metadata"):
             require(reports["raw"][key] == reports["gate"][key], "Gate report differs from raw identity")
         high = [v for v in raw if v["Severity"] in {"HIGH", "CRITICAL"}]

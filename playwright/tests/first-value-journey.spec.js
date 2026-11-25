@@ -122,6 +122,7 @@ for (const width of [390, 768, 1440]) {
       await dialog.locator('input[name="email"]').fill(`${username}@example.test`)
       await dialog.locator('input[name="password"]').fill(password)
       await dialog.locator('input[name="confirmPassword"]').fill(password)
+      await dialog.getByRole('checkbox', { name: 'I accept the Terms of Service and acknowledge the Privacy Notice.' }).check()
       const registered = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/register' && response.request().method() === 'POST')
       await dialog.getByRole('button', { name: 'Create account', exact: true }).click()
       const registration = await registered
@@ -220,7 +221,9 @@ for (const width of [390, 768, 1440]) {
       await page.goto('/login')
       await page.getByLabel('Username or Email', { exact: true }).fill(username)
       await page.getByLabel('Password', { exact: true }).fill(password)
+      const signedIn = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/login' && response.request().method() === 'POST')
       await page.getByRole('button', { name: 'Sign In', exact: true }).click()
+      expect((await signedIn).ok()).toBe(true)
       await expect(page).toHaveURL(/\/dashboard$/)
       await expect(page.locator('.cp-next-step a')).toBeVisible()
       await expect(page.locator('#dashboard-next-title')).not.toHaveText('We are checking your progress')
