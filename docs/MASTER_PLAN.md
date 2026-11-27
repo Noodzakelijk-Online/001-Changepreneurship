@@ -117,6 +117,7 @@ Changepreneurship serves anyone moving from wanting to build a **company OR Dutc
 * **Excluded / High-Caution Use Cases:** Users seeking guaranteed funding, get-rich-quick schemes, fabricated customer validation, evasion of legal/tax obligations, harmful/illegal businesses, or an AI that replaces founder agency. High-stakes medical, financial, legal, immigration, securities, childcare, food-safety, transport, controlled-goods, gambling, or employment-screening workflows trigger deterministic `Refer` / `Pause` blockers for qualified human specialists.
 
 **Jobs-to-be-Done (JTBD):**
+
 * *Founder / Stichting Functional Job:* "When I am serious about turning an idea or civic mission into a viable company or *stichting* but feel stuck on what matters now, diagnose my real bottleneck, build and math-check concrete launch drafts, help me execute one safe real-world validation step, and show me how the result changes my plan."
 * *Founder Emotional & Social Job:* Replace isolation and analysis paralysis (*"door de bomen het bos niet meer zien"*) with calm, honest momentum; present coherent, evidence-backed artifacts (`Startup Blueprint` / *ANBI beleidsplan*) to cofounders, boards, banks, subsidy bodies, or pilots without misrepresenting assumptions as traction.
 * *Institutional Buyer Job:* Give every cohort participant structured, continuous guidance between sessions while giving program facilitators an ethical, privacy-respecting overview of activation, evidence quality, safeguarding flags, and action outcomes—without exposing private founder reflections by default.
@@ -182,6 +183,7 @@ $$\text{Customer Charge (excl. VAT)} = \left(\sum_{c \in \text{workflow}} \text{
   3. **Support, safeguarding & unbillable deterministic operations + refunds/chargebacks/fraud:** `~5%–6%` in Year 1 declining toward `~3%–4%` by Year 5.
   4. **App Store & Google OAuth CASA Gates:** Web-first SPA pays **`EUR 0`** to Apple App Store (`$99/yr` / `~EUR 91`) or Google Play (`$25` / `~EUR 23`). When **v1.1+ Gmail OAuth 2.0 (`F-08` / `#187`)** ships using restricted scopes, annual **Google OAuth CASA Tier 2/3 verification (`~EUR 500–4,500/yr` `[RA]`)** is explicitly budgeted inside Security/Ops OpEx (`EUR 100k -> 500k`) before production enablement.
   Net result: **Blended Gross Margin = `48.0%` (Year 1) rising toward `53.0%` (Year 5)**. (Earlier `65%` gross margin aspirations were mathematically infeasible under a `2.5x` token cap and were formally retired.)
+
 * **100% Commission-Free Referrals (`Q3: Y`):** Referrals to Dutch accountants, legal clinics, IP specialists, mentors, or wellbeing/debt services carry **0% referral commission or kickback**. Revenue comes strictly from the `2.5x` metered compute formula.
 
 ### 4.2 Five-Year Base-Case Financial Plan, FTE Schedule & Funnel Math (`[Planning Hypothesis]`)
@@ -228,6 +230,7 @@ All financial figures below are preserved verbatim from `Changepreneurship | Fin
 ### 4.3 Three-Year Scenario Sensitivity, 24-Month Cash Ramp & LLM Deflation Stress Test (`[Planning Hypothesis]`)
 
 No modeled scenario reaches EBITDA break-even within the first three years. Sensitivity drivers (`Assumptions` & `Scenarios` tabs):
+
 * **Downside:** `0.6x` active users, `0.75x` token spend/user, `+5.0pp` Other COGS, `1.0x` OpEx, `1-year` institutional volume lag.
 * **Upside:** `1.4x` active users, `1.1x` token spend/user, `-2.0pp` Other COGS, `1.1x` OpEx, `0` institutional lag.
 * **Three-Year Cash Assumptions:** Capex `EUR 15,000 / 10,000 / 10,000`; year-end working-capital/timing buffer `EUR 25,000 / 35,000 / 50,000`; OpEx reserve = `3 months` (`25%` of annual OpEx); `Years 4–5` capex and cash buffers deliberately unmodeled (`do not extrapolate`).
@@ -335,6 +338,7 @@ Changepreneurship is engineered around an inspectable, state-driven Venture Oper
    - *Order 4:* Contradictory facts/goals -> `Clarify` (and `[FEAT-VB-04]` cross-component math checker) before advancing.
    - *Orders 5–9:* Idea/problem clarity (`Deepen`) -> Market demand/evidence (`Validate`) -> Business model/ops (`Resolve weakness`) -> Support gap (`Mentor`/`Refer` commission-free) -> Communication/acceleration (`Continue`/`Accelerate`).
    The intake issues one of **12 route decisions** (`Continue`, `Clarify`, `Deepen`, `Validate`, `Pause`, `Stabilize`, `Refer`, `Mentor`, `Pivot`, `Stop`, `Accelerate`, `Reassess`) and automatically triggers `Reassess` after **28 days of inactivity** (`#189`) or material input changes.
+
 4. **Seven-Phase Evidence-Gated Journey & Cascade Re-Evaluation:** As founders progress beyond the 15-minute diagnostic, `PhaseGateEvaluator` enforces sequential gating defined in `PHASE_GATE_MATRIX.md` and `canonical_state_contract.md`:
    - *Phase 1 (Self-Discovery, 7/7 Qs)* -> `FounderReadinessProfile` (`is_latest=True`).
    - *Phase 2 (Idea Discovery, 8/8 Qs)* -> `VentureRecord` (`problem_statement`, `target_user_hypothesis`, `value_proposition`, `entity_track`).
@@ -344,6 +348,7 @@ Changepreneurship is engineered around an inspectable, state-driven Venture Oper
    - *Phase 6 (Business Development, 3/3 Qs)* -> `VentureEnvironment` (`APPROVED`, not invalidated, with `decision`).
    - *Phase 7 (Business Prototype Testing, 3/3 Qs)* -> `PrototypeTestResult` (`scale_readiness` + `SCALE/PIVOT/PAUSE/STOP/CONTINUE`) -> graduates via `[FEAT-VOS-03]` Launch-Readiness Handover cleanly before post-launch ERP/bookkeeping (`019-FAB`).
    Crucially, `DRAFT_COMPLETE` (form 100% filled without validating evidence/deliverable approval) **never** unlocks Phase N+1. If upstream evidence expires (`stale_at`, default 180 days) or changes materially, `VentureStateService` marks downstream deliverables `STALE` or `INVALIDATED`, writes an immutable `PhaseInvalidationLog` row, and requires upstream gate restoration without silently deleting work (`#205`).
+
 5. **The Trusted Action Loop & Approved Email Wedge (Wedge Step 2):** `UserActionService` connects `VentureState.next_required_action` into `/action-center`:
    - *Propose & Preview:* System proposes an outreach email or interview invitation (or user logs an action). Preview shows exact recipient, subject, body, `content_hash`, estimated provider token cost `x 2.5`, max debit cap, and expected learning effect.
    - *Explicit Approval:* User must review and pass `acknowledged_content_hash` (`ACTION_PAYLOAD_ACKNOWLEDGEMENT_REQUIRED` guard) and, for high-consequence steps, `CommitmentConfirmationRequired` disclosure (`COMMITMENT_DISCLOSURE_VERSION`).
