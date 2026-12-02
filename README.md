@@ -20,6 +20,8 @@
 
 ## Documentation & Single Source of Truth
 
+- **Repository Wiki Documentation:** [docs/wiki/README.md](docs/wiki/README.md)
+
 - **Canonical Master Plan & Technical Spec:** [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md) (mirrored on [Google Drive](https://docs.google.com/document/d/1JAzo2_4-bmlCtTN88pnzmV0ZP24aHb0MKgrGjMA-j0Q/edit?usp=drivesdk))
 
 [Feature checklist](dev/FEATURES.md) · [Test reports](dev/TEST-RESULTS.md)
