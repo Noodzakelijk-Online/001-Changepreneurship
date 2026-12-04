@@ -16,6 +16,7 @@ import { useI18n } from '../../contexts/I18nContext.jsx'
 import UnsavedDraftGuard from '../layout/UnsavedDraftGuard.jsx'
 import './guidedAssessment.css'
 import './phase1Guided.css'
+import AssessmentContextPanel from './AssessmentContextPanel.jsx'
 import apiService from '../../services/api'
 import { readinessStatusLabel } from '../../lib/readinessStatus.js'
 import { phase1Progress, phase1QuestionGroups, phase1ResultDestination, phase1ReviewAnswer } from './phase1GuidedExperience.js'
@@ -918,6 +919,7 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
         {routingDecision && !routingDismissed && <RoutingDecisionCard decision={routingDecision} onDismiss={() => setRoutingDismissed(true)} />}
         {error && <div role="alert" className="cp-phase1-error"><AlertTriangle size={20} aria-hidden="true" /><p>{error}</p></div>}
       </div>
+      <AssessmentContextPanel phaseNumber={1} answered={progress.answered} total={progress.total} wholeAssessment />
       <footer className="cp-guided-footer">
         <div className="cp-guided-save-area"><div className="cp-guided-save"><Cloud size={24} aria-hidden="true" /><div><strong>{loading ? (nl ? 'Bezig met opslaan' : 'Saving') : (nl ? 'Nog niet definitief opgeslagen' : 'Not finally saved yet')}</strong><p role="status">{loading ? (nl ? 'Je antwoorden en profiel worden samen verwerkt.' : 'Your answers and profile are being processed together.') : (nl ? 'Je antwoorden blijven hier staan. We slaan ze na jouw controle op.' : 'Your answers stay here. We save them after your review.')}</p></div></div>{!reviewing && !isPhase1StepAnswered(current, formData) && <p id="phase1-required" className="cp-guided-blocked">{nl ? 'Beantwoord deze vraag voordat je verdergaat.' : 'Answer this question before continuing.'}</p>}</div>
         <div className="cp-guided-navigation"><button className="cp-guided-button cp-guided-button-secondary" type="button" disabled={busy || (!reviewing && step === 0)} onClick={() => reviewing ? setReviewing(false) : visitQuestion(step - 1)}><ArrowLeft size={18} aria-hidden="true" />{nl ? 'Vorige' : 'Previous'}</button>

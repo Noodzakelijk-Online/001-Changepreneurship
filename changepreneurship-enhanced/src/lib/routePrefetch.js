@@ -6,6 +6,7 @@
 import apiService from '../services/api.js';
 
 const PREFETCH_MAP = {
+  '/venture-map': () => import('../pages/VentureMatrixPage.jsx'),
   '/dashboard': () => import('../components/dashboard/UnifiedDashboard'),
   '/assessment': () => import('../components/assessment/Phase1Form'),
   '/venture-profile': () => import('../pages/VentureProfilePage.jsx'),

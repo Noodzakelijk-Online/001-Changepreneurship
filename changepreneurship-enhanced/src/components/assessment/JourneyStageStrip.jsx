@@ -5,8 +5,13 @@ import { journeyStages, presentJourneyStage } from '../../lib/journeyPresentatio
 
 export default function JourneyStageStrip({ selected, gates, onSelect, onBack }) {
   const { locale } = useI18n()
+  const selectedIndex = journeyStages.findIndex(stage => stage.id === selected)
+  const current = selectedIndex >= 0 ? presentJourneyStage(journeyStages[selectedIndex], gates, locale) : null
   return <div className="cp-stage-strip-wrap">
-    <button className="cp-text-action" type="button" onClick={onBack}><ArrowLeft size={17} />{displayText(locale, 'Terug naar mijn route', 'Back to my journey')}</button>
+    <div className="cp-assessment-heading">
+      <div><p className="cp-eyebrow">ASSESSMENT {String(selectedIndex + 1).padStart(2, '0')} / 07</p><h1>{current?.title}</h1><p>{current?.outcome}</p></div>
+      <div className="cp-assessment-heading-actions"><span className="cp-assessment-state" data-state={current?.state}>{current?.statusLabel}</span><button className="cp-text-action" type="button" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" />{displayText(locale, 'Alle assessments', 'All assessments')}</button></div>
+    </div>
     <nav className="cp-stage-strip" aria-label={displayText(locale, 'Stappen in je route', 'Journey stages')}>
       {journeyStages.map((stage,index) => {
         const item = presentJourneyStage(stage,gates,locale)

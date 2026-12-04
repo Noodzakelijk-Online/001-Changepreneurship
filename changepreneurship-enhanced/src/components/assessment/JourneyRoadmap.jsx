@@ -31,21 +31,21 @@ export default function JourneyOverview({ onSelect, notice }) {
   const { locale } = useI18n()
   const { phaseGates, nextAction, gatesLoading, refresh } = useVentureState()
   const count = validatedJourneyCount(phaseGates)
-  const next = nextJourneyStage(phaseGates)
+  const next = nextJourneyStage(phaseGates, locale)
   const route = resolveActionPath(nextAction, null)
   const loaded = Object.keys(phaseGates).length > 0
   return <div className="cp-page cp-journey-page">
     {notice}
-    <header className="cp-page-heading"><div><h1>{displayText(locale, 'Bouw je venture, stap voor stap.', 'Build your venture, step by step.')}</h1><p>{displayText(locale, 'Je hoeft niet alles tegelijk te weten. Begin bij de stap die nu past.', 'You do not need every answer at once. Start with the step that fits now.')}</p></div></header>
+    <header className="cp-page-heading"><div><p className="cp-eyebrow">{displayText(locale, 'JE VENTUREROUTE', 'YOUR VENTURE JOURNEY')}</p><h1>{displayText(locale, 'Zeven assessments. Eén verbonden venture.', 'Seven assessments. One connected venture.')}</h1><p>{displayText(locale, 'Open een assessment om verder te werken of te zien wat nodig is om het te ontgrendelen.', 'Open an assessment to continue or see what is needed to unlock it.')}</p></div></header>
     <div className="cp-journey-layout">
       <section className="cp-panel cp-route-panel" aria-labelledby="journey-route-title">
-        <div className="cp-section-heading"><h2 id="journey-route-title">{displayText(locale, 'Jouw route', 'Your journey')}</h2><span>{count}/7 {displayText(locale, 'onderbouwd', 'validated')}</span></div>
+        <div className="cp-section-heading"><h2 id="journey-route-title">{displayText(locale, 'De zeven assessments', 'The seven assessments')}</h2><span>{loaded ? count : '—'}/7 {displayText(locale, 'onderbouwd', 'validated')}</span></div>
         <JourneyRoadmap gates={phaseGates} onSelect={onSelect} />
       </section>
       <aside className="cp-journey-aside">
         <section className="cp-next-step">
           <p className="cp-next-label">{displayText(locale, 'Je volgende stap', 'Your next step')}</p>
-          <h2>{nextAction ? dashboardNextActionLabel(nextAction, locale) : (next ? displayText(locale, next.nl, next.en) : displayText(locale, 'Neem je voortgang door', 'Review your progress'))}</h2>
+          <h2>{nextAction ? dashboardNextActionLabel(nextAction, locale) : (next ? next.title : displayText(locale, 'Neem je voortgang door', 'Review your progress'))}</h2>
           <p>{displayText(locale, 'Antwoorden geven richting. Bewijs helpt je onderbouwd verder.', 'Your answers give direction. Evidence helps you move forward with confidence.')}</p>
           {route ? <Link to={route} className="cp-action cp-action-on-navy">{displayText(locale, 'Ga naar de volgende stap', 'Go to the next step')}<ArrowRight size={18} /></Link>
             : next && <button type="button" className="cp-action cp-action-on-navy" onClick={() => onSelect(next.id)}>{displayText(locale, 'Verder met mijn route', 'Continue my journey')}<ArrowRight size={18} /></button>}

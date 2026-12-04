@@ -4,12 +4,14 @@ import { Bell, ChevronRight } from 'lucide-react'
 import { useI18n } from '../../contexts/I18nContext.jsx'
 import { actionNavigation, accountNavigation, displayText, experienceRoute, pathMatches } from '../../lib/experienceNavigation.js'
 import { prefetchRoute } from '../../lib/routePrefetch.js'
+import { PHASES, slugToPhaseId } from '../../lib/assessmentPhases.js'
 
 export default function WorkspaceHeader() {
   const { pathname } = useLocation()
   const { locale, setLocale } = useI18n()
   const previousPath = useRef(pathname)
   const title = experienceRoute(pathname, locale)
+  const phaseIndex = pathname.startsWith('/assessment/') ? PHASES.findIndex(phase => phase.id === slugToPhaseId(pathname.split('/')[2])) : -1
   const tabs = actionNavigation.some(item => pathMatches(pathname, item.path)) ? actionNavigation
     : accountNavigation.some(item => pathMatches(pathname, item.path)) ? accountNavigation : []
 
@@ -23,13 +25,15 @@ export default function WorkspaceHeader() {
   }, [pathname, title])
 
   return <>
-    <header className="cp-workspace-header">
-      <nav aria-label={displayText(locale, 'Je bent hier', 'You are here')} className="cp-breadcrumb">
+    <header className={"cp-workspace-header" + (pathname === "/venture-map" ? " cp-matrix-global-header" : "")}>
+      {pathname === '/venture-map' ? <div id="matrix-workspace-toolbar" /> : <nav aria-label={displayText(locale, 'Je bent hier', 'You are here')} className="cp-breadcrumb">
         <Link to="/dashboard" onMouseEnter={() => prefetchRoute('/dashboard')} onFocus={() => prefetchRoute('/dashboard')}>{displayText(locale, 'Werkruimte', 'Workspace')}</Link>
         <ChevronRight aria-hidden="true" size={14} />
+        {phaseIndex >= 0 && <><Link to="/assessment">{displayText(locale, 'Assessments', 'Assessments')}</Link><ChevronRight aria-hidden="true" size={14} /></>}
         <span aria-current="page">{title}</span>
-      </nav>
+      </nav>}
       <div className="cp-workspace-controls">
+        {phaseIndex >= 0 && <span className="cp-workspace-phase">{String(phaseIndex + 1).padStart(2, '0')} / 07</span>}
         <label className="cp-language-control">
           <span className="sr-only">{displayText(locale, 'Taal', 'Language')}</span>
           <select value={locale} onChange={event => setLocale(event.target.value)}>

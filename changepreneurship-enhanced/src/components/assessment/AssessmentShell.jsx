@@ -11,6 +11,7 @@ import { assessmentQuestionPresentation, assessmentSectionTitle } from './assess
 
 import { adjacentSectionPosition, guidedAdvanceState, normalizeRanking, moveRankingItem, resolveQuestionIndex, sectionAnswerSummary, visibleQuestions } from './guidedNavigation.js'
 import './guidedAssessment.css'
+import AssessmentContextPanel from './AssessmentContextPanel.jsx'
 
 const EMPTY_RESPONSE = Object.freeze({})
 
@@ -599,6 +600,7 @@ const AssessmentShell = ({
             <details className="cp-guided-question-jump"><summary>{nl ? sectionSummary.answered + ' van ' + sectionSummary.count + ' antwoorden ingevuld' : sectionSummary.answered + ' of ' + sectionSummary.count + ' answers entered'}</summary><div>{questions.map((question, index) => <button key={question.id} type="button" aria-current={index === questionIndex ? 'step' : undefined} className="cp-guided-question-number" aria-label={t('assessment.shell.questionNumber', { number: index + 1 }) + ': ' + assessmentQuestionPresentation(phaseNumber, question, locale).question} onClick={() => goToPosition({ sectionId: currentSection, index })}>{isAssessmentQuestionComplete(question, sectionResponse[question.id]) ? <Check size={17} aria-hidden="true" /> : index + 1}</button>)}</div></details>
           </> : <p role="status">{nl ? 'Dit onderdeel is nog niet beschikbaar. Kies een onderdeel uit het overzicht.' : 'This section is not available yet. Choose a section from the overview.'}</p>}
         </div>
+        <AssessmentContextPanel phaseNumber={phaseNumber} answered={sectionSummary.answered} total={sectionSummary.count} />
         <footer className="cp-guided-footer">
           <div className="cp-guided-save-area">
             <div className="cp-guided-save"><Cloud size={24} aria-hidden="true" /><div><strong>{nl ? 'Opslagstatus' : 'Save status'}</strong><SaveStatus saveState={saveState} onRetrySave={onRetrySave} /></div></div>

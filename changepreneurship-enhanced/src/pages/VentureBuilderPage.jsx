@@ -18,6 +18,7 @@ import { applyComposedDraft, applyCoverageToDraft, createComponentDrafts, draftF
 import { applyConnectionsToAnalysis } from '../lib/componentConnections'
 import { INDUSTRY_COMPONENT_PRESENTATION } from '../lib/industryModulesCopy.js'
 import './VentureBuilderPage.css'
+import { Link, useSearchParams } from 'react-router'
 
 const COPY = {
   nl: {
@@ -145,6 +146,9 @@ function ResultPanel({ result, pending, copy, componentId, locale, discoveryKind
 }
 
 function BuilderWorkspace() {
+  const [searchParams] = useSearchParams()
+  const requestedComponent = searchParams.get('component')
+  const appliedComponentRequest = useRef(requestedComponent)
   const { locale } = useI18n()
   const copy = locale === 'nl' ? COPY.nl : COPY.en
   const [catalogue, setCatalogue] = useState(() => {
@@ -157,12 +161,9 @@ function BuilderWorkspace() {
   })
   const [selectedId, setSelectedId] = useState(() => {
     const cached = apiService.peekCache?.('/v1/venture-builder/components')
-    return cached?.success && isBuilderCatalogue(cached.data) ? cached.data.components[0]?.id || null : null
+    return cached?.success && isBuilderCatalogue(cached.data) ? cached.data.components.find(component => component.id === requestedComponent)?.id || cached.data.components[0]?.id || null : null
   })
-  const [selectedDomain, setSelectedDomain] = useState(() => {
-    const cached = apiService.peekCache?.('/v1/venture-builder/components')
-    return cached?.success && isBuilderCatalogue(cached.data) ? cached.data.components[0]?.phase || '' : ''
-  })
+  const [selectedDomain, setSelectedDomain] = useState('')
   const [query, setQuery] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [drafts, setDrafts] = useState({})
@@ -210,15 +211,14 @@ function BuilderWorkspace() {
         setCatalogue(response.data)
         setNextFocusId(response.data.summary?.next_focus || null)
         setDrafts(current => Object.keys(current).length ? reconcileComponentDrafts(current, response.data.components) : createComponentDrafts(response.data.components))
-        setSelectedId(current => current || first?.id || null)
-        setSelectedDomain(current => current || first?.phase || '')
+        setSelectedId(current => current || response.data.components.find(component => component.id === requestedComponent)?.id || first?.id || null)
       } else if (!catalogueRef.current) {
         setLoadError(response.error || 'unavailable')
       }
       setLoading(false)
     })
     return () => controller.abort()
-  }, [loadAttempt])
+  }, [loadAttempt, requestedComponent])
 
   const selected = useMemo(() => localizeComponent(catalogue?.components.find(component => component.id === selectedId) || null), [catalogue, selectedId, localizeComponent])
   const suggestedComponent = useMemo(() => localizeComponent(getSuggestedComponent(catalogue?.components, nextFocusId, selectedId)), [catalogue, nextFocusId, selectedId, localizeComponent])
@@ -247,6 +247,16 @@ function BuilderWorkspace() {
     window.addEventListener('beforeunload', warnBeforeLeaving)
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving)
   }, [hasUnsaved])
+
+  useEffect(() => {
+    if (appliedComponentRequest.current === requestedComponent || navigationPaused || !catalogue) return
+    appliedComponentRequest.current = requestedComponent
+    const requested = catalogue.components.find(component => component.id === requestedComponent)
+    if (!requested) return
+    formRevision.current += 1
+    setSelectedId(requested.id)
+    setPageNotice('')
+  }, [requestedComponent, catalogue, navigationPaused])
 
   const selectComponent = component => {
     if (navigationPaused || !component) return
@@ -344,7 +354,7 @@ function BuilderWorkspace() {
   if (loadError && !catalogue) return <section className="cp-builder cp-builder-unavailable"><AlertTriangle aria-hidden="true" /><h1>{copy.loadError}</h1>{loadError !== 'unavailable' && <p role="alert">{loadError}</p>}<button className="cp-builder-button" type="button" onClick={() => setLoadAttempt(current => current + 1)}>{copy.retry}</button></section>
   return <div className="cp-builder" data-testid="venture-builder-page">
     <UnsavedDraftGuard when={hasUnsaved || operationPending} busy={operationPending} />
-    <header className="cp-builder-header"><div><h1>{copy.title}</h1><p>{copy.subtitle}</p></div><button className="cp-builder-button cp-builder-button-secondary" type="button" onClick={refreshCatalogue} disabled={navigationPaused}><RefreshCw className={refreshing ? 'cp-builder-spinner' : ''} aria-hidden="true" />{refreshing ? copy.refreshing : copy.refresh}</button></header>
+    <header className="cp-builder-header"><div><Link className="cp-builder-matrix-back" to={'/venture-map?component=' + encodeURIComponent(selectedId || 'venture_identity')}>{locale === 'nl' ? '← Terug naar venturematrix' : '← Back to venture matrix'}</Link><h1>{copy.title}</h1><p>{copy.subtitle}</p></div><button className="cp-builder-button cp-builder-button-secondary" type="button" onClick={refreshCatalogue} disabled={navigationPaused}><RefreshCw className={refreshing ? 'cp-builder-spinner' : ''} aria-hidden="true" />{refreshing ? copy.refreshing : copy.refresh}</button></header>
     {loadError && <p className="cp-builder-error" role="alert">{loadError === 'unavailable' ? copy.loadError : loadError}</p>}
     {pageNotice && <p className="cp-builder-notice" role="status">{copy.notices[pageNotice]}</p>}
     {unsavedCount > 0 && <p className="cp-builder-draft-notice"><span className="cp-builder-draft-dot" aria-hidden="true" />{copy.pageDrafts(unsavedCount)} <span>{copy.localOnly}</span></p>}
@@ -361,6 +371,7 @@ function BuilderWorkspace() {
     <div id="builder-panel-components" role="tabpanel" aria-labelledby="builder-tab-components" hidden={activeTab !== 'components'}>
       {catalogue?.components.length ? <div className="cp-builder-layout">
         <aside className="cp-builder-chooser" aria-label={copy.choose}>
+          <div className="cp-component-index-heading"><h2>{locale === 'nl' ? 'Componentenindex' : 'Component index'}</h2><span>{catalogue.components.length}</span></div>
           <div id="builder-component-filters" className={`cp-builder-filter-controls ${filtersOpen ? 'is-open' : ''}`}><label className="cp-builder-field-label" htmlFor="builder-domain">{copy.domain}</label><select id="builder-domain" className="cp-builder-select" value={selectedDomain} disabled={navigationPaused} onChange={event => setSelectedDomain(event.target.value)}><option value="">{copy.allDomains}</option>{domains.map(domain => <option key={domain} value={domain}>{domain}</option>)}</select>
             <label className="cp-builder-search"><Search aria-hidden="true" /><input aria-label={copy.search} placeholder={copy.search} type="search" value={query} disabled={navigationPaused} onChange={event => setQuery(event.target.value)} /></label></div>
           <div className="cp-builder-mobile-chooser"><label className="cp-builder-field-label" htmlFor="builder-component-mobile">{copy.component}</label><select id="builder-component-mobile" className="cp-builder-select" disabled={navigationPaused} value={mobileComponents.some(component => component.id === selectedId) ? selectedId : ''} onChange={event => selectComponent(catalogue.components.find(component => component.id === event.target.value))}><option value="" disabled>{copy.choose}</option>{mobileComponents.map(component => <option key={component.id} value={component.id}>{component.title}{isComponentDraftDirty(drafts[component.id]) ? ` — ${copy.draft}` : ''}</option>)}</select></div>

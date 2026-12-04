@@ -28,7 +28,7 @@ import ProgressMetricsWidget from './ProgressMetricsWidget.jsx' // TASK-12
 import apiService from '../../services/api'
 import { prefetchRoute } from '../../lib/routePrefetch.js'
 import { 
-  User, 
+  GitBranch, User,
   Compass, Info, CheckSquare2, ClipboardList,
   TrendingUp, 
   Calendar, 
@@ -765,8 +765,9 @@ const UnifiedDashboard = () => {
 
   if (hasData) return <div className="cp-page cp-dashboard">
     <header className="cp-page-heading">
-      <div><h1>{text('Jouw venture, stap voor stap.', 'Your venture, step by step.')}</h1><p>{text('Houd het overzicht. Werk aan wat nu belangrijk is.', 'Keep the bigger picture. Focus on what matters now.')}</p>{ventureState?.venture_name && <span className="text-sm text-muted-foreground">{ventureState.venture_name}</span>}</div>
+      <div><p className="cp-eyebrow">{text('VENTUREWERKRUIMTE', 'VENTURE WORKSPACE')}</p><h1>{ventureState?.venture_name || text('Jouw venturecockpit.', 'Your venture cockpit.')}</h1><p>{text('Zeven assessments. Verbonden componenten. Een duidelijke volgende stap.', 'Seven assessments. Connected components. A clear next step.')}</p></div>
       <div className="cp-page-actions">
+        <Link className="cp-action" to="/venture-map"><GitBranch size={17} />{text('Open venturematrix', 'Open venture matrix')}</Link>
         <button type="button" className="cp-action cp-action-secondary" onClick={refreshDashboard} disabled={loading || ventureLoading}><RefreshCw size={16} className={loading ? 'animate-spin' : ''} />{text('Vernieuwen', 'Refresh')}</button>
         <button type="button" className="cp-action cp-action-secondary" onClick={exportData} disabled={!canExport} aria-describedby={hasFailedSources ? 'dashboard-data-integrity-notice' : undefined} title={!canExport ? text('Export is beschikbaar zodra alle gegevens zijn geladen.', 'Export is unavailable until all dashboard data loads successfully.') : undefined}><Download size={16} />Export</button>
       </div>
@@ -789,11 +790,10 @@ const UnifiedDashboard = () => {
           {!gatesLoaded && !ventureLoading && <button className="cp-action cp-action-on-navy" onClick={refreshVentureState} type="button">{text('Opnieuw proberen', 'Try again')}<RefreshCw size={16} /></button>}
           <small>{text('Jij bepaalt het tempo.', 'You set the pace.')}</small>
         </section>
-        <section className="cp-principles">
-          <h2>{text('Een stevige basis', 'A strong foundation')}</h2>
-          <p><Compass size={24} aria-hidden="true" />{text('Een heldere richting', 'A clear direction')}</p>
-          <p><FileText size={24} aria-hidden="true" />{text('Keuzes met onderbouwing', 'Evidence behind your decisions')}</p>
-          <p><BarChart3 size={24} aria-hidden="true" />{text('Een concrete volgende stap', 'A concrete next step')}</p>
+        <section className="cp-cockpit-signals" aria-label={text('Actuele stand', 'Current state')}>
+          <p className="cp-eyebrow">{text('ACTUELE STAND', 'CURRENT STATE')}</p>
+          <dl><div><dt>{text('Assessments onderbouwd afgerond', 'Assessments validated')}</dt><dd>{completedPhasesCount}<small> / 7</small></dd></div><div><dt>{text('Concepten klaar voor bewijs', 'Drafts ready for evidence')}</dt><dd>{progressSummary?.draft ?? '—'}</dd></div><div><dt>{text('Bewijs ter beoordeling', 'Evidence to review')}</dt><dd>{ventureStateLoaded ? evidenceReview.total : '—'}</dd></div></dl>
+          <span>{text('Gebaseerd op je opgeslagen venturestatus.', 'From your recorded venture state.')}</span>
         </section>
       </div>
       <div className="cp-dashboard-grid">
@@ -804,7 +804,7 @@ const UnifiedDashboard = () => {
             <p>{text('Concepten zijn nog niet onderbouwd afgerond. Dit is geen voorspelling van zakelijk succes.', 'Drafts are not validated completions. This is not a prediction of business success.')}</p>
             <dl className="cp-dashboard-stage-counts"><div><dt>{text('Concept klaar', 'Draft ready')}</dt><dd>{progressSummary.draft}</dd></div><div><dt>{text('Opnieuw beoordelen', 'Needs review')}</dt><dd>{progressSummary.stale}</dd></div></dl>
           </> : <p role="status">{text('Je onderbouwde voortgang is nog niet beschikbaar. Onbekend betekent niet nul.', 'Your validated progress is not available yet. Unknown does not mean zero.')}</p>}
-          <details className="cp-dashboard-route-details"><summary>{text('Bekijk de zeven stappen', 'See the seven stages')}</summary><JourneyRoadmap gates={phaseGates} compact /></details>
+          <div className="cp-dashboard-route-details"><h3>{text('De zeven assessments', 'The seven assessments')}</h3><JourneyRoadmap gates={phaseGates} compact /></div>
           <Link className="cp-text-action" to="/assessment">{text('Open mijn route', 'Open my journey')}<ArrowRight size={17} aria-hidden="true" /></Link>
         </section>
         <section className="cp-dashboard-evidence" aria-labelledby="dashboard-evidence-title">

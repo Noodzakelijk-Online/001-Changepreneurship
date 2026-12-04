@@ -5,6 +5,41 @@ sign-out/sign-in recovery and containing-candidate checks, see
 [the 2026-09-19 release-plan entry](PRODUCT_RELEASE_PLAN.md#completion-work-and-verified-boundary--2026-09-19).
 The original overhaul evidence below retains its own dated verification boundary.
 
+## Synapse workspace — 28 November 2026
+
+The authenticated React application now applies the user's selected Synapse
+direction from `CHANGEPRENEURSHIP-SYSTEM-EXPLORER.html`. The implementation uses
+the existing routes and API contracts; the prototype's example entities are not
+application data. `src/styles/synapse.css` scopes the visual system to the
+authenticated shell.
+
+The dark primary navigation contains a contrasting assessment index with all
+seven canonical assessment names, links and gate states. Assessment breadcrumbs
+identify the selected phase. Within a form, the cool section index, neutral
+answer surface and warm context panel have different roles. On small screens,
+the section selector and seven-stage strip retain orientation; the main
+navigation remains a keyboard-accessible modal.
+
+Overview exposes all seven assessments directly alongside the server's next
+action, validated progress and evidence review counts. Components retains its
+existing editor and initially shows all areas. Its Connections & impact editor
+adds a directional reference map of the validated connections response:
+incoming references, the selected component and outgoing references. The map
+shows saved state; connections removed in a draft cannot select an unrelated
+editor row. Empty, unavailable and review-needed relationships remain explicit.
+
+Phase authority, owner-bound hydration, answer persistence, draft guards,
+connection acknowledgement and version-conflict handling remain in their
+existing owners. Entered answers and recorded connections do not establish
+validated completion or launch readiness.
+
+Verification: 1,031 frontend tests pass; lint has zero errors and four existing
+warnings in `VADashboardPage.jsx`. Browser checks with intercepted synthetic API
+fixtures cover all seven actual assessment components, the journey, overview
+and connection map at 1600, 1024 and 390px, plus keyboard navigation and locked
+phase exclusion. Compose builds all four application images with
+`docker compose build --no-cache`; generated `dist/` is not updated in Git.
+
 ## Objective
 
 Redesign the whole Changepreneurship experience: public website and sign-in,
@@ -250,3 +285,53 @@ business checks or deliverables are correct.
   recorded bundle-size warning remains a performance follow-up.
 - No account deletion, external messaging, real-data upload, permission change,
   purchase, provider invocation, or publication was performed for this overhaul.
+
+## Full Synapse matrix — 28 November 2026
+
+`/venture-map` is now a primary workspace destination. Its cool component index,
+dark relationship canvas and warm inspector implement the selected Synapse
+cross-reference model with actual application entities. The existing component
+editor remains reachable from the inspector and returns to the same selection.
+Overview includes a direct matrix entry. The seven assessments remain available
+in the main sidebar and matrix index footer.
+
+The owner-scoped, read-only `/api/v1/venture-builder/graph` projects all 44 public
+component definitions, 75 canonical dependencies and any recorded typed
+connections. Canonical dependencies are labeled defined architecture; saved
+connections retain live review states and rationale. The endpoint neither
+initializes records nor modifies component state. It excludes private framework
+routing and preserves owner/venture isolation and private/no-store responses.
+
+The default selected context separates reference basis from reverse impact.
+Whole system groups all components by their real domains, with highlighted
+selected connections. Controls include relationship and origin filters,
+searchable area index, selection trail, zoom, fit and pan buttons. A reference
+list is available on desktop and becomes the primary mobile presentation.
+Keyboard selection and deep links work without drag gestures. Unavailable
+saved targets remain explicit, without phantom nodes or fabricated relations.
+
+Verification: 1,035 frontend tests pass; lint reports no errors and the same
+four existing VA-page warnings. Backend graph, relation and architecture checks
+pass 115 tests in isolated Docker with an in-memory database. The four application
+images are rebuilt using Docker Compose without build cache. Database volumes
+are preserved.
+
+## Navigation consolidation and floating component details — 28 November 2026
+
+The matrix uses one global left rail. Its command controls share the workspace
+header, and domain navigation runs horizontally above the full-width map.
+The persistent component index and inspector columns are removed. Search and
+a component picker retain access to every component; area filters restrict the
+whole-system view, while selected context preserves cross-area references.
+
+Selecting a component opens a nonmodal floating detail card anchored near the
+interaction. Escape, outside interaction and the explicit close control dismiss
+it. Keyboard focus returns to an available trigger. It does not resize the
+map. On narrow screens, the same card is positioned above the bottom edge.
+Existing references, details and editor links remain available in the card.
+
+The global journey item retains its validated-count badge; the seven assessment
+stages remain in the journey page and horizontal stage navigation. Assessment
+section navigation and the component editor's selector also run horizontally
+on desktop. Owner, gate and draft behavior are unchanged. The updated frontend
+suite contains 1,036 passing tests; the frontend image is rebuilt without cache.

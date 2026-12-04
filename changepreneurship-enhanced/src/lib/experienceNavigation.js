@@ -1,14 +1,17 @@
 /** Founder-facing navigation; route identity is independent of display language. */
+import { getPhaseMeta, slugToPhaseId } from './assessmentPhases.js'
+
 export const displayText = (locale, nl, en) => locale === 'nl' ? nl : en
 
 export const primaryNavigation = [
   { path: '/dashboard', nl: 'Overzicht', en: 'Overview', icon: 'home', matches: ['/dashboard'] },
   { path: '/assessment', nl: 'Mijn route', en: 'My journey', icon: 'route', matches: ['/assessment', '/onboarding', '/prepare', '/welcome-back'] },
-  { path: '/venture-builder', nl: 'Componenten', en: 'Components', icon: 'layers', matches: ['/venture-builder'] },
+  { path: '/venture-map', nl: 'Venturematrix', en: 'Venture matrix', icon: 'network', matches: ['/venture-map', '/venture-builder'] },
   { path: '/action-center', nl: 'Acties & bewijs', en: 'Actions & evidence', icon: 'check', matches: ['/action-center', '/evidence-ledger', '/assumptions', '/mvp-action-review'] },
 ]
 
 export const toolNavigation = [
+  { path: '/venture-builder', nl: 'Componenteditor', en: 'Component editor', icon: 'layers' },
   { path: '/venture-profile', nl: 'Ventureprofiel', en: 'Venture profile', icon: 'profile' },
   { path: '/financial-records', nl: 'Financiële administratie', en: 'Financial records', icon: 'wallet' },
   { path: '/strategy-engine', nl: 'Richting & keuzes', en: 'Direction & decisions', icon: 'compass' },
@@ -54,6 +57,8 @@ export function navigationIsActive(item, pathname) {
   return (item.matches || [item.path]).some(path => pathMatches(pathname, path))
 }
 export function experienceRoute(pathname, locale = 'en') {
+  const phase = getPhaseMeta(slugToPhaseId(pathname.split('/')[1] === 'assessment' ? pathname.split('/')[2] : null))
+  if (phase) return displayText(locale, phase.titleNl, phase.title)
   const routes = [...actionNavigation, ...accountNavigation, ...primaryNavigation, ...toolNavigation, ...supportNavigation,
     { path: '/notifications', nl: 'Meldingen', en: 'Notifications' },
     { path: '/onboarding', nl: 'Kennismaken', en: 'Getting started' },

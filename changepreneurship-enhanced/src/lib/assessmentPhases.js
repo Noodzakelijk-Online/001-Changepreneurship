@@ -6,6 +6,7 @@ export const PHASES = [
     id: 'self_discovery',
     slug: 'self-discovery-assessment',
     title: 'Self Discovery',
+    titleNl: 'Zelfontdekking',
     landingTitle: 'Self-Discovery Assessment',
     duration: '60-90 minutes',
     category: 'Foundation & Strategy'
@@ -14,6 +15,7 @@ export const PHASES = [
     id: 'idea_discovery',
     slug: 'idea-discovery',
     title: 'Idea Discovery',
+    titleNl: 'Ideeontwikkeling',
     duration: '90-120 minutes',
     category: 'Foundation & Strategy'
   },
@@ -21,6 +23,7 @@ export const PHASES = [
     id: 'market_research',
     slug: 'market-research',
     title: 'Market Research',
+    titleNl: 'Marktonderzoek',
     duration: '2-3 weeks',
     category: 'Foundation & Strategy'
   },
@@ -28,6 +31,7 @@ export const PHASES = [
     id: 'business_pillars',
     slug: 'business-pillars-planning',
     title: 'Business Pillars',
+    titleNl: 'Ondernemingspijlers',
     landingTitle: 'Business Pillars Planning',
     duration: '1-2 weeks',
     category: 'Foundation & Strategy'
@@ -36,6 +40,7 @@ export const PHASES = [
     id: 'product_concept_testing',
     slug: 'product-concept-testing',
     title: 'Product Concept Testing',
+    titleNl: 'Productconcept testen',
     duration: '2-4 weeks',
     category: 'Implementation & Testing'
   },
@@ -43,6 +48,7 @@ export const PHASES = [
     id: 'business_development',
     slug: 'business-development',
     title: 'Business Development',
+    titleNl: 'Bedrijfsontwikkeling',
     duration: '1-2 weeks',
     category: 'Implementation & Testing'
   },
@@ -50,6 +56,7 @@ export const PHASES = [
     id: 'business_prototype_testing',
     slug: 'business-prototype-testing',
     title: 'Business Prototype Testing',
+    titleNl: 'Bedrijfsprototype testen',
     duration: '3-6 weeks',
     category: 'Implementation & Testing'
   }

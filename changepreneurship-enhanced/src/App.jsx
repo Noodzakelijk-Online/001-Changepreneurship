@@ -81,6 +81,7 @@ import NonProductionBanner from "./components/layout/NonProductionBanner.jsx";
 const VentureProfilePage = React.lazy(() => import('./pages/VentureProfilePage.jsx'));
 const ActionCenterPage = React.lazy(() => import('./pages/ActionCenterPage.jsx'));
 const StrategyEnginePage = React.lazy(() => import('./pages/StrategyEnginePage.jsx'));
+const VentureMatrixPage = React.lazy(() => import('./pages/VentureMatrixPage.jsx'));
 const VentureBuilderPage = React.lazy(() => import('./pages/VentureBuilderPage.jsx'));
 const EvidenceLedgerPage = React.lazy(() => import('./pages/EvidenceLedgerPage.jsx'));
 const GraduationPage = React.lazy(() => import('./pages/GraduationPage.jsx'));
@@ -312,7 +313,7 @@ const AssessmentPage = () => {
   // --- BLOCKED phase: show PhaseGate lock screen ---
   if (activeBlockedPhaseId) {
     return (
-      <div className="flex flex-col min-h-screen bg-background">
+      <div className="cp-assessment-page cp-assessment-locked flex flex-col min-h-screen bg-background">
         <PhaseGate
           phaseId={activeBlockedPhaseId}
           progress={phaseGates[activeBlockedPhaseId]?.progress_percentage || 0}
@@ -328,7 +329,7 @@ const AssessmentPage = () => {
   if (CurrentComponent) {
     const Icon = currentPhaseData.icon;
     return (
-      <div className="flex flex-col min-h-screen bg-background">
+      <div className="cp-assessment-page flex flex-col min-h-screen bg-background">
         <JourneyStageStrip selected={selectedPhase} gates={phaseGates} onSelect={handlePhaseSelect} onBack={handleBackToPhases} />
 
         {unknownSlug && (
@@ -529,7 +530,7 @@ function AuthenticatedLayout() {
   return (
     <OnboardingGate>
       <VentureStateProvider>
-        <div className={'cp-app-shell' + (focusedIntroduction ? ' cp-focused-introduction' : '')}>
+        <div className={'cp-app-shell cp-synapse' + (focusedIntroduction ? ' cp-focused-introduction' : '')}>
           <a className="cp-skip-link" href="#workspace-content">Skip to content / Naar de inhoud</a>
           {!focusedIntroduction && <SideNav />}
           <div id="workspace-content" role={focusedIntroduction ? undefined : 'main'} tabIndex={-1} className="cp-workspace-content">
@@ -580,6 +581,7 @@ function ApplicationRoutes() {
                 <Route path="/ai-insights" element={<AIInsightsPage />} />
                 <Route path="/ai-insights/recommendations" element={<AIInsightsPage />} />
                 <Route path="/strategy-engine" element={<StrategyEnginePage />} />
+                <Route path="/venture-map" element={<VentureMatrixPage />} />
                 <Route path="/venture-builder" element={<VentureBuilderPage />} />
                 <Route path="/evidence-ledger" element={<EvidenceLedgerPage />} />{/* Sprint E3 */}
                 <Route path="/mvp-action-review" element={

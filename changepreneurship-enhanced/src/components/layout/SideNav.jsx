@@ -8,6 +8,7 @@ import { useVentureState } from '../../contexts/VentureStateContext' // Sprint E
 
 import { accountNavigation, displayText, navigationIsActive, primaryNavigation, supportNavigation, toolNavigation } from '../../lib/experienceNavigation.js'
 import { prefetchRoute } from '../../lib/routePrefetch.js'
+import { validatedJourneyCount } from '../../lib/journeyPresentation.js'
 
 const navigationIcons = { home: House, route: ClipboardList, layers: Layers, check: CheckSquare2, profile: Target, compass: Compass, building: Building2, sparkles: Sparkles, lightbulb: Lightbulb, network: Network, flag: Flag, help: CircleHelp, history: History, files: Files, external: ExternalLink, team: UsersRound, settings: Settings, wallet: Wallet }
 const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -15,11 +16,11 @@ const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]
 export function ExperienceBrand({ compact = false }) {
   return <Link to="/dashboard" className="cp-experience-brand" aria-label="Changepreneurship">
     <span className="cp-brand-symbol"><ArrowUpRight size={23} strokeWidth={1.8} aria-hidden="true" /></span>
-    <span><strong>Changepreneurship</strong>{!compact && <small>Venture-building simplified.</small>}</span>
+    <span><strong>Changepreneurship</strong>{!compact && <small>Your venture. Connected.</small>}</span>
   </Link>
 }
 
-function NavigationContents({ onNavigate, onLogout, user, locale, pathname, hasBlockers, moreOpen, setMoreOpen, mobile = false }) {
+function NavigationContents({ onNavigate, onLogout, user, locale, pathname, phaseGates, gatesLoading, hasBlockers, moreOpen, setMoreOpen, mobile = false }) {
   const renderItem = (item) => {
     const Icon = navigationIcons[item.icon] || UserRound
     const active = navigationIsActive(item, pathname)
@@ -27,20 +28,23 @@ function NavigationContents({ onNavigate, onLogout, user, locale, pathname, hasB
       key={item.path}
       to={item.path}
       className="cp-nav-item"
-      aria-current={active ? 'page' : undefined}
+      aria-current={active ? (item.path === '/assessment' && pathname.startsWith('/assessment/') ? 'location' : 'page') : undefined}
       onClick={onNavigate}
       onMouseEnter={() => prefetchRoute(item.path)}
       onFocus={() => prefetchRoute(item.path)}
     >
       <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
       <span>{displayText(locale, item.nl, item.en)}</span>
+      {item.path === '/assessment' && <span className="cp-nav-progress" aria-label={displayText(locale, 'Onderbouwd afgeronde assessments', 'Validated assessments')}>{verified ? `${validatedJourneyCount(phaseGates)}/7` : '—/7'}</span>}
       {hasBlockers && ['/assessment', '/action-center'].includes(item.path) && <span className="cp-nav-attention" aria-label={displayText(locale, 'Aandacht nodig', 'Needs attention')} />}
     </Link>
   }
   const extraId = mobile ? 'mobile-extra-tools' : 'workspace-extra-tools'
+  const verified = Object.keys(phaseGates).length > 0 && !gatesLoading
   return <nav className="cp-navigation" aria-label={displayText(locale, 'Hoofdnavigatie', 'Main navigation')}>
     <div className="cp-navigation-brand"><ExperienceBrand /></div>
     <div className="cp-navigation-scroll">
+      <p className="cp-nav-group-label">{displayText(locale, 'Werkruimte', 'Workspace')}</p>
       <div className="cp-primary-navigation">{primaryNavigation.map(renderItem)}</div>
       <div className="cp-extra-navigation">
         <button type="button" className="cp-nav-item cp-disclosure" aria-expanded={moreOpen} aria-controls={extraId} onClick={setMoreOpen}>
@@ -65,7 +69,7 @@ export default function SideNav() {
   const { locale } = useI18n()
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { blockers } = useVentureState()
+  const { blockers, phaseGates, gatesLoading } = useVentureState()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [toolsChoice, setToolsChoice] = useState(null)
   const triggerRef = useRef(null)
@@ -130,7 +134,7 @@ export default function SideNav() {
     const request = new CustomEvent('cp:request-sign-out', { cancelable: true, detail: { proceed } })
     if (window.dispatchEvent(request)) await proceed()
   }
-  const navProps = { onNavigate: closeMobile, onLogout: handleLogout, user, locale, pathname, hasBlockers: blockers.length > 0, moreOpen, setMoreOpen: toggleMore }
+  const navProps = { onNavigate: closeMobile, onLogout: handleLogout, user, locale, pathname, phaseGates, gatesLoading, hasBlockers: blockers.length > 0, moreOpen, setMoreOpen: toggleMore }
 
   return <>
     <aside className="cp-desktop-navigation"><NavigationContents {...navProps} /></aside>

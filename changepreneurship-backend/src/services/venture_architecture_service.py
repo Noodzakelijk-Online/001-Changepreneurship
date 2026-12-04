@@ -586,6 +586,54 @@ class VentureArchitectureService:
         return {"components": components, "coverage_choices": [{"value": key, "label": label} for key, label in cls.COVERAGE_CHOICES], "summary": {"total": len(components), "active": len(active), "needs_definition": len([record for record in records if record.maturity_level == "unknown" and record.applicability != "not_applicable"]), "next_focus": cls._next_focus(records)}, "operating_principle": "Changepreneurship connects the relevant business methods in the background, so you can focus on the venture decision, evidence and next action."}
 
     @classmethod
+    def graph(cls, user_id: int, venture_id=None) -> Dict[str, Any]:
+        """Public architecture and declared references, without initializing records.
+
+        Canonical dependencies describe the model, not founder assertions or
+        evidence. Declared edges retain the same live review as the editor.
+        """
+        with db.session.no_autoflush:
+            venture_id = cls._resolve_owned_venture(user_id, venture_id)
+            records = VentureComponentRecord.query.filter_by(user_id=user_id, venture_id=venture_id).all()
+            graph = cls._relations_graph(user_id, venture_id, records)
+            nodes, edges = [], []
+            for component_id, title, domain, outcome, dependencies in cls.SPECS:
+                record = graph.records.get(component_id)
+                state = None if record is None else {
+                    'applicability': record.applicability,
+                    'maturity_level': record.maturity_level,
+                    'confidence_level': record.confidence_level,
+                    'accountable_owner': record.accountable_owner,
+                    'current_state': record.current_state,
+                    'version': record.version,
+                    'updated_at': record.updated_at.isoformat() if record.updated_at else None,
+                }
+                nodes.append({'id': component_id, 'title': title, 'domain': domain,
+                              'outcome': outcome, 'state': state, 'recorded': record is not None})
+                for target in dependencies:
+                    edges.append({'id': f'canonical:{component_id}:{target}',
+                                  'source': component_id, 'target': target, 'type': 'depends_on',
+                                  'origin': 'canonical', 'status': 'defined',
+                                  'rationale': 'Defined architecture dependency',
+                                  'issues': [], 'target_available': target in graph.specs})
+                for relation in graph.rows[component_id]:
+                    edges.append({'id': f'declared:{component_id}:{relation["id"]}',
+                                  'source': component_id, 'target': relation['target_component_id'],
+                                  'type': relation['type'], 'origin': 'declared',
+                                  'status': relation['status'], 'rationale': relation['rationale'],
+                                  'issues': list(relation['issues']),
+                                  'target_available': relation['target_component_id'] in graph.specs,
+                                  'review_on': relation['review_on']})
+            return {'schema_version': 1, 'nodes': nodes, 'edges': edges, 'launch_authorized': False,
+                    'summary': {'total': len(nodes),
+                                'recorded': sum(node['recorded'] for node in nodes),
+                                'canonical_edges': sum(edge['origin'] == 'canonical' for edge in edges),
+                                'declared_edges': sum(edge['origin'] == 'declared' for edge in edges),
+                                'needs_review': sum(edge['status'] == 'needs_review' for edge in edges),
+                                'legacy_count': sum(part['legacy_count'] for part in graph.parts.values()),
+                                'malformed_count': sum(part['malformed_count'] for part in graph.parts.values())}}
+
+    @classmethod
     def history(cls, user_id: int, component_id: str, venture_id=None) -> Dict[str, Any]:
         # Unlike catalogue(), inspection must not initialize any records or
         # flush pending state. Resolve ownership before selecting a snapshot.

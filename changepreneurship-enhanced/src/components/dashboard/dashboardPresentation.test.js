@@ -121,10 +121,11 @@ test('dashboard renders the presentation helpers while retaining canonical route
   assert.ok(/to=\{w\.referral_url\}/.test(source), 'referral route is preserved')
 })
 
-test('journey overview shares the action label without changing its route or stage fallback', () => {
+test('journey overview shares the action label and preserves the localized assessment fallback', () => {
   const source = fs.readFileSync(new URL('../assessment/JourneyRoadmap.jsx', import.meta.url), 'utf8')
   assert.ok(source.includes("from '../dashboard/dashboardPresentation.js'"), 'shared presentation helper is imported')
   assert.ok(/nextAction \? dashboardNextActionLabel\(nextAction, locale\)/.test(source), 'canonical next action uses shared label')
   assert.ok(/const route = resolveActionPath\(nextAction, null\)/.test(source), 'canonical route stays unchanged')
-  assert.ok(/next \? displayText\(locale, next\.nl, next\.en\)/.test(source), 'absent-action stage fallback stays unchanged')
+  assert.ok(/nextJourneyStage\(phaseGates, locale\)/.test(source), 'assessment fallback uses the display locale')
+  assert.ok(/next \? next\.title/.test(source), 'fallback identifies the real assessment')
 })

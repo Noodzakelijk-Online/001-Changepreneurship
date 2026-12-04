@@ -6,6 +6,7 @@ import { CONNECTION_TYPES, connectionDraftDirty, connectionDraftFrom, connection
 import { isBuilderCatalogue } from '../../lib/ventureBuilderDrafts'
 import { historyFieldLabel, historyValueFields } from '../../lib/componentHistory'
 import './VentureComponentConnections.css'
+import ComponentReferenceMap from './ComponentReferenceMap.jsx'
 
 const TYPES = {
   depends_on: ['Depends on', 'Is afhankelijk van'], informed_by: ['Uses information from', 'Gebruikt informatie uit'],
@@ -188,6 +189,7 @@ export default function VentureComponentConnections({ component, open, disabled,
       {snapshot && draft && <>
         <p className="cp-connections-note">{copy.notReady}</p>
         <p className="cp-connections-summary" data-testid="connections-summary">{copy.total}: {snapshot.summary.total} · {copy.attention}: {snapshot.summary.needs_review} · {copy.current}: {snapshot.summary.current}</p>
+        <ComponentReferenceMap component={component} snapshot={snapshot} locale={locale} selectedId={row?.id} editableIds={draft.relations.map(item => item.id)} onSelect={setSelectedId} disabled={busy} />
         {(snapshot.legacy_count > 0 || snapshot.malformed_count > 0) && <p className="cp-connections-warning">{copy.malformed} {copy.legacy}: {snapshot.legacy_count}. {copy.malformedCount}: {snapshot.malformed_count}.</p>}
         {!snapshot.writable && <p role="alert" className="cp-connections-warning">{copy.blocked}</p>}
         {draft.stale && <p role="alert" className="cp-connections-warning">{copy.stale}</p>}

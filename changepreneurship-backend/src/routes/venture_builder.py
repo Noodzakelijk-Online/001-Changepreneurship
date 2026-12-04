@@ -164,6 +164,25 @@ def put_foundation(criterion_id):
         return _venture_builder_failure(user.id, "foundation_update", exc)
 
 
+@venture_builder_bp.get('/venture-builder/graph')
+def get_component_graph():
+    user, _session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+    try:
+        return jsonify(VentureArchitectureService.graph(user.id, request.args.get('venture_id'))), 200
+    except InvalidVentureIdError:
+        return _invalid_venture_id()
+    except VentureNotFoundError:
+        return _venture_not_found()
+    except ComponentRelationsError:
+        db.session.rollback()
+        return jsonify({'error': 'Component connections require a preserving review.',
+                        'error_code': 'COMPONENT_CONNECTIONS_UNAVAILABLE'}), 409
+    except Exception as exc:
+        return _venture_builder_failure(user.id, 'graph', exc)
+
+
 @venture_builder_bp.get("/venture-builder/components")
 def get_components():
     user, _session, error, code = verify_session_token()
