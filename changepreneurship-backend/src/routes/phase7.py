@@ -25,7 +25,7 @@ from src.services.phase7_prototype_service import (
     REQUIRED_FOR_SUBMIT,
 )
 from src.utils.auth import verify_session_token
-from src.utils.phase_access import require_phase_unlocked
+from src.utils.phase_access import require_phase_unlocked, venture_scoped_first
 from src.utils.limiter import limiter
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ def _active_venture(user_id: int) -> VentureRecord | None:
 
 
 def _get_or_create_data(user_id: int, venture_id) -> PrototypeTestData:
-    record = PrototypeTestData.query.filter_by(user_id=user_id).first()
+    record = venture_scoped_first(PrototypeTestData, user_id, venture_id)
     if not record:
         record = PrototypeTestData(
             user_id=user_id,
@@ -54,6 +54,8 @@ def _get_or_create_data(user_id: int, venture_id) -> PrototypeTestData:
         )
         db.session.add(record)
         db.session.flush()
+    elif venture_id is not None and record.venture_id is None:
+        record.venture_id = venture_id
     return record
 
 
@@ -66,7 +68,8 @@ def get_prototype_test():
     if error:
         return jsonify(error), code
 
-    record = PrototypeTestData.query.filter_by(user_id=user.id).first()
+    venture = _active_venture(user.id)
+    record = venture_scoped_first(PrototypeTestData, user.id, venture.id if venture else None)
     if not record:
         return jsonify({'responses': {}, 'completed': False, 'completion_pct': 0}), 200
 
@@ -103,6 +106,15 @@ def upsert_prototype_test():
     record.responses  = merged
     record.updated_at = datetime.utcnow()
     db.session.commit()
+    try:
+        from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+        KnowledgeGraphEngine().record_phase_save_watermarks(
+            user.id,
+            'business_prototype_testing',
+            venture_id=venture.id if venture else None,
+        )
+    except Exception:
+        pass
 
     return jsonify({'saved': True, 'total_responses': len(merged)}), 200
 
@@ -143,7 +155,9 @@ def submit_prototype_test():
     if locked:
         return locked
 
-    record = PrototypeTestData.query.filter_by(user_id=user.id).first()
+    venture = _active_venture(user.id)
+    venture_id = venture.id if venture else None
+    record = venture_scoped_first(PrototypeTestData, user.id, venture_id)
     if not record:
         return jsonify({'error': 'No prototype test data found'}), 400
 
@@ -151,17 +165,17 @@ def submit_prototype_test():
     if not can_submit:
         return jsonify({'error': msg}), 422
 
-    venture = _active_venture(user.id)
     venture_dict = {'venture_name': venture.idea_raw or 'Your Venture'} if venture else {}
+    upstream_plan = _load_upstream_plan(user.id, venture_id)
 
-    report_data = generate_report(venture_dict, record.responses or {})
+    report_data = generate_report(venture_dict, record.responses or {}, upstream_plan=upstream_plan)
 
     assessment = assess_scale_readiness(record.responses or {})
     decision   = report_data['decision']
 
     result = PrototypeTestResult(
         user_id        = user.id,
-        venture_id     = venture.id if venture else None,
+        venture_id     = venture_id,
         result_data    = report_data,
         scale_readiness = assessment['signal'],
         scale_score    = assessment['score'],
@@ -173,6 +187,21 @@ def submit_prototype_test():
     record.completed  = True
     record.updated_at = datetime.utcnow()
     db.session.commit()
+    try:
+        from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+        KnowledgeGraphEngine().record_phase_save_watermarks(
+            user.id,
+            'business_prototype_testing',
+            venture_id=venture.id if venture else None,
+        )
+    except Exception:
+        pass
+
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception:
+        pass
 
     # --- Action Loop: auto-create follow-on action for Phase 7 ---
     try:
@@ -205,19 +234,21 @@ def get_report():
     if error:
         return jsonify(error), code
 
+    venture = _active_venture(user.id)
+    venture_id = venture.id if venture else None
+
     # 1. Return existing report
-    result = (
-        PrototypeTestResult.query
-        .filter_by(user_id=user.id)
-        .order_by(PrototypeTestResult.generated_at.desc())
-        .first()
+    result = venture_scoped_first(
+        PrototypeTestResult,
+        user.id,
+        venture_id,
+        order_col=PrototypeTestResult.generated_at.desc(),
     )
     if result:
         return jsonify({'report': result.to_dict()}), 200
 
     # 2. Auto-generate from saved PrototypeTestData responses
-    venture = _active_venture(user.id)
-    data_record = PrototypeTestData.query.filter_by(user_id=user.id).first()
+    data_record = venture_scoped_first(PrototypeTestData, user.id, venture_id)
     responses = {}
 
     if data_record and data_record.responses:
@@ -240,11 +271,12 @@ def get_report():
 
     try:
         venture_dict = {'venture_name': venture.idea_raw or 'Your Venture'} if venture else {}
-        report_data = generate_report(venture_dict, responses)
+        upstream_plan = _load_upstream_plan(user.id, venture_id)
+        report_data = generate_report(venture_dict, responses, upstream_plan=upstream_plan)
         assessment_result = assess_scale_readiness(responses)
         new_result = PrototypeTestResult(
             user_id=user.id,
-            venture_id=venture.id if venture else None,
+            venture_id=venture_id,
             result_data=report_data,
             scale_readiness=assessment_result['signal'],
             scale_score=assessment_result['score'],
@@ -263,3 +295,112 @@ def get_report():
             type(exc).__name__,
         )
         return jsonify({'report': None}), 200
+
+
+def _load_upstream_plan(user_id: int, venture_id: int | None) -> dict:
+    """Gather planned Phase 4/5/6 benchmarks for Phase 7 plan-vs-actual comparison."""
+    from src.models.business_pillars import BusinessPillarsBlueprint
+    from src.models.concept_testing import ConceptTestResult
+    from src.models.business_development import BusinessDevData
+
+    blueprint = venture_scoped_first(
+        BusinessPillarsBlueprint,
+        user_id,
+        venture_id,
+        order_col=BusinessPillarsBlueprint.generated_at.desc(),
+    )
+    concept = venture_scoped_first(
+        ConceptTestResult,
+        user_id,
+        venture_id,
+        order_col=ConceptTestResult.generated_at.desc(),
+    )
+    dev_data = venture_scoped_first(
+        BusinessDevData,
+        user_id,
+        venture_id,
+        order_col=BusinessDevData.updated_at.desc(),
+    )
+    bp_data = (blueprint.blueprint_data or {}) if blueprint else {}
+    raw_fm = bp_data.get('financial_model') if isinstance(bp_data.get('financial_model'), dict) else {}
+    fm = dict(raw_fm)
+    projections = fm.get('projections')
+    if isinstance(projections, list) and projections:
+        y1_proj = next(
+            (p for p in projections if isinstance(p, dict) and p.get('year') == 1),
+            projections[0] if isinstance(projections[0], dict) else None,
+        )
+        if y1_proj is not None:
+            fm.setdefault('year_1_revenue', y1_proj.get('revenue'))
+            fm.setdefault('year_1_costs', y1_proj.get('costs'))
+
+    p5_res = (concept.result_data or {}) if concept else {}
+    p5_resp_summary = p5_res.get('response_summary') if isinstance(p5_res.get('response_summary'), dict) else {}
+    p5_upstream_ctx = p5_res.get('upstream_context') if isinstance(p5_res.get('upstream_context'), dict) else {}
+    p5_conv_rate = p5_resp_summary.get('conversion_rate')
+    if p5_conv_rate is None:
+        p5_conv_rate = p5_upstream_ctx.get('conversion_rate_pct')
+
+    p6_resp = (dev_data.responses or {}) if dev_data else {}
+    p6_roadmap = {
+        k: v for k, v in p6_resp.items()
+        if k in ('bd-s2-1', 'bd-s2-2', 'bd-s3-1', 'bd-s5-3', 'bd-s5-4', 'bd-s5-5')
+    }
+    if p6_resp.get('bd-s5-3'):
+        p6_roadmap['next_30_days'] = p6_resp.get('bd-s5-3')
+
+    return {
+        'financial_model': fm,
+        'phase5_summary': {
+            'adoption_signal': concept.adoption_signal if concept else None,
+            'decision': concept.decision if concept else None,
+            'conversion_rate': p5_conv_rate,
+            'commitments': p5_res.get('commitments') or p5_res.get('evidence_basis'),
+        },
+        'phase6_roadmap': p6_roadmap,
+    }
+
+
+@phase7_bp.route('/phase7/history', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_phase7_history():
+    """Return bounded prototype test result history for the active venture."""
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    venture = _active_venture(user.id)
+    query = PrototypeTestResult.query.filter(False)
+    if venture:
+        query = PrototypeTestResult.query.filter_by(
+            user_id=user.id,
+            venture_id=venture.id,
+        )
+    rows = (
+        query.order_by(PrototypeTestResult.generated_at.desc(), PrototypeTestResult.id.desc())
+        .limit(100)
+        .all()
+    )
+    return jsonify({
+        'phase': 7,
+        'phase_label': 'Prototype Testing',
+        'deliverable': 'Business Prototype Test Report',
+        'total': len(rows),
+        'page': 1,
+        'per_page': 100,
+        'pages': 1 if rows else 0,
+        'has_next': False,
+        'has_previous': False,
+        'versions': [
+            {
+                'version': i + 1,
+                'is_latest': i == 0,
+                'decision': r.decision,
+                'scale_readiness': r.scale_readiness,
+                'scale_score': r.scale_score,
+                'ready_to_scale': r.ready_to_scale,
+                'created_at': r.generated_at.isoformat() if r.generated_at else None,
+            }
+            for i, r in enumerate(rows)
+        ],
+    }), 200

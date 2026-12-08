@@ -2,7 +2,7 @@
 AI Guardrails ΓÇö Sprint 5 (S5-02)
 ===================================
 CEO (Section 7.2): 10 guardrail checks (A-J).
-"AI is a co-pilot, not a co-founder. It enhances human judgment, does not replace it."
+"AI executes the heavy venture-building work while keeping the founder in charge of top-level direction, personal boundaries, and external approvals."
 
 The 10 never-categories:
   A. NEVER claim AI outputs are verified facts

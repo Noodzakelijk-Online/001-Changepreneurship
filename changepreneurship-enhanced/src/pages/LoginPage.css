@@ -194,3 +194,60 @@
   .login-input,
   .login-btn { transition: none; }
 }
+
+/* Obsidian Navy dark mode parity */
+.dark .login-page {
+  color: #edf2ff;
+  background-color: #060a13;
+  background-image:
+    radial-gradient(circle at 22% 14%, rgba(56, 189, 248, 0.12), transparent 46%),
+    radial-gradient(circle at 80% 78%, rgba(99, 102, 241, 0.09), transparent 48%),
+    linear-gradient(rgba(96, 165, 250, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(96, 165, 250, 0.03) 1px, transparent 1px);
+  background-size: auto, auto, 32px 32px, 32px 32px;
+}
+.dark .auth-overlay { background: rgba(2, 6, 16, 0.72); color: #edf2ff; }
+.dark .login-card,
+.dark .auth-dialog {
+  background: linear-gradient(180deg, rgba(14, 23, 42, 0.96), rgba(9, 15, 30, 0.98));
+  border-color: rgba(96, 165, 250, 0.24);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+}
+.dark .login-brand,
+.dark .login-title,
+.dark .login-label { color: #edf2ff; }
+.dark .login-logo { background: linear-gradient(135deg, #0284c7, #38bdf8); }
+.dark .login-motto,
+.dark .login-sub,
+.dark .login-return-context,
+.dark .login-hint,
+.dark .login-footer,
+.dark .login-back,
+.dark .login-language,
+.dark .login-loading,
+.dark .auth-close,
+.dark .login-eye { color: #94a3b8; }
+.dark .login-return-context { border-left-color: #38bdf8; }
+.dark .login-input,
+.dark .login-language select {
+  background: #08101f;
+  color: #edf2ff;
+  border-color: rgba(96, 165, 250, 0.24);
+}
+.dark .login-input::placeholder { color: #64748b; }
+.dark .login-input:focus { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18); }
+.dark .login-input:disabled { background: #10192d; }
+.dark .login-eye:hover:not(:disabled),
+.dark .login-back:hover,
+.dark .auth-close:hover { background: rgba(56, 189, 248, 0.12); color: #7dd3fc; }
+.dark .login-btn { background: #0284c7; border-color: #38bdf8; color: #ffffff; }
+.dark .login-btn:hover:not(:disabled) { background: #0369a1; border-color: #38bdf8; }
+.dark .login-btn-secondary { background: #0d1629; border-color: rgba(96, 165, 250, 0.28); color: #7dd3fc; }
+.dark .login-btn-secondary:hover:not(:disabled) { background: rgba(56, 189, 248, 0.14); border-color: #38bdf8; }
+.dark .login-footer,
+.dark .auth-dialog .login-language { border-color: rgba(96, 165, 250, 0.18); }
+.dark .login-error { background: rgba(244, 63, 94, 0.12); border-color: rgba(244, 63, 94, 0.34); color: #fda4af; }
+.dark .login-field-error { color: #fda4af; }
+.dark .login-notice { background: rgba(56, 189, 248, 0.10); border-color: rgba(56, 189, 248, 0.28); color: #7dd3fc; }
+.dark .auth-dialog .login-link { color: #38bdf8; }
+.dark .auth-dialog .login-link:hover { color: #7dd3fc; }

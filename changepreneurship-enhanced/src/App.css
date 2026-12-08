@@ -4,6 +4,7 @@
 @source "../index.html";
 @import "tw-animate-css";
 @import "./styles/experience.css";
+@import "./styles/obsidianTheme.css";
 
 @custom-variant dark (&:is(.dark *));
 

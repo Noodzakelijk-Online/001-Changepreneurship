@@ -42,7 +42,7 @@ const POST_APPROVAL_META = {
   DRAFT_ARTIFACT_READY: {
     border: 'border-sky-500/30',
     bg: 'bg-sky-500/8',
-    text: 'text-sky-300',
+    text: 'text-sky-700',
     icon: FileText,
     headingKey: 'action.postApproval.draft',
   },
@@ -61,9 +61,9 @@ const POST_APPROVAL_META = {
     headingKey: 'action.postApproval.outcome',
   },
   APPROVED_READY_TO_EXECUTE: {
-    border: 'border-violet-500/30',
-    bg: 'bg-violet-500/8',
-    text: 'text-violet-300',
+    border: 'border-primary/30',
+    bg: 'bg-primary/10',
+    text: 'text-primary',
     icon: Zap,
     headingKey: 'action.postApproval.ready',
   },
@@ -177,10 +177,10 @@ function emailReviewPayload(action) {
 const STATUS_META = {
   PROPOSED:              { labelKey: 'action.status.proposed',           cls: 'bg-amber-500/10   border-amber-500/20   text-amber-800'   },
   APPROVED:              { labelKey: 'action.status.approved',           cls: 'bg-primary/10  border-primary/20  text-primary'  },
-  EXECUTING:             { labelKey: 'action.status.executing',          cls: 'bg-violet-500/10  border-violet-500/20  text-violet-300'  },
+  EXECUTING:             { labelKey: 'action.status.executing',          cls: 'bg-primary/10  border-primary/25  text-primary'  },
   MANUAL_SEND_REQUIRED:  { labelKey: 'action.status.manualSend',         cls: 'bg-amber-500/10   border-amber-500/30   text-amber-800'   },
   CONNECTION_REQUIRED:   { labelKey: 'action.status.connectionRequired', cls: 'bg-primary/10  border-primary/20  text-primary'  },
-  DRAFT_ONLY:            { labelKey: 'action.status.draftReady',         cls: 'bg-sky-500/10     border-sky-500/20     text-sky-400'     },
+  DRAFT_ONLY:            { labelKey: 'action.status.draftReady',         cls: 'bg-sky-500/10     border-sky-500/25     text-sky-700'     },
   EXECUTED:              { labelKey: 'action.status.awaitingOutcome',    cls: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700' },
   STALE:                 { labelKey: 'action.status.stale', fallbackLabel: 'Stale', cls: 'bg-primary/10 border-primary/20 text-primary' },
   OUTCOME_RECORDED:      { labelKey: 'action.status.done',               cls: 'bg-green-500/10   border-green-500/20   text-green-700'   },
@@ -197,7 +197,7 @@ const HISTORY_STATUS_META = Object.fromEntries(
 
 // P0-4: Legacy statuses — not created in new code paths, only rendered for existing DB rows
 const LEGACY_STATUS_META = {
-  REVIEWED: { labelKey: 'action.status.reviewedLegacy', cls: 'bg-sky-500/10     border-sky-500/20     text-sky-400'   },
+  REVIEWED: { labelKey: 'action.status.reviewedLegacy', cls: 'bg-sky-500/10     border-sky-500/25     text-sky-700'   },
   QUEUED:   { labelKey: 'action.status.queuedLegacy',   cls: 'bg-primary/10  border-primary/20  text-primary' },
   EXPIRED:  { labelKey: 'action.status.expiredLegacy',  cls: 'bg-muted/10   border-border/20   text-muted-foreground'  },
 }
@@ -943,12 +943,12 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
             )}
 
             {outreachDraftText && (
-              <div className="mb-2 rounded-lg border border-sky-500/20 bg-sky-500/5 p-3">
+              <div className="mb-2 rounded-lg border border-sky-500/25 bg-sky-500/5 p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-[0.16em] text-sky-300">{t('action.draft.saved')}</span>
+                  <span className="text-xs font-bold uppercase tracking-[0.16em] text-sky-700">{t('action.draft.saved')}</span>
                   <button
                     onClick={copyOutreachDraft}
-                    className="text-xs text-sky-300 hover:underline"
+                    className="text-xs text-sky-700 hover:underline"
                   >
                     {draftCopied ? t('action.draft.copied') : t('action.draft.copy')}
                   </button>
@@ -1168,7 +1168,7 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                     <button
                       onClick={handleExecute}
                       disabled={executing || (emailReview && !emailPayloadAcknowledged)}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-violet-300 bg-violet-500/15 border border-violet-500/30 hover:bg-violet-500/25 transition-colors disabled:opacity-40"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-primary bg-primary/15 border border-primary/30 hover:bg-primary/25 transition-colors disabled:opacity-40"
                     >
                       {executing
                         ? <Loader2 className="h-3 w-3 animate-spin" />
@@ -1196,7 +1196,7 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                   </>
                 )}
                 {(isExecuting || isQueued) && (
-                  <span className="flex items-center gap-1 px-2.5 py-1 text-xs text-violet-300 bg-violet-500/10 border border-violet-500/20 rounded-lg">
+                  <span className="flex items-center gap-1 px-2.5 py-1 text-xs text-primary bg-primary/10 border border-primary/25 rounded-lg">
                     <Loader2 className="h-3 w-3 animate-spin" />
                     {t(isQueued ? 'action.queued' : 'action.executing')}
                   </span>
@@ -1475,6 +1475,7 @@ export default function ActionCenterPage() {
               <ClipboardList className="h-5 w-5 text-primary" />
             </div>
             <div>
+              <p className="text-[11px] font-mono uppercase tracking-wider text-primary">ACTION QUEUE</p>
               <h1 className="text-xl font-bold text-foreground">{t('action.title')}</h1>
               <p className="text-sm text-muted-foreground">{t('action.subtitle')}</p>
             </div>

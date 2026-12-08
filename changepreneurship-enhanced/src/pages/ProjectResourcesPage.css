@@ -75,3 +75,44 @@
   .cp-resource-footer { width: min(100% - 32px, 1080px); align-items: flex-start; flex-direction: column; gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .cp-resource-page * { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+
+/* Obsidian Navy dark mode parity */
+.dark .cp-resource-page { background: #060a13; color: #edf2ff; }
+.dark .cp-resource-header { background: #091020; border-bottom-color: rgba(96, 165, 250, 0.18); }
+.dark .cp-resource-brand,
+.dark .cp-resource-main h1,
+.dark .cp-resource-description strong,
+.dark .cp-resource-state h2 { color: #edf2ff; }
+.dark .cp-resource-brand > span { background: linear-gradient(135deg, #0284c7, #38bdf8); }
+.dark .cp-resource-header nav a,
+.dark .cp-resource-lead,
+.dark .cp-resource-toolbar > p,
+.dark .cp-resource-status button,
+.dark .cp-resource-description > span,
+.dark .cp-resource-kind,
+.dark .cp-resource-external,
+.dark .cp-resource-state p,
+.dark .cp-resource-footer,
+.dark .cp-resource-languages button,
+.dark .cp-resource-category { color: #94a3b8; }
+.dark .cp-resource-header nav a[aria-current="page"],
+.dark .cp-resource-intro,
+.dark .cp-resource-icon,
+.dark .cp-resource-inline,
+.dark .cp-resource-footer a { color: #38bdf8; }
+.dark .cp-resource-languages,
+.dark .cp-resource-search input,
+.dark .cp-resource-category select,
+.dark .cp-resource-button--secondary { background: #08101f; border-color: rgba(96, 165, 250, 0.24); color: #edf2ff !important; }
+.dark .cp-resource-languages button[aria-pressed="true"] { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+.dark .cp-resource-button { background: #0284c7; }
+.dark .cp-resource-button:hover { background: #0369a1; }
+.dark .cp-resource-notice { background: rgba(56, 189, 248, 0.10); border-color: rgba(56, 189, 248, 0.28); color: #7dd3fc; }
+.dark .cp-resource-library,
+.dark .cp-resource-state { background: linear-gradient(180deg, rgba(14, 23, 42, 0.94), rgba(9, 15, 30, 0.97)); border-color: rgba(96, 165, 250, 0.20); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36); }
+.dark .cp-resource-toolbar,
+.dark .cp-resource-list li + li,
+.dark .cp-resource-footer { border-color: rgba(96, 165, 250, 0.18); }
+.dark .cp-resource-status button[aria-pressed="true"] { border-color: #38bdf8; color: #7dd3fc; }
+.dark .cp-resource-list a:hover { background: rgba(56, 189, 248, 0.09); }
+.dark .cp-resource-archive { background: rgba(245, 158, 11, 0.11); border-bottom-color: rgba(245, 158, 11, 0.28); color: #fcd34d; }

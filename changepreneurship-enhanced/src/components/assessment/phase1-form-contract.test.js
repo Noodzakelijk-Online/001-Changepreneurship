@@ -5,7 +5,11 @@ import test from 'node:test'
 import {
   buildPhase1Payload,
   buildPhase1RoutingResponses,
+  computePhase1CashflowMonths,
   createPhase1IdempotencyKey,
+  inferIdeaFeatureOnly,
+  inferIdeaProblemDefined,
+  inferTargetUserSpecific,
   isPhase1StepAnswered,
   markNoSignals,
   resolvePhase1SubmissionAttempt,
@@ -242,4 +246,75 @@ test('the form uses explicit native safety controls and sends the retry header',
   assert.doesNotMatch(formSource, /paying_customers_exist:\s*false,[\s\S]*stress_level:\s*2,[\s\S]*burnout_signals:\s*\[\]/)
   assert.match(formSource, /const \[formData, setFormData\] = useState\(\{\}\)/)
   assert.doesNotMatch(formSource, /await completePhase\('self_discovery'\)/)
+})
+
+test('optional cashflow and protection fields serialize within backend bounds without changing the 26-key baseline', () => {
+  assert.equal(computePhase1CashflowMonths({ liquid_savings: '', monthly_essential_burn: 2000 }), null)
+  assert.equal(computePhase1CashflowMonths({ liquid_savings: 18000, monthly_essential_burn: 2500, monthly_outside_income: 500 }), 9)
+  assert.equal(computePhase1CashflowMonths({ liquid_savings: 50000, monthly_essential_burn: 1000, monthly_outside_income: 1500 }), 36)
+
+  const payload = buildPhase1Payload(answeredForm({
+    financial_runway_months: 48,
+    liquid_savings: '18000',
+    monthly_essential_burn: '2000',
+    monthly_outside_income: '0',
+    venture_experiment_budget: '1500',
+    encumbered_runway_share_pct: '40',
+    reemployment_months: '3.5',
+    debt_pressure_level: '4.2',
+    has_dependants: true,
+    venture_capital_intensity: 'hardware',
+  }))
+
+  assert.equal(payload.financial_runway_months, 36)
+  assert.equal(payload.liquid_savings, 18000)
+  assert.equal(payload.monthly_essential_burn, 2000)
+  assert.equal(payload.monthly_outside_income, 0)
+  assert.equal(payload.venture_experiment_budget, 1500)
+  assert.equal(payload.encumbered_runway_share, 0.4)
+  assert.equal(payload.reemployment_months, 3.5)
+  assert.equal(payload.debt_pressure_level, 4)
+  assert.equal(payload.has_dependants, true)
+  assert.equal(payload.venture_capital_intensity, 'HARDWARE')
+  assert.match(formSource, /id="phase1-liquid-savings"/)
+  assert.match(formSource, /id="phase1-reemployment-months"/)
+  assert.match(formSource, /id="phase1-debt-pressure"/)
+  assert.match(formSource, /id="phase1-has-dependants"/)
+})
+
+test('concept anatomy helpers and optional idea fields preserve the 26-key baseline when omitted', () => {
+  const baseline = buildPhase1Payload(answeredForm())
+  assert.equal(Object.keys(baseline).length, 26)
+
+  assert.equal(inferTargetUserSpecific('Everyone who owns a phone'), false)
+  assert.equal(inferTargetUserSpecific('General public and consumers in general'), false)
+  assert.equal(inferTargetUserSpecific('Small businesses'), false)
+  assert.equal(inferTargetUserSpecific('Independent physical therapy clinics with 3-10 clinicians'), true)
+
+  assert.equal(inferIdeaFeatureOnly('An AI-powered platform with dashboard widgets and integrations'), true)
+  assert.equal(
+    inferIdeaFeatureOnly('An app to help freelancers manage invoices automatically, without needing an accountant'),
+    false,
+  )
+  assert.equal(inferIdeaProblemDefined('Short note'), false)
+  assert.equal(inferIdeaProblemDefined('Independent clinics lose 3 hours daily on manual billing'), true)
+
+  const enriched = buildPhase1Payload(answeredForm({
+    value_proposition: 'Cuts clinic billing reconciliation from 12h to 20m weekly',
+    first_use_case: 'Friday invoice reconciliation for 5-therapist clinics',
+    falsification_criteria: 'Stop if fewer than 3 of 10 clinics agree to a paid pilot',
+    user_customer_payer_same: false,
+  }))
+  assert.equal(enriched.value_proposition, 'Cuts clinic billing reconciliation from 12h to 20m weekly')
+  assert.equal(enriched.first_use_case, 'Friday invoice reconciliation for 5-therapist clinics')
+  assert.equal(enriched.falsification_criteria, 'Stop if fewer than 3 of 10 clinics agree to a paid pilot')
+  assert.equal(enriched.user_customer_payer_same, false)
+
+  const routing = buildPhase1RoutingResponses(answeredForm({ user_customer_payer_same: true }))
+  assert.equal(routing.user_customer_payer_same, true)
+
+  assert.match(formSource, /id="phase1-value_proposition"/)
+  assert.match(formSource, /id="phase1-first_use_case"/)
+  assert.match(formSource, /id="phase1-falsification_criteria"/)
+  assert.match(formSource, /Refine Concept Anatomy/)
 })

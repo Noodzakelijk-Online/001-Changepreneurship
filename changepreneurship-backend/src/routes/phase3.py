@@ -542,9 +542,19 @@ def submit_phase3():
 
         # Persist MVR
         if existing:
+            prev_validity = int(existing_data.get('validity_score') or 0)
             existing.report_data  = mvr_data
             existing.generated_at = datetime.utcnow()
             report = existing
+            from src.services.change_impact_trigger import maybe_create_change_impact
+            maybe_create_change_impact(
+                user_id=user.id,
+                venture_id=venture.id,
+                phase=3,
+                old_score=prev_validity,
+                new_score=int(mvr_data.get('validity_score') or 0),
+                change_description='Market Validity Report score updated materially after market/evidence changes.',
+            )
         else:
             report = MarketValidityReport(
                 user_id=user.id,

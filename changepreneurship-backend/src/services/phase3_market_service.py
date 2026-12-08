@@ -149,7 +149,12 @@ class Phase3MarketService:
                 tested = False
                 test_result = None
             else:
-                text = (assumption.get('text') or assumption.get('assumption') or '').lower()
+                text = (
+                    assumption.get('claim')
+                    or assumption.get('text')
+                    or assumption.get('assumption')
+                    or ''
+                ).lower()
                 tested = assumption.get('tested', False)
                 test_result = assumption.get('test_result')
 

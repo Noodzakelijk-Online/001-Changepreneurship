@@ -610,6 +610,7 @@ export default function EvidenceLedgerPage() {
               <FlaskConical className="h-5 w-5 text-primary" />
             </div>
             <div>
+              <p className="text-[11px] font-mono uppercase tracking-wider text-primary">EVIDENCE LEDGER</p>
               <h1 className="text-lg font-bold text-foreground">Evidence Ledger</h1>
               <p className="text-xs text-muted-foreground">Separate observed market signals from assumptions</p>
             </div>

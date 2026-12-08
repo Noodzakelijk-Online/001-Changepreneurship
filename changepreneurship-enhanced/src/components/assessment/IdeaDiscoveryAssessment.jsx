@@ -30,6 +30,7 @@ const IdeaDiscoveryAssessment = () => {
     retryFailedSaves,
     assessmentHydration,
     assessmentHydratedForActiveOwner,
+    journeyContext,
   } = useAssessment()
 
   const profileType = getUserProfileType()
@@ -194,6 +195,8 @@ const IdeaDiscoveryAssessment = () => {
       currentSection={currentSection}
       onSectionChange={setCurrentSection}
       responses={responses}
+      allAssessmentData={assessmentData}
+      journeyContext={journeyContext}
       onResponse={handleResponse}
       saveState={saveStates.idea_discovery}
       onRetrySave={() => retryFailedSaves('idea_discovery')}
@@ -338,11 +341,12 @@ const opportunityScoringQuestions = [
   {
     id: 'opportunity-criteria',
     question: 'Rate the importance of these factors for your ideal business opportunity',
+    description: 'Weigh how strongly urgency, target customer fit, and unique advantage carried forward from your earlier answers should drive opportunity scoring.',
     type: 'scale',
     required: true,
     scaleRange: { min: 1, max: 10 },
     scaleLabels: { min: 'Not Important', max: 'Extremely Important' },
-    helpText: 'This helps weight your opportunity scores based on your personal priorities.'
+    helpText: 'This weights your opportunity evaluation using your alignment, timing, and differentiator answers above.'
   },
   {
     id: 'sector_family',

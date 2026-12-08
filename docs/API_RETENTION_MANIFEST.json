@@ -1552,23 +1552,6 @@
       }
     },
     {
-      "method": "POST",
-      "path": "/api/v1/connections",
-      "endpoint": "safety.create_connection",
-      "usage_class": "acceptance_only",
-      "owner": "safety",
-      "consumer": "Connected Accounts setup clients that register an external account after the founder grants the required consent.",
-      "retention_reason": "The handler enforces consent before activating a connection and records the integration in the Venture Operating Record.",
-      "retirement_condition": "Remove it after all providers use a replacement signed callback flow and direct connection registration is no longer supported.",
-      "acceptance": {
-        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
-        "concrete_path": "/api/v1/connections",
-        "expected_statuses": [
-          401
-        ]
-      }
-    },
-    {
       "method": "DELETE",
       "path": "/api/v1/connections/<int:connection_id>",
       "endpoint": "safety.delete_connection",
@@ -1950,23 +1933,6 @@
       "acceptance": {
         "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
         "concrete_path": "/api/v1/onboarding/snapshot",
-        "expected_statuses": [
-          401
-        ]
-      }
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/onboarding/state",
-      "endpoint": "onboarding_v1.onboarding_state",
-      "usage_class": "acceptance_only",
-      "owner": "onboarding_v1",
-      "consumer": "Navigation and onboarding-resume clients that check whether the authenticated founder completed intake and has a snapshot.",
-      "retention_reason": "This lightweight contract preserves completion gating without forcing clients to load the full export document.",
-      "retirement_condition": "Remove it after session verification or venture state exposes authoritative onboarding completion and snapshot identity.",
-      "acceptance": {
-        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
-        "concrete_path": "/api/v1/onboarding/state",
         "expected_statuses": [
           401
         ]
@@ -3518,6 +3484,96 @@
       "acceptance": {
         "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
         "concrete_path": "/api/v1/hard-blockers/1/safer-alternative",
+        "expected_statuses": [401]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/journey/prefill/<string:phase_id>",
+      "endpoint": "venture_state.get_journey_prefill",
+      "usage_class": "acceptance_only",
+      "owner": "venture_state",
+      "consumer": "Phase questionnaire views and journey_prefill diagnostics that fetch targeted upstream prefill drafts for a canonical phase.",
+      "retention_reason": "The route isolates per-phase dependency prefill drafts and cross-phase consistency checks without transferring the entire journey context.",
+      "retirement_condition": "Remove this per-phase journey prefill route only after every assessment phase reads prefill drafts from the unified journey context.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/journey/prefill/idea_discovery",
+        "expected_statuses": [401]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge-graph/node/<path:node_id>",
+      "endpoint": "venture_state.get_knowledge_graph_node",
+      "usage_class": "acceptance_only",
+      "owner": "venture_state",
+      "consumer": "Knowledge-graph inspection drawers and node-level drilldowns that fetch upstream and downstream dependency packets for one node.",
+      "retention_reason": "The endpoint provides focused formula provenance, upstream facts, and downstream impact packets for a single knowledge-graph node.",
+      "retirement_condition": "Remove this node-packet endpoint only after UI node inspection consumes the embedded knowledge-graph context without on-demand drilldown calls.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/knowledge-graph/node/P1:F1",
+        "expected_statuses": [401]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/knowledge-graph/impact-preview",
+      "endpoint": "venture_state.preview_knowledge_graph_impact",
+      "usage_class": "acceptance_only",
+      "owner": "venture_state",
+      "consumer": "Guided assessment editors and knowledge-graph simulators that preview hop-by-hop downstream propagation before modifying an answer.",
+      "retention_reason": "The preview endpoint simulates non-mutating propagation across dependent phases and formulas so founders see cascading impact beforehand.",
+      "retirement_condition": "Remove this impact-preview endpoint only after client-side propagation previews or a replacement assessment simulation route achieves parity.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/knowledge-graph/impact-preview",
+        "expected_statuses": [401]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase7/history",
+      "endpoint": "phase7.get_phase7_history",
+      "usage_class": "acceptance_only",
+      "owner": "phase7",
+      "consumer": "Phase 7 review clients that page through PrototypeTestResult versions and scale-readiness snapshots for the active venture.",
+      "retention_reason": "The route preserves historical prototype test decisions, readiness scores, and generation timestamps alongside Phase 1 through Phase 6 history.",
+      "retirement_condition": "Remove it after a replacement deliverable timeline migrates every PrototypeTestResult version and its scale-readiness history.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase7/history",
+        "expected_statuses": [401]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/blueprint/chapters",
+      "endpoint": "venture_state.get_online_blueprint_chapters",
+      "usage_class": "acceptance_only",
+      "owner": "venture_state",
+      "consumer": "Online business blueprint encyclopedias and chapter index drawers that list all 19 chapters across 6 book parts.",
+      "retention_reason": "The endpoint supplies lightweight bilingual chapter summaries, rule counts, and tree-node links without loading full chapter encyclopedias.",
+      "retirement_condition": "Remove this blueprint chapter index route only after the VentureBlueprintPage fetches all 19 chapters from a unified blueprint payload.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/blueprint/chapters",
+        "expected_statuses": [401]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/blueprint/steps",
+      "endpoint": "venture_state.get_online_blueprint_steps",
+      "usage_class": "acceptance_only",
+      "owner": "venture_state",
+      "consumer": "Online business launch checklists and blueprint views that retrieve the 10-step launch progress and online failure warnings.",
+      "retention_reason": "The route delivers the 10-step online blueprint checklist state, profile context, and active online warnings independently of the full tree.",
+      "retirement_condition": "Remove this blueprint steps route only after online launch checklists read step progress directly from the Venture Tree response.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/blueprint/steps",
         "expected_statuses": [401]
       }
     }

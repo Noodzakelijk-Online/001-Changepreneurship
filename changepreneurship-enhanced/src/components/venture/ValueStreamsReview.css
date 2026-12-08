@@ -7,3 +7,9 @@
 .cp-value-streams-review ul { margin: .6rem 0; padding-left: 1.2rem; list-style: disc; font-size: .85rem; line-height: 1.65; }
 .cp-value-streams-review .cp-value-streams-attention { border-left: 3px solid #956811; padding-left: .75rem; color: #694c13; }
 .cp-value-streams-review .cp-value-streams-boundary { color: #526c7d; border-block: 1px solid #dbe5eb; padding: .8rem 0; margin-top: 1.2rem; }
+
+.dark .cp-value-streams-review h4,
+.dark .cp-value-streams-review .cp-value-streams-facts dd { color: #edf2ff; }
+.dark .cp-value-streams-review .cp-value-streams-facts dt,
+.dark .cp-value-streams-review .cp-value-streams-boundary { color: #94a3b8; border-color: rgba(96, 165, 250, 0.18); }
+.dark .cp-value-streams-review .cp-value-streams-attention { color: #fcd34d; border-left-color: #f59e0b; }

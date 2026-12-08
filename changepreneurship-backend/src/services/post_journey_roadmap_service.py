@@ -399,6 +399,7 @@ class PostJourneyRoadmapService:
         # Personalise items from context signals and convert internal source
         # labels into user-facing evidence references.
         items = self._personalise(items, state or {}, phase7_report)
+        items = self._inject_phase6_commitments(user_id, items, template_key)
         items = [self._enrich_strategy_item(item, template_key) for item in items]
         items = [self._assign_workstream(item) for item in items]
 
@@ -814,6 +815,52 @@ class PostJourneyRoadmapService:
         if isinstance(value, tuple):
             return str(value[0]) if value else ''
         return str(value)
+
+    def _inject_phase6_commitments(
+        self,
+        user_id: int,
+        items: List[Dict[str, Any]],
+        template_key: str,
+    ) -> List[Dict[str, Any]]:
+        """Pull founder's Phase 6 30/60/90-day roadmap entries into the post-journey plan."""
+        try:
+            from src.models.business_development import BusinessDevData
+            from src.models.venture_record import VentureRecord
+            from src.utils.phase_access import venture_scoped_first
+            venture = (
+                VentureRecord.query
+                .filter_by(user_id=user_id, is_active=True)
+                .order_by(VentureRecord.version.desc())
+                .first()
+            )
+            bd = venture_scoped_first(BusinessDevData, user_id, venture.id if venture else None)
+            responses = bd.responses if (bd and isinstance(bd.responses, dict)) else {}
+        except Exception:
+            return items
+
+        commitments = [
+            ('bd-s5-3', '0_30', 'Execute Phase 6 30-day milestone', 'p6_30'),
+            ('bd-s5-4', '31_60', 'Execute Phase 6 60-day milestone', 'p6_60'),
+            ('bd-s5-5', '61_90', 'Execute Phase 6 90-day milestone', 'p6_90'),
+        ]
+        result = list(items)
+        for qid, period, base_title, suffix in commitments:
+            text = str(responses.get(qid) or '').strip()
+            if not text:
+                continue
+            result.insert(0 if period == '0_30' else len(result), {
+                'id': f'{template_key}_{suffix}',
+                'period': period,
+                'title': f'{base_title}: {text[:80]}',
+                'why': f'Carried directly from your Phase 6 roadmap ({qid}): "{text[:180]}".',
+                'source': [{'type': 'PHASE_6_ROADMAP', 'field': qid, 'summary': text[:180]}],
+                'success_metric': f'Phase 6 commitment "{text[:80]}" verified with outcome notes.',
+                'creates_action_type': 'RECORD_OUTCOME',
+                'requires_approval': False,
+                'linked_artifacts': ['venture_environment'],
+                'risk_reduced': 'execution_drift',
+            })
+        return result
 
     @staticmethod
     def _empty_roadmap(mode_id: str) -> Dict[str, Any]:

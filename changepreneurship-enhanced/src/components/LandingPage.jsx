@@ -77,7 +77,7 @@ const PAGE_COPY = {
     faqLead: 'Clear answers, even before you begin.',
     questions: [
       { title: 'Do I need a fully developed idea?', answer: 'No. You can begin with your ambitions, resources and an initial direction. You will develop your idea step by step.' },
-      { title: 'Does AI do all the work for me?', answer: 'No. Changepreneurship helps connect information and support better-grounded choices. You bring context and evidence, review the insights and decide. AI supports your judgment; it does not replace it or professional advice.' },
+      { title: 'Does AI do all the work for me?', answer: 'Yes — that is our intent. Changepreneurship is built so AI does the heavy lifting: structuring research, drafting plans, connecting venture data across stages, modeling numbers, and preparing next steps. We keep you in the loop for top-level direction and key approvals, because the business is built for you and must match your goals, boundaries, and real-world decisions.' },
       { title: 'What does it cost?', answer: 'Core features are not tied to a subscription. Optional AI insights use prepaid credits: actual attributable provider-token cost × 2.5, with no minimum charge per workflow. Before paid insights run, review the estimate and maximum debit and give explicit approval. Model rates can change; check the current quote and terms in the app.' },
       { title: 'What if my idea is not ready yet?', answer: 'Moving forward is not always the right next step. If evidence is missing or conflicting, Changepreneurship helps you see what needs attention. Revising, researching further or pausing are all part of venture-building.' },
     ],
@@ -139,7 +139,7 @@ const PAGE_COPY = {
     faqLead: 'Duidelijkheid, ook voordat je begint.',
     questions: [
       { title: 'Moet ik al een uitgewerkt idee hebben?', answer: 'Nee. Je kunt beginnen bij je ambities, mogelijkheden en een eerste richting. Je werkt je idee stap voor stap verder uit.' },
-      { title: 'Doet AI al het werk voor mij?', answer: 'Nee. Changepreneurship helpt je om informatie te verbinden en keuzes te onderbouwen. Jij brengt context en bewijs in, beoordeelt de inzichten en beslist. AI is ondersteuning, geen vervanging voor je eigen oordeel of professioneel advies.' },
+      { title: 'Doet AI al het werk voor mij?', answer: 'Ja — dat is precies de bedoeling. Changepreneurship is ontworpen zodat AI het zware werk uitvoert: onderzoek structureren, plannen uitwerken, je venture-data over alle fasen verbinden, cijfers doorrekenen en volgende stappen voorbereiden. We houden jou erbij voor de koers op hoofdlijnen en belangrijke keuzes, omdat het bedrijf voor jou wordt gebouwd en moet passen bij jouw doelen en grenzen.' },
       { title: 'Wat kost het gebruik?', answer: 'De kernfuncties zijn niet gekoppeld aan een abonnement. Optionele AI-inzichten gebruiken prepaid credits: de werkelijke toerekenbare tokenkosten van de provider × 2,5, zonder minimumbedrag per workflow. Bekijk vooraf de raming en maximale afschrijving en geef expliciet toestemming voordat betaalde AI-inzichten starten. Modeltarieven kunnen wijzigen; controleer de actuele prijsopgave en voorwaarden in de app.' },
       { title: 'Wat als mijn idee nog niet klaar is?', answer: 'Verdergaan is niet altijd de beste volgende stap. Ontbreekt er bewijs of zijn er tegenstrijdigheden, dan helpt Changepreneurship je te zien wat aandacht nodig heeft. Bijstellen, extra onderzoek doen of pauzeren hoort ook bij venture-building.' },
     ],
@@ -188,8 +188,8 @@ function LandingPage() {
   };
   const start = () => openAuth('register');
   const startButton = (className = '') => isAuthenticated
-    ? <Link className={`cp-button ${className}`} to="/dashboard">{copy.openOverview}<ArrowRight aria-hidden="true" /></Link>
-    : <button className={`cp-button ${className}`} type="button" onClick={start}>{copy.startIdea}<ArrowRight aria-hidden="true" /></button>;
+    ? <Link className={`inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold transition-colors ${className}`} to="/dashboard">{copy.openOverview}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
+    : <button className={`inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold transition-colors ${className}`} type="button" onClick={start}>{copy.startIdea}<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>;
 
   const landingTrackedRef = useRef(false);
   useEffect(() => {
@@ -214,13 +214,13 @@ function LandingPage() {
   }, [copy.heroDescription, locale]);
 
   return (
-    <div className="min-h-screen bg-[#04070f] text-white">
+    <div className="min-h-screen bg-[#060a13] text-slate-100">
       <LandingAnimationStyles />
 
       <section className="relative min-h-[92vh] overflow-hidden">
         <HeroBackdrop nodes={animatedNodes} />
 
-        <nav aria-label={copy.navigation} className="relative z-20 border-b border-white/10 bg-[#04070f]/45 backdrop-blur-xl">
+        <nav aria-label={copy.navigation} className="relative z-20 border-b border-sky-400/20 bg-[#060a13]/75 backdrop-blur-xl">
           <div className="mx-auto flex max-w-7xl items-center justify-between px-3 py-3 sm:px-6 sm:py-4 lg:px-8">
             <Link to="/" className="flex min-w-0 items-center gap-2 sm:gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-cyan-300/40 bg-cyan-300/10 sm:h-10 sm:w-10">
@@ -350,11 +350,11 @@ function LandingPage() {
           </div>
         </div>
 
-        <div className="absolute inset-x-0 bottom-0 z-10 h-24 bg-gradient-to-t from-[#04070f] to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 z-10 h-24 bg-gradient-to-t from-[#060a13] to-transparent" />
       </section>
 
       <main>
-        <section className="relative border-y border-white/10 bg-[#04070f] py-18">
+        <section className="relative border-y border-sky-400/20 bg-[#080f1e] py-18">
           <div className="mx-auto grid max-w-7xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[0.85fr_1.15fr] lg:px-8">
             <div>
               <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-emerald-300/25 bg-emerald-300/10 px-3 py-2 text-sm text-emerald-100">
@@ -375,13 +375,13 @@ function LandingPage() {
                   </div>
                 ))}
               </div>
-              <p className="cp-founder-control">{copy.founderControl}</p>
+              <p className="mt-6 text-xs font-mono uppercase tracking-wider text-sky-300/80">{copy.founderControl}</p>
             </div>
             <VentureConnections copy={copy} />
           </div>
         </section>
 
-        <section className="cp-container py-16">
+        <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
           <div className="grid gap-4 sm:grid-cols-2">
               {previewPanels.map((panel, index) => (
                 <PreviewPanel key={copy.panelLabels[index]} {...panel} label={copy.panelLabels[index]} title={copy.panelTitles[index]} detail={copy.panelDetails[index]} status={copy.panelStatuses[index]} />
@@ -418,7 +418,7 @@ function LandingPage() {
           </div>
         </section>
 
-        <section className="bg-[#04070f] py-20">
+        <section className="bg-[#060a13] py-20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="mx-auto mb-12 max-w-3xl text-center">
               <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-2 text-sm text-cyan-100">
@@ -437,7 +437,7 @@ function LandingPage() {
           </div>
         </section>
 
-        <section className="border-y border-white/10 bg-[#071019] py-20">
+        <section className="border-y border-sky-400/20 bg-[#080f1e] py-20">
           <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.9fr_1.1fr] lg:px-8">
             <div>
               <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-rose-300/25 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
@@ -456,15 +456,15 @@ function LandingPage() {
               {impactChain.map((item, index) => {
                 const Icon = item.icon;
                 return (
-                  <div key={copy.impactSteps[index]} className="flex items-center gap-4 rounded-lg border border-white/10 bg-white/[0.04] p-5">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-cyan-300/25 bg-cyan-300/10 text-cyan-200">
+                  <div key={copy.impactSteps[index]} className="flex items-center gap-4 rounded-lg border border-sky-400/20 bg-[#0c1426]/90 p-5">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-sky-400/30 bg-sky-400/10 text-sky-300">
                       <Icon className="h-5 w-5" />
                     </div>
                     <div>
-                      <div className="text-xs uppercase tracking-[0.18em] text-slate-500">{copy.stepLabel} {index + 1}</div>
+                      <div className="text-xs uppercase tracking-[0.18em] text-slate-400">{copy.stepLabel} {index + 1}</div>
                       <div className="mt-1 text-sm font-medium text-slate-100">{copy.impactSteps[index]}</div>
                     </div>
-                    <ArrowRight className="ml-auto hidden h-4 w-4 text-slate-500 sm:block" />
+                    <ArrowRight className="ml-auto hidden h-4 w-4 text-slate-400 sm:block" />
                   </div>
                 );
               })}
@@ -472,7 +472,7 @@ function LandingPage() {
           </div>
         </section>
 
-        <section className="relative overflow-hidden bg-[#04070f] py-20">
+        <section className="relative overflow-hidden bg-[#060a13] py-20">
           <div className="absolute inset-0 cp-scan opacity-20" aria-hidden="true" />
           <div className="relative mx-auto max-w-4xl px-4 text-center sm:px-6 lg:px-8">
             <div className="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-lg border border-cyan-300/30 bg-cyan-300/10">
@@ -508,25 +508,33 @@ function LandingPage() {
 
         <SampleDeliverablesShowcase locale={locale} />
 
-        <section className="cp-faq cp-container" id="vragen" aria-labelledby="faq-title">
-          <div><h2 id="faq-title">{copy.faqTitle}<br /><span>{copy.faqTitleAccent}</span></h2><p>{copy.faqLead}</p></div>
-          <div className="cp-questions">
-            {copy.questions.map((question, index) => <details key={question.title} open={index === 0 ? true : undefined}>
-              <summary>{question.title}<Plus aria-hidden="true" /></summary>
-              <p>{question.answer}</p>
-            </details>)}
+        <section className="border-t border-sky-400/20 bg-[#080f1e] py-20" id="vragen" aria-labelledby="faq-title">
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.8fr_1.2fr] lg:px-8">
+            <div>
+              <span className="inline-block font-mono text-xs uppercase tracking-[0.2em] text-sky-400">FAQ</span>
+              <h2 id="faq-title" className="mt-2 text-3xl font-bold tracking-normal text-white sm:text-4xl">
+                {copy.faqTitle}<br /><span className="text-sky-400">{copy.faqTitleAccent}</span>
+              </h2>
+              <p className="mt-4 text-base leading-7 text-slate-300">{copy.faqLead}</p>
+            </div>
+            <div className="space-y-3">
+              {copy.questions.map((question, index) => <details key={question.title} open={index === 0 ? true : undefined} className="group rounded-xl border border-sky-400/20 bg-[#0c1426]/90 px-5 py-4 [&_summary]:flex [&_summary]:cursor-pointer [&_summary]:list-none [&_summary]:items-center [&_summary]:justify-between [&_summary]:gap-4 [&_summary]:text-base [&_summary]:font-semibold [&_summary]:text-white [&_summary_svg]:h-5 [&_summary_svg]:w-5 [&_summary_svg]:shrink-0 [&_summary_svg]:text-sky-400 [&_summary_svg]:transition-transform group-open:[&_summary_svg]:rotate-45 [&_p]:mt-3 [&_p]:text-sm [&_p]:leading-6 [&_p]:text-slate-300">
+                <summary>{question.title}<Plus aria-hidden="true" /></summary>
+                <p>{question.answer}</p>
+              </details>)}
+            </div>
           </div>
         </section>
 
-        <section className="cp-closing" aria-label={copy.startIdea}>
-          <div className="cp-container cp-closing-inner">
-            <h2>{copy.closingTitle}<br />{copy.closingAccent}</h2>
-            {startButton('cp-button-white')}
+        <section className="border-t border-sky-400/25 bg-gradient-to-r from-[#0c1a33] via-[#0a1428] to-[#0c1a33] py-16" aria-label={copy.startIdea}>
+          <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-6 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
+            <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">{copy.closingTitle}<br /><span className="text-sky-400">{copy.closingAccent}</span></h2>
+            {startButton('bg-sky-500 text-white hover:bg-sky-400 shrink-0 shadow-lg shadow-sky-500/20')}
           </div>
         </section>
       </main>
 
-      <footer className="border-t border-white/10 bg-[#04070f] px-4 py-7 text-sm text-slate-400 sm:px-6 lg:px-8">
+      <footer className="border-t border-sky-400/20 bg-[#060a13] px-4 py-7 text-sm text-slate-400 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <p>{copy.brandSubtitle}</p>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
@@ -576,10 +584,10 @@ function VentureConnections({ copy }) {
     { icon: Box, pair: copy.mapNodes.slice(6, 8) },
   ];
   return <div className="grid grid-cols-2 gap-3" aria-label={copy.mindMapTitle}>
-    {items.map(({ icon: Icon, pair }, index) => <div key={pair[0]} className="relative rounded-xl border border-white/10 bg-white/[0.04] p-4">
-      <Icon className="mb-3 h-5 w-5 text-cyan-200" aria-hidden="true" />
+    {items.map(({ icon: Icon, pair }, index) => <div key={pair[0]} className="relative rounded-xl border border-sky-400/20 bg-[#0c1426]/90 p-4">
+      <Icon className="mb-3 h-5 w-5 text-sky-300" aria-hidden="true" />
       <p className="font-semibold text-white">{pair[0]}</p><p className="mt-1 text-sm text-slate-400">{pair[1]}</p>
-      {index < items.length - 1 && <span className="absolute -right-2 top-1/2 z-10 hidden h-3 w-3 rounded-full border border-cyan-300/60 bg-[#071019] lg:block" aria-hidden="true" />}
+      {index < items.length - 1 && <span className="absolute -right-2 top-1/2 z-10 hidden h-3 w-3 rounded-full border border-sky-300/60 bg-[#0c1426] lg:block" aria-hidden="true" />}
     </div>)}
   </div>;
 }
@@ -588,8 +596,8 @@ function SignalTile({ icon, label, value, tone }) {
   const Icon = icon;
 
   return (
-    <div className="rounded-lg border border-white/10 bg-white/[0.055] p-5 text-left shadow-2xl shadow-black/30 backdrop-blur-md">
-      <div className={`mb-4 inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/5 ${tone}`}>
+    <div className="rounded-xl border border-sky-400/20 bg-[#0c1426]/85 p-5 text-left shadow-2xl shadow-black/35 backdrop-blur-md">
+      <div className={`mb-4 inline-flex h-10 w-10 items-center justify-center rounded-lg border border-sky-400/20 bg-white/5 ${tone}`}>
         <Icon className="h-5 w-5" />
       </div>
       <div className="text-sm font-semibold text-white">{label}</div>
@@ -602,14 +610,14 @@ function PreviewPanel({ icon, label, title, detail, status, tone }) {
   const Icon = icon;
 
   return (
-    <div className="rounded-lg border border-white/10 bg-white/[0.04] p-5">
+    <div className="rounded-xl border border-sky-400/20 bg-[#0c1426]/90 p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/5">
-            <Icon className="h-5 w-5 text-cyan-200" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-sky-400/20 bg-white/5">
+            <Icon className="h-5 w-5 text-sky-300" />
           </div>
           <div>
-            <div className="text-xs uppercase tracking-[0.18em] text-slate-500">{label}</div>
+            <div className="text-xs uppercase tracking-[0.18em] text-slate-400">{label}</div>
             <div className="mt-1 font-semibold text-white">{title}</div>
           </div>
         </div>
@@ -623,17 +631,17 @@ function PreviewPanel({ icon, label, title, detail, status, tone }) {
 function FlowStep({ step, index, copy }) {
   const Icon = step.icon;
   return (
-    <div className="group relative grid gap-4 rounded-lg border border-white/10 bg-[#08111d]/85 p-5 backdrop-blur-md transition duration-300 hover:border-cyan-300/35 hover:bg-[#0a1624] md:grid-cols-[4rem_1fr_auto] md:items-center">
+    <div className="group relative grid gap-4 rounded-xl border border-sky-400/20 bg-[#0c1426]/90 p-5 backdrop-blur-md transition duration-300 hover:border-sky-400/45 hover:bg-[#0f1a31] md:grid-cols-[4rem_1fr_auto] md:items-center">
       <div className={`flex h-12 w-12 items-center justify-center rounded-lg bg-gradient-to-br ${step.accent} text-slate-950 shadow-lg shadow-black/30`}>
         <Icon className="h-6 w-6" />
       </div>
       <div>
-        <div className="text-xs uppercase tracking-[0.18em] text-slate-500">{copy.loopLabel} {String(index + 1).padStart(2, '0')}</div>
+        <div className="text-xs uppercase tracking-[0.18em] text-slate-400">{copy.loopLabel} {String(index + 1).padStart(2, '0')}</div>
         <h3 className="mt-1 text-lg font-semibold text-white">{step.title}</h3>
         <p className="mt-2 text-sm leading-6 text-slate-300">{step.copy}</p>
       </div>
-      <div className="hidden items-center gap-2 text-xs text-slate-500 md:flex">
-        <span className="h-px w-12 bg-gradient-to-r from-cyan-300/70 to-transparent" />
+      <div className="hidden items-center gap-2 text-xs text-slate-400 md:flex">
+        <span className="h-px w-12 bg-gradient-to-r from-sky-400/70 to-transparent" />
         {copy.connected}
       </div>
     </div>
@@ -642,15 +650,15 @@ function FlowStep({ step, index, copy }) {
 
 function EcosystemCockpit({ copy }) {
   return (
-    <div className="overflow-hidden rounded-lg border border-white/10 bg-[#070d18] shadow-2xl shadow-black/40">
-      <div className="flex items-center justify-between border-b border-white/10 bg-white/[0.035] px-5 py-4">
+    <div className="overflow-hidden rounded-xl border border-sky-400/20 bg-[#0c1426] shadow-2xl shadow-black/45">
+      <div className="flex items-center justify-between border-b border-sky-400/15 bg-white/[0.03] px-5 py-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-cyan-300/25 bg-cyan-300/10">
-            <Layers className="h-4 w-4 text-cyan-200" />
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-sky-400/30 bg-sky-400/10">
+            <Layers className="h-4 w-4 text-sky-300" />
           </div>
           <div>
             <div className="text-sm font-semibold text-white">{copy.cockpitTitle}</div>
-            <div className="text-xs text-slate-500">{copy.cockpitSubtitle}</div>
+            <div className="text-xs text-slate-400">{copy.cockpitSubtitle}</div>
           </div>
         </div>
         <div className="hidden items-center gap-2 text-xs text-emerald-200 sm:flex">
@@ -659,11 +667,11 @@ function EcosystemCockpit({ copy }) {
         </div>
       </div>
 
-      <div className="grid gap-px bg-white/10 lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="bg-[#070d18] p-5">
+      <div className="grid gap-px bg-sky-400/15 lg:grid-cols-[1.1fr_0.9fr]">
+        <div className="bg-[#08101f] p-5">
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <div className="text-xs uppercase tracking-[0.18em] text-slate-500">{copy.mindMap}</div>
+              <div className="text-xs uppercase tracking-[0.18em] text-slate-400">{copy.mindMap}</div>
               <div className="mt-1 text-lg font-semibold text-white">{copy.mindMapTitle}</div>
             </div>
             <Map className="h-5 w-5 text-fuchsia-200" />
@@ -681,7 +689,7 @@ function EcosystemCockpit({ copy }) {
           </div>
         </div>
 
-        <div className="grid gap-px bg-white/10">
+        <div className="grid gap-px bg-sky-400/15">
           <CockpitPanel
             icon={Activity}
             title={copy.panels[0]}
@@ -733,7 +741,7 @@ function CockpitPanel({ icon, title, meta, body, tone }) {
   const Icon = icon;
 
   return (
-    <div className="bg-[#070d18] p-5">
+    <div className="bg-[#08101f] p-5">
       <div className="flex items-start gap-4">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5">
           <Icon className={`h-5 w-5 ${tone}`} />

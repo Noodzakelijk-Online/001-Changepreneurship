@@ -352,6 +352,7 @@ export function AssessmentProvider({ children }) {
   );
   const [hydrationAttempt, setHydrationAttempt] = useState(0);
   const [saveStates, setSaveStates] = useState({});
+  const [journeyContext, setJourneyContext] = useState(null);
   const assessmentIdsRef = useRef({});
   const phaseEditRevisionsRef = useRef({});
   const saveCoordinatorRef = useRef(null);
@@ -380,6 +381,7 @@ export function AssessmentProvider({ children }) {
     clearSaveTracking(activeOwnerGenerationKey);
     phaseSummaryAfterRef.current = null;
     setPhaseSummary(null);
+    setJourneyContext(null);
     setAssessmentHydration(createAssessmentHydrationState(
       activeOwnerId,
       undefined,
@@ -416,6 +418,31 @@ export function AssessmentProvider({ children }) {
 
   // REMOVED: localStorage persistence - using backend as single source of truth  
   // useEffect to save to localStorage has been removed
+
+  const refreshJourneyContext = useCallback(async () => {
+    if (!isAuthenticated || !activeOwnerId || !activeOwnerGenerationKey) return null;
+    const reqSession = activeSession;
+    try {
+      const res = await apiService.get('/v1/journey/context');
+      if (!apiService.isSessionCurrent(reqSession)) return null;
+      if (res?.success && res.data) {
+        setJourneyContext(res.data);
+        return res.data;
+      }
+    } catch (_) { /* best-effort upstream bridge */ }
+    return null;
+  }, [isAuthenticated, activeOwnerId, activeOwnerGenerationKey, activeSession]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !activeOwnerId || !activeOwnerGenerationKey) return;
+    void refreshJourneyContext();
+  }, [isAuthenticated, activeOwnerId, activeOwnerGenerationKey, hydrationAttempt, refreshJourneyContext]);
+
+  useEffect(() => {
+    const onPhaseComplete = () => { void refreshJourneyContext(); };
+    window.addEventListener('cp:phase-complete', onPhaseComplete);
+    return () => window.removeEventListener('cp:phase-complete', onPhaseComplete);
+  }, [refreshJourneyContext]);
 
   // Sync authenticated users with backend data - BACKEND IS SINGLE SOURCE OF TRUTH
   useEffect(() => {
@@ -1063,6 +1090,8 @@ export function AssessmentProvider({ children }) {
     assessmentHydration: visibleHydration,
     assessmentHydratedForActiveOwner,
     retryAssessmentHydration,
+    journeyContext: ownerStateIsCurrent ? journeyContext : null,
+    refreshJourneyContext,
     // Adaptive features
     setStartingPoint,
     adaptiveEngine,

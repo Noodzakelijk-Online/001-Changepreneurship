@@ -1,1 +1,0 @@
-import{n as e}from"./api-RJ1AZfXM.js";function t(t,n=`en`){try{e.post(`/v1/public/funnel-event`,{event_name:t,locale:n===`nl`?`nl`:`en`}).catch(()=>null)}catch{}}export{t};

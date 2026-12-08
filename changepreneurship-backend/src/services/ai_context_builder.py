@@ -84,13 +84,15 @@ class AIContextBuilder:
             )
 
         ctx = {
-            'source_version': None,
-            'venture_state':  self._get_venture_state(user_id),
-            'evidence':       self._get_evidence(user_id),
-            'actions':        self._get_action_history(user_id),
-            'vos':            self._get_vos_summary(user_id),
-            'governance':     _GOVERNANCE_RULES,
-            'generated_at':   datetime.now(timezone.utc).isoformat(),
+            'source_version':         None,
+            'venture_state':          self._get_venture_state(user_id),
+            'evidence':               self._get_evidence(user_id),
+            'actions':                self._get_action_history(user_id),
+            'vos':                    self._get_vos_summary(user_id),
+            'venture_tree_knowledge': self._get_venture_tree_knowledge(user_id),
+            'knowledge_graph':        self._get_knowledge_graph_slice(user_id),
+            'governance':             _GOVERNANCE_RULES,
+            'generated_at':           datetime.now(timezone.utc).isoformat(),
         }
 
         # Derive source version from state
@@ -158,8 +160,8 @@ class AIContextBuilder:
         next_action = ctx.get('venture_state', {}).get('next_required_action', {})
         if next_action:
             lines.append('NEXT REQUIRED ACTION (from VentureState — not AI opinion):')
-            lines.append(f'  Type: {next_action.get("action_type", "?")}')
-            lines.append(f'  Label: {next_action.get("label", "?")}')
+            lines.append(f'  Type: {next_action.get("type") or next_action.get("action_type") or "?"}')
+            lines.append(f'  Label: {next_action.get("title") or next_action.get("label") or next_action.get("message") or "?"}')
             lines.append(f'  Phase: {next_action.get("phase_id", "?")}')
             lines.append('')
 
@@ -186,7 +188,70 @@ class AIContextBuilder:
                 )
             lines.append('')
 
-        # Governance
+        # Venture Master Tree & Playbook Knowledge (bounded <= 2500 chars)
+        vtk = ctx.get('venture_tree_knowledge') or {}
+        if vtk:
+            kb_lines = [
+                'VENTURE MASTER TREE & PLAYBOOK KNOWLEDGE:',
+                f"  Entry route: {vtk.get('entry_route', 'new_venture')} | "
+                f"Safety tier: {vtk.get('safety_tier', 'N1')} | "
+                f"Track A: {vtk.get('founder_completion_pct', 0)}% | "
+                f"Track B: {vtk.get('business_completion_pct', 0)}%",
+            ]
+            if vtk.get('business_types'):
+                kb_lines.append(f"  Business types: {', '.join(vtk['business_types'][:4])}")
+            for warn in (vtk.get('top_failure_warnings') or [])[:4]:
+                kb_lines.append(
+                    f"  Warning [{warn.get('severity', '').upper()} @ {warn.get('node_id')}]: "
+                    f"{warn.get('title')} — {warn.get('advice')}"
+                )
+            for pb in (vtk.get('relevant_playbooks') or [])[:3]:
+                pats = '; '.join(pb.get('patterns', [])[:2])
+                kb_lines.append(f"  Playbook {pb.get('node_id')}: {pats}")
+                if pb.get('formulas'):
+                    kb_lines.append(f"    Formulas: {'; '.join(pb['formulas'][:2])}")
+            obp = vtk.get('online_blueprint_progress') or {}
+            if obp:
+                kb_lines.append(
+                    f"  Online Launch Blueprint: {obp.get('current_step_id', 'OB-01')} "
+                    f"({obp.get('current_step_title', '')}) | "
+                    f"Steps: {obp.get('completed_steps', 0)}/{obp.get('total_steps', 10)} | "
+                    f"Checks: {obp.get('completed_checks', 0)}/{obp.get('total_checks', 0)}"
+                )
+                if obp.get('next_unchecked_items'):
+                    kb_lines.append(
+                        f"    Next Online Gates: {'; '.join(obp['next_unchecked_items'][:3])}"
+                    )
+                if obp.get('active_step_formulas'):
+                    kb_lines.append(
+                        f"    Online Formulas: {'; '.join(obp['active_step_formulas'][:2])}"
+                    )
+            kb_block = '\n'.join(kb_lines)[:2500]
+            lines.append(kb_block)
+            lines.append('')
+
+        # Canonical Knowledge & Propagation Graph (X -> Y -> Z, live formulas & drift)
+        kg = ctx.get('knowledge_graph') or {}
+        if kg:
+            kg_lines = [
+                f"KNOWLEDGE GRAPH (X->Y->Z v{kg.get('version', '3.0')} | "
+                f"Populated facts: {kg.get('populated_facts_count', 0)}/{kg.get('total_facts_count', 0)}):",
+            ]
+            for af in (kg.get('active_facts') or [])[:6]:
+                kg_lines.append(f"  Fact {af.get('id')} ({af.get('title')}): {af.get('summary')} -> {af.get('downstream_count', 0)} consumers")
+            for fx in (kg.get('computed_formulas') or [])[:4]:
+                kg_lines.append(f"  Formula [{fx.get('severity', 'info').upper()}] {fx.get('title')}: {fx.get('result')}")
+            for con in (kg.get('cross_phase_contradictions') or [])[:3]:
+                kg_lines.append(f"  Contradiction [{con.get('severity', 'warning').upper()}]: {con.get('title')}")
+            for st in (kg.get('stale_nodes') or [])[:4]:
+                kg_lines.append(f"  Stale Review Needed @ {st.get('node_id')}: {st.get('reason')}")
+            lines.append('\n'.join(kg_lines)[:2500])
+            lines.append('')
+
+        # Operating model & Governance
+        lines.append('AI EXECUTION MODEL (mandatory):')
+        lines.append(f'  - {_GOVERNANCE_RULES["operating_model"]}')
+        lines.append('')
         lines.append('AI GOVERNANCE RULES (mandatory — apply to all output):')
         for rule in _GOVERNANCE_RULES['rules']:
             lines.append(f'  - {rule}')
@@ -230,6 +295,22 @@ class AIContextBuilder:
     # ------------------------------------------------------------------
     # Private helpers
     # ------------------------------------------------------------------
+
+    def _get_venture_tree_knowledge(self, user_id: int) -> dict:
+        try:
+            from src.services.venture_tree_engine import VentureTreeEngine
+            return VentureTreeEngine().build_ai_knowledge_slice(user_id)
+        except Exception:
+            logger.warning('[AIContext] could not load VentureTreeKnowledge for user_id=%d', user_id)
+            return {}
+
+    def _get_knowledge_graph_slice(self, user_id: int) -> dict:
+        try:
+            from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+            return KnowledgeGraphEngine().build_ai_graph_slice(user_id)
+        except Exception:
+            logger.warning('[AIContext] could not load KnowledgeGraph slice for user_id=%d', user_id)
+            return {}
 
     def _get_venture_state(self, user_id: int) -> dict:
         try:
@@ -364,6 +445,12 @@ class AIContextBuilder:
 # Governance constants — injected into every AI output
 # ---------------------------------------------------------------------------
 _GOVERNANCE_RULES = {
+    'operating_model': (
+        'AI performs the heavy lifting (research synthesis, structuring, drafting plans, '
+        'modeling numbers, and preparing next-step deliverables) while keeping the founder '
+        'in the loop for top-level direction, personal boundaries, and strategic approvals — '
+        'because the business is built for the founder.'
+    ),
     'disclaimer': (
         'This output was generated by AI and is an interpretation only. '
         'It does not replace canonical VentureState, Evidence Ledger, or Phase Gate decisions. '

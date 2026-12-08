@@ -119,81 +119,63 @@ export const ASSESSMENT_PATHS = {
   }
 }
 
-// Pre-population Rules Engine
+// Pre-population Rules Engine (canonical Phase 1-7 IDs; non-overwriting)
 export class PrePopulationEngine {
   static rules = [
     {
-      target: 'business_idea_clarity',
-      sources: ['has_business_idea', 'idea_development_stage'],
-      logic: (sources) => {
-        if (sources.has_business_idea === 'yes' && 
-            ['detailed', 'validated'].includes(sources.idea_development_stage)) {
-          return 'high'
-        }
-        if (sources.has_business_idea === 'yes' && sources.idea_development_stage === 'basic') {
-          return 'medium'
-        }
-        return 'low'
-      },
-      confidence: 0.8
+      target: 'problem-experiences',
+      sources: ['idea_description'],
+      logic: (sources) => String(sources.idea_description || '').trim(),
+      confidence: 0.9,
     },
-    
     {
-      target: 'industry_experience_level',
-      sources: ['work_history', 'education_background', 'years_in_industry'],
-      logic: (sources) => {
-        const years = parseInt(sources.years_in_industry) || 0
-        if (years >= 10) return 'expert'
-        if (years >= 5) return 'experienced'
-        if (years >= 2) return 'intermediate'
-        return 'beginner'
-      },
-      confidence: 0.9
+      target: 'target-customer',
+      sources: ['target_user_description'],
+      logic: (sources) => String(sources.target_user_description || '').trim(),
+      confidence: 0.9,
     },
-    
     {
-      target: 'financial_runway_months',
-      sources: ['current_savings', 'monthly_expenses', 'current_income'],
-      logic: (sources) => {
-        const savings = parseFloat(sources.current_savings) || 0
-        const expenses = parseFloat(sources.monthly_expenses) || 0
-        if (expenses === 0) return 'unknown'
-        return Math.floor(savings / expenses)
-      },
-      confidence: 0.9
+      target: 'value-proposition',
+      sources: ['value_proposition'],
+      logic: (sources) => String(sources.value_proposition || '').trim(),
+      confidence: 0.85,
     },
-    
     {
-      target: 'team_building_readiness',
-      sources: ['leadership_experience', 'management_background', 'team_size_managed'],
-      logic: (sources) => {
-        const teamSize = parseInt(sources.team_size_managed) || 0
-        const hasLeadership = sources.leadership_experience === 'yes'
-        const hasManagement = sources.management_background === 'yes'
-        
-        if (hasLeadership && hasManagement && teamSize >= 10) return 'expert'
-        if (hasLeadership && teamSize >= 5) return 'experienced'
-        if (hasLeadership || hasManagement) return 'intermediate'
-        return 'beginner'
-      },
-      confidence: 0.7
+      target: 'primary-persona',
+      sources: ['target-customer'],
+      logic: (sources) => String(sources['target-customer'] || '').trim(),
+      confidence: 0.9,
     },
-    
     {
-      target: 'market_research_capability',
-      sources: ['analytical_skills', 'research_experience', 'data_comfort'],
-      logic: (sources) => {
-        const analytical = parseInt(sources.analytical_skills) || 0
-        const research = sources.research_experience === 'yes' ? 5 : 0
-        const dataComfort = parseInt(sources.data_comfort) || 0
-        
-        const score = (analytical * 0.4) + (research * 0.3) + (dataComfort * 0.3)
-        if (score >= 8) return 'high'
-        if (score >= 5) return 'medium'
-        return 'low'
-      },
-      confidence: 0.7
-    }
+      target: 'competitive-advantage',
+      sources: ['value-proposition'],
+      logic: (sources) => String(sources['value-proposition'] || '').trim(),
+      confidence: 0.8,
+    },
+    {
+      target: 'validation-methods',
+      sources: ['falsification_criteria'],
+      logic: (sources) => String(sources.falsification_criteria || '').trim(),
+      confidence: 0.8,
+    },
+    {
+      target: 'pct-s1-2',
+      sources: ['segment-priority'],
+      logic: (sources) => String(sources['segment-priority'] || '').trim(),
+      confidence: 0.85,
+    },
+    {
+      target: 'pct-s1-3',
+      sources: ['unique-selling-proposition'],
+      logic: (sources) => String(sources['unique-selling-proposition'] || '').trim(),
+      confidence: 0.9,
+    },
+    {
+      target: 'bd-s2-1',
+      sources: ['revenue-model'],
+      logic: (sources) => String(sources['revenue-model'] || '').trim(),
+      confidence: 0.85,
+    },
   ]
   
   static applyPrePopulation(responses, targetQuestion) {
@@ -234,73 +216,13 @@ export class PrePopulationEngine {
   }
 }
 
-// Skip Logic Engine
+// Skip Logic Engine (canonical sub-question conditions; never skips core phases)
 export class SkipLogicEngine {
   static rules = [
     {
-      condition: (responses) => responses.has_business_idea === 'no',
-      skipQuestions: [
-        'idea_validation_methods',
-        'competitive_analysis_depth',
-        'product_development_stage',
-        'customer_feedback_collection',
-        'mvp_development',
-        'market_testing_results'
-      ]
+      condition: (responses) => responses['pt-s1-1'] === 'none',
+      skipQuestions: ['pt-s1-2'],
     },
-    
-    {
-      condition: (responses) => 
-        responses.financial_situation === 'stable' && 
-        parseInt(responses.savings_months) >= 12,
-      skipQuestions: [
-        'financial_stress_management',
-        'income_replacement_timeline',
-        'emergency_fund_planning',
-        'financial_anxiety_questions'
-      ]
-    },
-    
-    {
-      condition: (responses) => parseInt(responses.industry_experience) >= 5,
-      skipQuestions: [
-        'industry_basics',
-        'market_fundamentals',
-        'competitive_landscape_intro',
-        'industry_terminology'
-      ]
-    },
-    
-    {
-      condition: (responses) => responses.team_building_interest === 'solo',
-      skipQuestions: [
-        'hiring_strategies',
-        'team_management_style',
-        'delegation_preferences',
-        'leadership_development',
-        'team_building_questions'
-      ]
-    },
-    
-    {
-      condition: (responses) => parseInt(responses.technology_comfort) <= 3,
-      skipQuestions: [
-        'advanced_digital_marketing',
-        'automation_strategies',
-        'tech_stack_preferences',
-        'digital_transformation'
-      ]
-    },
-    
-    {
-      condition: (responses) => responses.business_scope === 'local',
-      skipQuestions: [
-        'international_expansion',
-        'global_market_analysis',
-        'cross_cultural_considerations',
-        'international_regulations'
-      ]
-    }
   ]
   
   static shouldSkipQuestion(questionId, responses) {
@@ -329,7 +251,7 @@ export class SkipLogicEngine {
   }
 }
 
-// User Profile Detection Engine
+// User Profile Detection Engine (aligned with canonical Phase 1-3 responses)
 export class UserProfileDetector {
   static detectProfile(responses) {
     const scores = {
@@ -339,108 +261,91 @@ export class UserProfileDetector {
       [USER_PROFILE_TYPES.INDUSTRY_SPECIALIST]: 0,
       [USER_PROFILE_TYPES.CREATIVE_INNOVATOR]: 0
     }
-    
-    // Entrepreneurship experience
-    const entrepreneurshipExp = responses.entrepreneurship_experience || 'none'
-    if (entrepreneurshipExp === 'none') {
-      scores[USER_PROFILE_TYPES.BEGINNER_ENTREPRENEUR] += 3
+
+    const expYears = parseInt(responses.relevant_experience_years, 10) || 0
+    const skillLevel = parseInt(responses.domain_skill_level, 10) || 0
+    const executedBefore = responses.execution_history === true || responses.execution_history === 'yes'
+    const hasSpoken = responses.has_spoken_to_users === 'yes_multiple' || responses.has_spoken_to_users === 'yes_briefly'
+    const hasPaying = responses.paying_customers_exist === true
+
+    if (executedBefore && hasPaying) {
+      scores[USER_PROFILE_TYPES.SERIAL_ENTREPRENEUR] += 5
+    } else if (executedBefore) {
+      scores[USER_PROFILE_TYPES.SERIAL_ENTREPRENEUR] += 3
     }
-    
-    // Work experience and leadership
-    const workExp = parseInt(responses.work_experience) || 0
-    const hasLeadership = responses.leadership_roles === 'yes'
-    if (workExp >= 5 && hasLeadership) {
-      scores[USER_PROFILE_TYPES.EXPERIENCED_PROFESSIONAL] += 3
+
+    if (expYears >= 7 && skillLevel >= 4) {
+      scores[USER_PROFILE_TYPES.INDUSTRY_SPECIALIST] += 5
+    } else if (expYears >= 4 || skillLevel >= 3) {
+      scores[USER_PROFILE_TYPES.EXPERIENCED_PROFESSIONAL] += 4
     }
-    
-    // Previous businesses
-    const previousBusinesses = parseInt(responses.previous_businesses) || 0
-    if (previousBusinesses > 0) {
-      scores[USER_PROFILE_TYPES.SERIAL_ENTREPRENEUR] += 4
+
+    if (responses.using_nocode_tools === true || (responses['value-proposition'] && String(responses['value-proposition']).length > 40)) {
+      scores[USER_PROFILE_TYPES.CREATIVE_INNOVATOR] += hasSpoken ? 4 : 3
     }
-    
-    // Industry expertise
-    const industryExp = parseInt(responses.industry_experience) || 0
-    const domainExpertise = responses.domain_expertise === 'high'
-    if (industryExp >= 7 && domainExpertise) {
-      scores[USER_PROFILE_TYPES.INDUSTRY_SPECIALIST] += 3
-    }
-    
-    // Creative background
-    const creativeBackground = responses.creative_background === 'yes'
-    const innovationFocus = responses.innovation_focus === 'high'
-    if (creativeBackground || innovationFocus) {
-      scores[USER_PROFILE_TYPES.CREATIVE_INNOVATOR] += 3
-    }
-    
-    // Business knowledge level
-    const businessKnowledge = parseInt(responses.business_knowledge_level) || 0
-    if (businessKnowledge <= 2) {
+
+    if (!executedBefore && expYears < 3 && skillLevel <= 2) {
+      scores[USER_PROFILE_TYPES.BEGINNER_ENTREPRENEUR] += 4
+    } else if (scores[USER_PROFILE_TYPES.EXPERIENCED_PROFESSIONAL] === 0 && scores[USER_PROFILE_TYPES.SERIAL_ENTREPRENEUR] === 0 && scores[USER_PROFILE_TYPES.INDUSTRY_SPECIALIST] === 0) {
       scores[USER_PROFILE_TYPES.BEGINNER_ENTREPRENEUR] += 2
-    } else if (businessKnowledge >= 8) {
-      scores[USER_PROFILE_TYPES.SERIAL_ENTREPRENEUR] += 2
     }
-    
-    // Find the highest scoring profile
-    const topProfile = Object.entries(scores).reduce((a, b) => 
-      scores[a[0]] > scores[b[0]] ? a : b
+
+    const topProfile = Object.entries(scores).reduce((a, b) =>
+      scores[a[0]] >= scores[b[0]] ? a : b
     )[0]
-    
+
     return {
       profileType: topProfile,
-      confidence: Math.max(...Object.values(scores)) / 10,
+      confidence: Math.min(1, Math.max(...Object.values(scores)) / 6),
       scores,
       path: ASSESSMENT_PATHS[topProfile]
     }
   }
 }
 
-// Question Priority Engine
+// Question Priority Engine (preserving canonical order; tagging critical QIDs)
 export class QuestionPriorityEngine {
   static priorities = {
-    // Critical questions (Priority 1) - Must ask everyone
-    core_motivation: 1,
-    risk_tolerance: 1,
-    financial_readiness: 1,
-    time_commitment: 1,
-    business_idea_status: 1,
-    support_system: 1,
-    entrepreneurship_experience: 1,
-    
-    // Important questions (Priority 2) - Ask unless clearly irrelevant
-    industry_experience: 2,
-    leadership_background: 2,
-    market_understanding: 2,
-    technical_skills: 2,
-    networking_ability: 2,
-    learning_agility: 2,
-    work_experience: 2,
-    education_background: 2,
-    
-    // Nice-to-have questions (Priority 3) - Ask if time permits
-    personality_traits: 3,
-    communication_style: 3,
-    work_preferences: 3,
-    lifestyle_factors: 3,
-    long_term_vision: 3,
-    hobby_interests: 3,
-    social_preferences: 3
+    'problem-experiences': 1,
+    'target-customer': 1,
+    'value-proposition': 1,
+    'sector_family': 1,
+    'problem-type': 1,
+    'primary-persona': 1,
+    'competitor-identification': 1,
+    'target-segments': 1,
+    'segment-priority': 1,
+    'value-proposition-canvas': 1,
+    'revenue-model': 1,
+    'financial-projections': 1,
+    'pct-s1-1': 1,
+    'pct-s1-2': 1,
+    'pct-s2-2': 1,
+    'pct-s3-2': 1,
+    'bd-s1-1': 1,
+    'bd-s1-2': 1,
+    'bd-s2-1': 1,
+    'bd-s3-1': 1,
+    'bd-s4-1': 1,
+    'pt-s1-1': 1,
+    'pt-s2-1': 1,
+    'pt-s3-1': 1,
+    'pt-s4-1': 1,
+    'pt-s5-1': 1,
   }
-  
+
   static getQuestionPriority(questionId) {
-    return this.priorities[questionId] || 2 // Default to priority 2
+    return this.priorities[questionId] || 2
   }
-  
+
   static sortQuestionsByPriority(questions) {
-    return questions.sort((a, b) => {
-      const priorityA = this.getQuestionPriority(a.id)
-      const priorityB = this.getQuestionPriority(b.id)
-      return priorityA - priorityB
-    })
+    // Preserve logical section question ordering when ties occur
+    return [...questions].sort((a, b) => this.getQuestionPriority(a.id) - this.getQuestionPriority(b.id))
   }
-  
-  static filterQuestionsByPriority(questions, maxPriority = 3) {
-    return questions.filter(q => this.getQuestionPriority(q.id) <= maxPriority)
+
+  static filterQuestionsByPriority(questions) {
+    // Never silently drop required canonical phase questions
+    return [...questions]
   }
 }
 

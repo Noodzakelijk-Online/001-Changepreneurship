@@ -245,6 +245,24 @@ export default function PreSignupSnapshotWidget({ locale = 'en', onContinueToReg
                   <p className="mt-1 text-sm text-slate-200">{preview.next_step}</p>
                 </div>
 
+                {preview.ai_execution_plan && (
+                  <div className="rounded-xl border border-cyan-400/25 bg-cyan-400/10 p-3.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-cyan-200">
+                      {isNl ? 'Wat AI direct voorbereidt' : 'AI prepares next'}
+                    </h3>
+                    <p className="mt-1 text-xs leading-5 text-slate-100">{preview.ai_execution_plan}</p>
+                  </div>
+                )}
+
+                {preview.founder_direction_needed && (
+                  <div className="rounded-xl border border-emerald-400/25 bg-emerald-400/10 p-3.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-emerald-200">
+                      {isNl ? 'Jouw koers op hoofdlijnen' : 'Your top-level direction'}
+                    </h3>
+                    <p className="mt-1 text-xs leading-5 text-slate-100">{preview.founder_direction_needed}</p>
+                  </div>
+                )}
+
                 {Array.isArray(preview.do_not_do_yet) && preview.do_not_do_yet.length > 0 && (
                   <div>
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
@@ -271,12 +289,12 @@ export default function PreSignupSnapshotWidget({ locale = 'en', onContinueToReg
               <div className="flex h-full flex-col justify-center space-y-4 py-4">
                 <ShieldCheck className="h-9 w-9 text-cyan-300" aria-hidden="true" />
                 <h3 className="text-lg font-semibold text-white">
-                  {isNl ? 'Geen generieke chatbot — een gestructureerd venture-dossier.' : 'Not a generic chatbot — an evidence-locked venture OS.'}
+                  {isNl ? 'AI-uitvoeringsengine — gestuurd op jouw koers op hoofdlijnen.' : 'AI execution engine — steered by your top-level direction.'}
                 </h3>
                 <p className="text-sm leading-6 text-slate-300">
                   {isNl
-                    ? 'Zodra je de stresstest invult, nemen wij je antwoorden automatisch mee naar je onboarding na registratie.'
-                    : 'Submit the form on the left for an instant readout. When you register afterwards, your answers carry straight into onboarding automatically.'}
+                    ? 'Zodra je de stresstest invult, bereidt de engine je route voor en neemt je keuzes direct mee naar je onboarding na registratie.'
+                    : 'Submit the form on the left to see what AI will prepare for your venture. When you register afterwards, your direction carries straight into onboarding automatically.'}
                 </p>
                 <ul className="space-y-2 text-xs text-slate-400">
                   <li>• {isNl ? 'Aannames zonder klantbewijs blijven duidelijk gelabeld als hypothese.' : 'Assumptions without customer evidence stay strictly labeled as hypotheses.'}</li>

@@ -241,6 +241,71 @@ class ContradictionDetector:
                 affected_actions=['major_pivot'],
             ))
 
+        # -- Rule 8: Multi-founder unvested equal split --------------------
+        cofounder_count = int(r.get('cofounder_count', 1) or 1)
+        if cofounder_count > 1 and r.get('cofounder_vesting_agreed') is False and (
+            r.get('equal_equity_split')
+            or r.get('intend_to_incorporate')
+            or r.get('intend_to_accept_investment')
+        ):
+            found.append(Contradiction(
+                type='COFOUNDER_UNVESTED_EQUAL_SPLIT',
+                level=CONTRADICTION_LEVEL_HARD,
+                dimension_a='legal_employment',
+                dimension_b='intended_actions',
+                explanation=(
+                    'You are incorporating or splitting equity among co-founders without '
+                    'a 4-year reverse vesting schedule and 1-year cliff.'
+                ),
+                recommendation=(
+                    'Adopt contribution-weighted equity allocation with a 48-month vesting '
+                    'schedule and 12-month cliff before issuing shares.'
+                ),
+                affected_actions=['incorporate', 'accept_investment'],
+            ))
+
+        # -- Rule 9: Benefit-cliff exposure + incorporation/launch intent ---
+        if r.get('benefit_cliff_risk') is True and (
+            r.get('intend_to_incorporate')
+            or r.get('intend_public_launch')
+            or r.get('intend_to_quit_job')
+        ):
+            found.append(Contradiction(
+                type='BENEFIT_CLIFF_UNHEDGED_INCORPORATION',
+                level=CONTRADICTION_LEVEL_HARD,
+                dimension_a='financial_readiness',
+                dimension_b='intended_actions',
+                explanation=(
+                    'Forming an entity or invoicing while exposed to a statutory benefit cliff '
+                    'can unexpectedly terminate housing, unemployment, or healthcare support.'
+                ),
+                recommendation=(
+                    'Confirm startup exemption rules with an official benefits counselor '
+                    'and build an emergency cash buffer before incorporating.'
+                ),
+                affected_actions=['incorporate', 'public_launch', 'quit_job'],
+            ))
+
+        # -- Rule 10: Status/visibility avoidance + outbound B2B goal ------
+        if r.get('status_avoidance') is True and goal_type in (
+            'FULL_TIME_REPLACEMENT', 'SCALE_FAST', 'FULL_TIME', 'B2B_SALES',
+        ):
+            found.append(Contradiction(
+                type='OUTBOUND_SALES_VISIBILITY_AVOIDANCE',
+                level=CONTRADICTION_LEVEL_SOFT,
+                dimension_a='communication',
+                dimension_b='venture_goal_type',
+                explanation=(
+                    'Your venture model requires proactive customer selling, yet you flagged '
+                    'hesitation around public visibility or direct rejection.'
+                ),
+                recommendation=(
+                    'Run 5 structured low-stakes 1-on-1 discovery asks with warm contacts '
+                    'or partner with a commercially active co-founder.'
+                ),
+                affected_actions=['outbound_sales'],
+            ))
+
         max_level = max((c.level for c in found), default=0)
         has_blocking = any(c.level >= CONTRADICTION_LEVEL_HARD for c in found)
 

@@ -81,3 +81,48 @@
   .cp-phase1-result-footer .cp-guided-button { width: 100%; margin-top: 18px; }
   .cp-phase1-first-action { padding: 18px; }
 }
+
+/* Obsidian Navy dark mode parity */
+.dark .cp-phase1-controls label {
+  background: #08101f;
+  color: #edf2ff;
+  border-color: rgba(96, 165, 250, 0.22);
+}
+.dark .cp-phase1-controls label:has(input:checked) {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: #38bdf8;
+}
+.dark .cp-phase1-controls input[type='checkbox'],
+.dark .cp-phase1-controls input[type='radio'],
+.dark .cp-phase1-controls input[type='range'] { accent-color: #38bdf8; }
+.dark .cp-phase1-progress { background: #121e35; }
+.dark .cp-phase1-progress > span { background: #38bdf8; }
+.dark .cp-phase1-review > div,
+.dark .cp-phase1-support,
+.dark .cp-phase1-dimensions dl > div,
+.dark .cp-phase1-result-footer { border-color: rgba(96, 165, 250, 0.20); }
+.dark .cp-phase1-review dt,
+.dark .cp-phase1-routing-note,
+.dark .cp-phase1-result-heading p,
+.dark .cp-phase1-support > p,
+.dark .cp-phase1-dimensions > p,
+.dark .cp-phase1-result-footer p { color: #94a3b8; }
+.dark .cp-phase1-routing-status { color: #fcd34d; }
+.dark .cp-phase1-error { background: rgba(244, 63, 94, 0.12); border-color: rgba(244, 63, 94, 0.34); color: #fda4af; }
+.dark .cp-guided-assessment.cp-phase1-result {
+  background: linear-gradient(180deg, rgba(14, 23, 42, 0.94), rgba(9, 15, 30, 0.97));
+  border-color: rgba(96, 165, 250, 0.22);
+}
+.dark .cp-phase1-result-heading > svg { color: #38bdf8; }
+.dark .cp-phase1-route { background: rgba(56, 189, 248, 0.11); color: #edf2ff; border: 1px solid rgba(56, 189, 248, 0.25); }
+.dark .cp-phase1-route[data-tone='warning'] { background: rgba(245, 158, 11, 0.12); color: #fcd34d; border-color: rgba(245, 158, 11, 0.32); }
+.dark .cp-phase1-blockers > div { background: rgba(245, 158, 11, 0.11); border-left-color: #f59e0b; color: #fde68a; }
+.dark .cp-phase1-blockers > div[data-severity='high'] { background: rgba(244, 63, 94, 0.12); border-left-color: #f43f5e; color: #fda4af; }
+.dark .cp-phase1-blockers ul { color: #fde68a; }
+.dark .cp-phase1-first-action { background: linear-gradient(135deg, #0d1a33 0%, #091224 100%); border: 1px solid rgba(96, 165, 250, 0.26); }
+.dark .cp-phase1-first-action > svg { color: #38bdf8; }
+.dark .cp-phase1-dimensions dd { color: #34d399; }
+.dark .cp-phase1-dimensions dd[data-level='2'],
+.dark .cp-phase1-dimensions dd[data-level='3'] { color: #fbbf24; }
+.dark .cp-phase1-dimensions dd[data-level='4'],
+.dark .cp-phase1-dimensions dd[data-level='5'] { color: #fb7185; }

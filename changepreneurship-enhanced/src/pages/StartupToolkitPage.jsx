@@ -30,11 +30,24 @@ export default function StartupToolkitPage() {
   const [activeTab, setActiveTab] = useState('entity')
   const [loading, setLoading] = useState(false)
   const [toastMessage, setToastMessage] = useState('')
+  const [journeyPrefill, setJourneyPrefill] = useState(null)
 
   const showToast = (msg) => {
     setToastMessage(msg)
     setTimeout(() => setToastMessage(''), 4000)
   }
+
+  useEffect(() => {
+    let active = true
+    apiService.get('/v1/journey/context')
+      .then(res => {
+        if (!active) return
+        const prefill = res?.data?.startup_tools_prefill || res?.startup_tools_prefill || null
+        if (prefill) setJourneyPrefill(prefill)
+      })
+      .catch(() => null)
+    return () => { active = false }
+  }, [])
 
   // --------------------------------------------------------------------------
   // Tab 1: Legal Entity Selection State
@@ -320,6 +333,55 @@ export default function StartupToolkitPage() {
     }
   }
 
+  const applyJourneyPrefill = () => {
+    if (!journeyPrefill) {
+      showToast(isNl ? 'Nog geen Fase 1–7 antwoorden gevonden om te laden.' : 'No Phase 1–7 journey answers available yet.')
+      return
+    }
+    const form = journeyPrefill.startup_formation || {}
+    const eq = journeyPrefill.equity_split || {}
+    const ue = journeyPrefill.unit_economics || {}
+    const regulatedSectors = new Set([
+      'health_wellness_care',
+      'finance_insurance_accounting_fintech',
+      'legal_compliance_governance',
+      'biotech_life_sciences',
+      'energy_cleantech_utilities',
+    ])
+
+    setEntityForm(prev => ({
+      ...prev,
+      founder_count: eq.has_technical_cofounder ? Math.max(prev.founder_count, 2) : prev.founder_count,
+      seeking_equity_funding: typeof form.funding_strategy === 'string' && /(equity|vc|angel|seed|investor)/i.test(form.funding_strategy)
+        ? true
+        : prev.seeking_equity_funding,
+      liability_risk: (form.has_non_compete || form.employer_ip_risk || regulatedSectors.has(form.sector_family))
+        ? 'HIGH'
+        : prev.liability_risk,
+      social_impact_priority: typeof form.sector_family === 'string' && /(social|impact|nonprofit|stichting|climate|education)/i.test(form.sector_family)
+        ? true
+        : prev.social_impact_priority,
+    }))
+
+    setFounders(prev => prev.map((f, idx) => idx !== 0 ? f : ({
+      ...f,
+      hours_per_week: eq.founder_weekly_hours != null ? Number(eq.founder_weekly_hours) : f.hours_per_week,
+      cash_invested_eur: eq.cash_contributed != null ? Number(eq.cash_contributed) : f.cash_invested_eur,
+      domain_experience_years: eq.domain_skill_level != null ? Number(eq.domain_skill_level) : f.domain_experience_years,
+      full_time_commitment: eq.founder_weekly_hours != null ? Number(eq.founder_weekly_hours) >= 32 : f.full_time_commitment,
+    })))
+
+    setRunwayForm(prev => ({
+      ...prev,
+      current_cash_reserve_eur: ue.cash_on_hand != null ? Number(ue.cash_on_hand) : prev.current_cash_reserve_eur,
+      monthly_fixed_costs_eur: ue.monthly_fixed_burn != null ? Number(ue.monthly_fixed_burn) : prev.monthly_fixed_costs_eur,
+    }))
+
+    showToast(isNl
+      ? 'Gegevens uit Fase 1–7 geladen in Rechtsvorm, Equity & Runway.'
+      : 'Loaded Phase 1–7 answers into Legal Entity, Equity & Runway.')
+  }
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-8" data-testid="startup-toolkit-page">
       {/* Toast Alert */}
@@ -348,9 +410,20 @@ export default function StartupToolkitPage() {
         </div>
 
         {/* Global Action / Status Indicator */}
-        <div className="flex items-center gap-2 rounded-xl border border-teal-500/20 bg-teal-500/5 px-4 py-2 text-xs text-teal-700">
-          {loading ? <RefreshCw className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-          <span>{isNl ? 'Blauwdruk Gevalideerd voor Startups' : 'Verified Startup Methodology'}</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={applyJourneyPrefill}
+            className="inline-flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors"
+            data-testid="load-journey-prefill-btn"
+          >
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <span>{isNl ? 'Laad uit Fase 1–7' : 'Load from Phases 1–7'}</span>
+          </button>
+          <div className="flex items-center gap-2 rounded-xl border border-teal-500/20 bg-teal-500/5 px-4 py-2 text-xs text-teal-700 dark:text-teal-300">
+            {loading ? <RefreshCw className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            <span>{isNl ? 'Blauwdruk Gevalideerd voor Startups' : 'Verified Startup Methodology'}</span>
+          </div>
         </div>
       </div>
 

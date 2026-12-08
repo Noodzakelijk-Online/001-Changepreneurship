@@ -157,7 +157,9 @@ class AudienceDocumentService:
         from src.models.founder_profile import FounderReadinessProfile
         from src.models.market_research import MarketValidityReport, MarketContext
         from src.models.business_pillars import BusinessPillarsBlueprint, BusinessPillarsData
+        from src.models.concept_testing import ConceptTestResult
         from src.models.business_development import VentureEnvironment, BusinessDevData
+        from src.models.prototype_testing import PrototypeTestResult
         from src.models.vos_records import DocumentRecord
 
         venture = (
@@ -219,6 +221,21 @@ class AudienceDocumentService:
             .all()
         )
 
+        phase5_result = (
+            ConceptTestResult.query
+            .filter_by(user_id=user_id, venture_id=venture_id)
+            .order_by(ConceptTestResult.generated_at.desc())
+            .first()
+            or ConceptTestResult.query.filter_by(user_id=user_id).order_by(ConceptTestResult.generated_at.desc()).first()
+        )
+        phase7_result = (
+            PrototypeTestResult.query
+            .filter_by(user_id=user_id, venture_id=venture_id)
+            .order_by(PrototypeTestResult.generated_at.desc())
+            .first()
+            or PrototypeTestResult.query.filter_by(user_id=user_id).order_by(PrototypeTestResult.generated_at.desc()).first()
+        )
+
         return {
             'venture': venture,
             'founder_profile': founder_profile,
@@ -229,6 +246,8 @@ class AudienceDocumentService:
             'environment': environment,
             'business_dev': business_dev,
             'documents': documents,
+            'phase5_result': phase5_result,
+            'phase7_result': phase7_result,
         }
 
     def generate_audience_document(
@@ -303,6 +322,8 @@ class AudienceDocumentService:
             bd_responses=bd_responses,
             env_data=env_data,
             financial_model=financial_model,
+            phase5_result=ctx.get('phase5_result'),
+            phase7_result=ctx.get('phase7_result'),
         )
 
         warnings = [
@@ -344,12 +365,26 @@ class AudienceDocumentService:
         bd_responses: dict,
         env_data: dict,
         financial_model: dict,
+        phase5_result=None,
+        phase7_result=None,
     ) -> List[Dict[str, Any]]:
         """Construct modular audience-tailored sections based on target requirements."""
 
         def item(label: str, val: Any, source: str = '') -> Dict[str, Any]:
             display_val = val if val not in (None, '') else 'Not provided yet'
             return {'label': label, 'value': display_val, 'source': source}
+
+        p5_signal = getattr(phase5_result, 'adoption_signal', None)
+        p5_decision = getattr(phase5_result, 'decision', None)
+        p5_summary = f"{p5_signal} ({p5_decision})" if p5_signal else None
+        p7_readiness = getattr(phase7_result, 'scale_readiness', None)
+        p7_score = getattr(phase7_result, 'scale_score', None)
+        p7_decision = getattr(phase7_result, 'decision', None)
+        p7_summary = (
+            f"{p7_readiness} · Score {p7_score}/100 ({p7_decision})"
+            if p7_readiness is not None
+            else None
+        )
 
         # Values from Phase 1
         founder_type = getattr(founder, 'founder_type', None) or 'Not evaluated'
@@ -423,6 +458,8 @@ class AudienceDocumentService:
                 'items': [
                     item('Target Audience', target_customer, 'Phase 3/4 Customer Structure'),
                     item('Validation Status', f"Validity Score: {validity_score}/100 — {validity_verdict}" if validity_score is not None else validity_verdict, 'Phase 3 Market Research'),
+                    item('Concept Test Adoption Signal', p5_summary, 'Phase 5 Concept Testing'),
+                    item('Prototype Scale Readiness', p7_summary, 'Phase 7 Prototype Testing'),
                     item('Unique Selling Proposition', positioning, 'Phase 4 Market Positioning'),
                     item('First Customer Approach', first_customers, 'Phase 6 Go-To-Market'),
                 ],
@@ -473,6 +510,7 @@ class AudienceDocumentService:
                     item('Problem Statement', problem, 'Phase 2 Venture Record'),
                     item('Target Market & User Segment', target_customer, 'Phase 3 Market Research'),
                     item('Validation Evidence', f"Market Validity Score: {validity_score}/100 ({validity_verdict})" if validity_score is not None else validity_verdict, 'Phase 3 Market Research'),
+                    item('Concept & Prototype Proof', p7_summary or p5_summary, 'Phase 5/7 Real-World Evidence'),
                 ],
             })
             sections.append({

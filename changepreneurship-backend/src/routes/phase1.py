@@ -10,6 +10,7 @@ Orchestrates the 4-layer Phase 1 evaluation:
 import hashlib
 import json
 import logging
+import math
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -100,7 +101,40 @@ _PHASE1_REQUIRED_FIELDS = frozenset({
     'burnout_signals',
     'life_chaos_signals',
 })
-_PHASE1_ALLOWED_FIELDS = _PHASE1_REQUIRED_FIELDS | _PHASE1_SKILL_FIELDS
+_PHASE1_OPTIONAL_FINANCIAL_FLOAT_BOUNDS = {
+    'liquid_savings': (0.0, 100_000_000.0),
+    'monthly_essential_burn': (0.0, 100_000_000.0),
+    'monthly_outside_income': (0.0, 100_000_000.0),
+    'venture_experiment_budget': (0.0, 100_000_000.0),
+    'encumbered_runway_share': (0.0, 0.95),
+    'reemployment_months': (0.0, 60.0),
+}
+_PHASE1_OPTIONAL_FINANCIAL_BOOL_FIELDS = frozenset({
+    'has_dependants',
+    'high_debt',
+    'benefit_cliff_risk',
+    'healthcare_continuity_risk',
+})
+_PHASE1_OPTIONAL_FINANCIAL_FIELDS = (
+    frozenset(_PHASE1_OPTIONAL_FINANCIAL_FLOAT_BOUNDS)
+    | _PHASE1_OPTIONAL_FINANCIAL_BOOL_FIELDS
+    | frozenset({'debt_pressure_level', 'venture_capital_intensity'})
+)
+_PHASE1_OPTIONAL_IDEA_TEXT_FIELDS = frozenset({
+    'value_proposition',
+    'first_use_case',
+    'falsification_criteria',
+})
+_PHASE1_OPTIONAL_IDEA_BOOL_FIELDS = frozenset({
+    'user_customer_payer_same',
+})
+_PHASE1_ALLOWED_FIELDS = (
+    _PHASE1_REQUIRED_FIELDS
+    | _PHASE1_SKILL_FIELDS
+    | _PHASE1_OPTIONAL_FINANCIAL_FIELDS
+    | _PHASE1_OPTIONAL_IDEA_TEXT_FIELDS
+    | _PHASE1_OPTIONAL_IDEA_BOOL_FIELDS
+)
 
 
 def _phase1_submission_validation_error(data):
@@ -180,6 +214,45 @@ def _phase1_submission_validation_error(data):
             or any(value not in allowed_values for value in values)
         ):
             return f'{field_name} contains unsupported or duplicate values'
+
+    for field_name, (minimum, maximum) in _PHASE1_OPTIONAL_FINANCIAL_FLOAT_BOUNDS.items():
+        if field_name in data and data[field_name] is not None:
+            value = data[field_name]
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(float(value))
+                or float(value) < minimum
+                or float(value) > maximum
+            ):
+                return f'{field_name} must be a number between {minimum} and {maximum}'
+
+    if 'debt_pressure_level' in data and data['debt_pressure_level'] is not None:
+        dp = data['debt_pressure_level']
+        if type(dp) is not int or not 0 <= dp <= 5:
+            return 'debt_pressure_level must be an integer from 0 to 5'
+
+    for field_name in _PHASE1_OPTIONAL_FINANCIAL_BOOL_FIELDS:
+        if field_name in data and data[field_name] is not None and type(data[field_name]) is not bool:
+            return f'{field_name} must be a boolean'
+
+    if 'venture_capital_intensity' in data and data['venture_capital_intensity'] is not None:
+        cap = data['venture_capital_intensity']
+        if not isinstance(cap, str) or cap.strip().upper() not in {
+            'LOW', 'MEDIUM', 'HIGH', 'HARDWARE', 'REGULATED', 'INVENTORY',
+        }:
+            return 'venture_capital_intensity is invalid'
+
+    for field_name in _PHASE1_OPTIONAL_IDEA_TEXT_FIELDS:
+        if field_name in data and data[field_name] is not None:
+            value = data[field_name]
+            if not isinstance(value, str) or len(value) > MAX_PHASE1_TEXT_CHARS:
+                return f'{field_name} must be a string of {MAX_PHASE1_TEXT_CHARS} characters or fewer'
+
+    for field_name in _PHASE1_OPTIONAL_IDEA_BOOL_FIELDS:
+        if field_name in data and data[field_name] is not None and type(data[field_name]) is not bool:
+            return f'{field_name} must be a boolean'
+
     return None
 
 
@@ -896,6 +969,110 @@ def _upsert_profile(user_id: int, result, raw_responses: dict) -> FounderReadine
     def level(dimension):
         return dimension.level if dimension is not None else None
 
+    from src.services.phase1_rule_engine import reconcile_financial_cashflow, reconcile_idea_clarity
+    cashflow = reconcile_financial_cashflow(
+        runway_months=raw_responses.get('financial_runway_months'),
+        liquid_savings=raw_responses.get('liquid_savings'),
+        monthly_essential_burn=raw_responses.get('monthly_essential_burn'),
+        monthly_outside_income=raw_responses.get('monthly_outside_income'),
+    )
+    reconciled_idea = reconcile_idea_clarity(
+        problem_defined=raw_responses.get('problem_defined'),
+        target_user_specific=raw_responses.get('target_user_specific'),
+        idea_description=raw_responses.get('idea_description'),
+        target_user_description=raw_responses.get('target_user_description'),
+        value_proposition=raw_responses.get('value_proposition'),
+        user_customer_payer_same=raw_responses.get('user_customer_payer_same'),
+        first_use_case=raw_responses.get('first_use_case'),
+        falsification_criteria=raw_responses.get('falsification_criteria'),
+        has_spoken_to_users=raw_responses.get('has_spoken_to_users'),
+    )
+    now_iso = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    initial_pulse = {
+        'recorded_at': now_iso,
+        'financial_runway_months': cashflow['resolved_runway_months'],
+        'encumbered_runway_share': float(raw_responses.get('encumbered_runway_share') or 0.0),
+        'income_stable': bool(raw_responses.get('income_stable', False)),
+        'liquid_savings': raw_responses.get('liquid_savings'),
+        'monthly_essential_burn': raw_responses.get('monthly_essential_burn'),
+        'monthly_outside_income': raw_responses.get('monthly_outside_income'),
+        'venture_experiment_budget': raw_responses.get('venture_experiment_budget'),
+        'debt_pressure_level': raw_responses.get('debt_pressure_level'),
+        'has_dependants': raw_responses.get('has_dependants'),
+        'high_debt': raw_responses.get('high_debt'),
+        'reemployment_months': raw_responses.get('reemployment_months'),
+        'venture_capital_intensity': raw_responses.get('venture_capital_intensity'),
+        'benefit_cliff_risk': bool(raw_responses.get('benefit_cliff_risk', False)),
+        'healthcare_continuity_risk': bool(raw_responses.get('healthcare_continuity_risk', False)),
+        'weekly_available_hours': float(raw_responses.get('weekly_available_hours') or 12.0),
+        'stress_level': int(raw_responses.get('stress_level') or 0),
+        'energy_level': int(raw_responses.get('energy_level') or 3),
+        'concurrent_life_disruptions': len(raw_responses.get('life_chaos_signals') or []),
+        'has_non_compete': bool(raw_responses.get('has_non_compete', False)),
+        'employer_ip_risk': bool(raw_responses.get('employer_ip_risk', False)),
+        'paying_customers_exist': bool(raw_responses.get('paying_customers_exist', False)),
+        'has_spoken_to_users': raw_responses.get('has_spoken_to_users'),
+        'user_customer_payer_same': reconciled_idea['user_customer_payer_same'],
+        'value_prop_clear': reconciled_idea['value_prop_clear'],
+        'first_use_case_defined': reconciled_idea['first_use_case_defined'],
+        'falsification_criteria_defined': reconciled_idea['falsification_criteria_defined'],
+        'idea_clarity_provenance': reconciled_idea['provenance'],
+    }
+    macro_with_pulse = dict(result.macro_dimension_assessments or {})
+    macro_with_pulse['_enablement_pulse'] = initial_pulse
+    initial_raw_analysis = {
+        'runway_snapshot': {
+            'runway_months': cashflow['resolved_runway_months'],
+            'current_savings': raw_responses.get('liquid_savings'),
+            'monthly_expenses': raw_responses.get('monthly_essential_burn'),
+            'liquid_savings': raw_responses.get('liquid_savings'),
+            'monthly_essential_burn': raw_responses.get('monthly_essential_burn'),
+            'monthly_outside_income': raw_responses.get('monthly_outside_income'),
+            'venture_experiment_budget': raw_responses.get('venture_experiment_budget'),
+            'encumbered_runway_share': float(raw_responses.get('encumbered_runway_share') or 0.0),
+            'debt_pressure_level': raw_responses.get('debt_pressure_level'),
+            'has_dependants': raw_responses.get('has_dependants'),
+            'high_debt': raw_responses.get('high_debt'),
+            'reemployment_months': raw_responses.get('reemployment_months'),
+            'venture_capital_intensity': raw_responses.get('venture_capital_intensity'),
+            'has_income': bool(raw_responses.get('income_stable', False)),
+            'income_stable': bool(raw_responses.get('income_stable', False)),
+            'updated_at': now_iso,
+        },
+        '_phase1_inputs': {
+            'idea_description': raw_responses.get('idea_description'),
+            'motivation_raw': raw_responses.get('motivation_raw'),
+            'target_user_description': raw_responses.get('target_user_description'),
+            'primary_fear': raw_responses.get('primary_fear'),
+            'value_proposition': raw_responses.get('value_proposition'),
+            'first_use_case': raw_responses.get('first_use_case'),
+            'falsification_criteria': raw_responses.get('falsification_criteria'),
+            'user_customer_payer_same': raw_responses.get('user_customer_payer_same'),
+            'weekly_available_hours': raw_responses.get('weekly_available_hours'),
+            'domain_skill_level': raw_responses.get('domain_skill_level'),
+            'relevant_experience_years': raw_responses.get('relevant_experience_years'),
+            'execution_history': raw_responses.get('execution_history'),
+            'has_relevant_mentor': raw_responses.get('has_relevant_mentor'),
+            'has_technical_cofounder': raw_responses.get('has_technical_cofounder'),
+            'using_nocode_tools': raw_responses.get('using_nocode_tools'),
+            'has_spoken_to_users': raw_responses.get('has_spoken_to_users'),
+            'legal_restrictions': raw_responses.get('legal_restrictions'),
+            'has_non_compete': bool(raw_responses.get('has_non_compete', False)),
+            'employer_ip_risk': bool(raw_responses.get('employer_ip_risk', False)),
+            'immigration_restriction': bool(raw_responses.get('immigration_restriction', False)),
+            'illegal_venture': bool(raw_responses.get('illegal_venture', False)),
+        },
+    }
+
+    prev_frp = (
+        FounderReadinessProfile.query
+        .filter_by(user_id=user_id, is_latest=True)
+        .order_by(FounderReadinessProfile.id.desc())
+        .first()
+    )
+    if prev_frp is not None and isinstance(prev_frp.raw_ai_analysis, dict) and 'venture_tree_context' in prev_frp.raw_ai_analysis:
+        initial_raw_analysis['venture_tree_context'] = prev_frp.raw_ai_analysis['venture_tree_context']
+
     profile, _created = FounderReadinessProfile.create_latest(
         user_id,
         # Dimension scores
@@ -933,7 +1110,8 @@ def _upsert_profile(user_id: int, result, raw_responses: dict) -> FounderReadine
         founder_type=result.founder_type,
         active_blockers=result.active_blockers,
         compensation_rules_applied=result.compensation_rules,
-        macro_dimension_assessments=result.macro_dimension_assessments,
+        macro_dimension_assessments=macro_with_pulse,
+        raw_ai_analysis=initial_raw_analysis,
         burnout_signal_detected=result.burnout_signal,
         overload_signal_detected=result.overload_signal,
         detected_scenario=result.detected_scenario,
@@ -1276,23 +1454,59 @@ def update_runway():
     if not profile:
         return jsonify({'error': 'No Phase 1 profile found'}), 404
 
-    # Map runway months to a financial score
-    if runway_months >= 12:
-        new_fin_score = 90
-    elif runway_months >= 6:
-        new_fin_score = 75
-    elif runway_months >= 3:
-        new_fin_score = 60
-    elif runway_months >= 1:
-        new_fin_score = 35
-    else:
-        new_fin_score = 10
+    macro = profile.macro_dimension_assessments
+    prev_pulse = (
+        dict(macro.get('_enablement_pulse') or {})
+        if isinstance(macro, dict) and isinstance(macro.get('_enablement_pulse'), dict)
+        else {}
+    )
+    income_stable = bool(prev_pulse.get('income_stable', profile.financial_readiness_level == 0))
+    encumbered_share = float(prev_pulse.get('encumbered_runway_share') or 0.0)
+    debt_pressure = prev_pulse.get('debt_pressure_level')
+    has_dependants = prev_pulse.get('has_dependants')
+    high_debt = prev_pulse.get('high_debt')
+    reemployment_months = prev_pulse.get('reemployment_months')
 
+    dim = Phase1RuleEngine().evaluate_financial_readiness(
+        runway_months=float(runway_months),
+        income_stable=income_stable,
+        encumbered_runway_share=encumbered_share,
+        debt_pressure_level=debt_pressure,
+        has_dependants=has_dependants,
+        high_debt=high_debt,
+        reemployment_months=reemployment_months,
+    )
+    new_fin_score = dim.score
     old_fin_score = profile.financial_readiness_score or 50
     profile.financial_readiness_score = new_fin_score
+    profile.financial_readiness_level = dim.level
 
-    # Check if runway update resolves the blocker (>= 3 months = meets minimum threshold)
-    blocker_resolved = runway_months >= 3
+    now_iso = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    if profile.raw_ai_analysis is None or isinstance(profile.raw_ai_analysis, dict):
+        next_raw = dict(profile.raw_ai_analysis or {})
+        snap = dict(next_raw.get('runway_snapshot') or {}) if isinstance(next_raw.get('runway_snapshot'), dict) else {}
+        snap.update({
+            'runway_months': float(runway_months),
+            'has_income': income_stable,
+            'income_stable': income_stable,
+            'updated_at': now_iso,
+        })
+        next_raw['runway_snapshot'] = snap
+        profile.raw_ai_analysis = next_raw
+
+    if macro is None or isinstance(macro, dict):
+        next_macro = dict(macro or {})
+        next_pulse = dict(prev_pulse)
+        next_pulse.update({
+            'recorded_at': now_iso,
+            'financial_runway_months': float(runway_months),
+            'income_stable': income_stable,
+        })
+        next_macro['_enablement_pulse'] = next_pulse
+        profile.macro_dimension_assessments = next_macro
+
+    # Check if runway update resolves the blocker (>= 3 months and no soft/hard financial blocker)
+    blocker_resolved = runway_months >= 3 and dim.level < 3
 
     try:
         db.session.commit()

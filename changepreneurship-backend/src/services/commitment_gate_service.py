@@ -24,6 +24,51 @@ COMMITMENT_TYPES = (
 )
 COMMITMENT_DISCLOSURE_VERSION = 'commitment-confirmation-v1'
 
+COMMITMENT_PREFLIGHT_CHECKS = {
+    'QUIT_JOB': [
+        'Confirm >= 6 months unencumbered liquid personal runway',
+        'Verify continuous healthcare, disability, and household insurance coverage',
+        'Confirm zero unhedged statutory benefit cliff and alignment with dependants',
+    ],
+    'INCORPORATE': [
+        'Confirm zero benefit-cliff disqualification from entity registration',
+        'Verify banking KYB / director eligibility and clear employer or university IP',
+        'Lock co-founder reverse vesting (4yr/1yr cliff) and IP assignments if co-founding',
+    ],
+    'TAKE_LOAN': [
+        'Verify stable repayment capacity without risking dependant survival floor',
+        'Obtain spousal/household consent before any personal guarantee',
+    ],
+    'SIGN_LEASE': [
+        'Validate recurring buyer demand before fixed multi-month facility commitments',
+        'Ring-fence household survival reserve separately from lease deposits',
+    ],
+    'ACCEPT_INVESTMENT': [
+        'Finalize co-founder equity split, vesting cliff, deadlock breaker, and IP chain of title',
+        'Review investment terms with independent legal counsel per platform safeguards',
+    ],
+    'HIRE_DEVELOPER': [
+        'Ensure clean-room repository and written contractor IP assignment',
+        'Hold at least 1 DIRECT or BEHAVIORAL validation signal before build spend',
+    ],
+    'BUY_INVENTORY': [
+        'Secure validated pre-orders or signed buyer LOIs prior to stock purchase',
+        'Separate inventory capital from personal living runway',
+    ],
+    'PAID_ADS': [
+        'Validate plain-language value offer organically before spending ad budget',
+        'Enforce strict pre-set SpendingCap relative to liquid runway',
+    ],
+    'PUBLIC_LAUNCH': [
+        'Confirm active visa/work authorization and any regulated-sector review',
+        'Prepare customer support loop, defect triage, and 14-day solo continuity runbook',
+    ],
+    'SEND_INVESTOR_MATERIALS': [
+        'Ensure deliverables are APPROVED, non-stale, and free of anti-gaming flags',
+        'Verify overperformance claims against external behavioral evidence',
+    ],
+}
+
 
 class CommitmentConfirmationRequired(ValueError):
     def __init__(self, commitment_type: str):
@@ -208,3 +253,29 @@ class CommitmentGateService:
         db.session.add(confirmation)
         db.session.commit()
         return confirmation
+
+    def preflight_summary(self, user_id: int, commitment_type: str) -> dict:
+        """Return non-mutating human-enablement preflight checklist & live blockers."""
+        normalized = commitment_type.strip().upper() if isinstance(commitment_type, str) else ''
+        if normalized not in COMMITMENT_TYPES:
+            raise CommitmentGateError('Unsupported commitment type')
+
+        from src.services.human_enablement_service import HumanEnablementService
+
+        health = HumanEnablementService().evaluate_health(user_id)
+        action_key = normalized.lower()
+        matching_blockers = [
+            b
+            for b in health.get('dynamic_blockers', [])
+            if action_key in (b.get('what_is_blocked') or [])
+            or 'all_active_activities' in (b.get('what_is_blocked') or [])
+            or 'all_platform_activities' in (b.get('what_is_blocked') or [])
+        ]
+        return {
+            'commitment_type': normalized,
+            'disclosure_version': COMMITMENT_DISCLOSURE_VERSION,
+            'checklist': list(COMMITMENT_PREFLIGHT_CHECKS[normalized]),
+            'enablement_status_label': health.get('overall_status_label', 'Unknown'),
+            'spend_and_commitment_blocked': bool(health.get('spend_and_commitment_blocked')),
+            'matching_blockers': matching_blockers,
+        }

@@ -78,7 +78,7 @@ export default function SampleDeliverablesShowcase({ locale = 'en' }) {
   return (
     <section
       aria-labelledby="sample-deliverables-heading"
-      className="border-t border-white/10 bg-[#04070f] py-20 text-slate-100"
+      className="border-t border-sky-400/20 bg-[#060a13] py-20 text-slate-100"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="mb-10 max-w-3xl">
@@ -121,7 +121,7 @@ export default function SampleDeliverablesShowcase({ locale = 'en' }) {
           })}
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-[#091221] p-6 shadow-2xl shadow-black/40">
+        <div className="rounded-2xl border border-sky-400/20 bg-[#0c1426] p-6 shadow-2xl shadow-black/40">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-4">
             <h3 className="text-lg font-semibold text-white">{isNl ? active.titleNl : active.titleEn}</h3>
             <span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 font-mono text-xs text-cyan-200">

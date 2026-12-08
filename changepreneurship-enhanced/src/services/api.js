@@ -751,6 +751,79 @@ class ApiService {
   async delete(endpoint) {
     return this.request(endpoint, { method: 'DELETE' });
   }
+
+  async getVentureTree(ventureId = null) {
+    if (ventureId) {
+      return this.get(`/v1/venture/tree?venture_id=${encodeURIComponent(ventureId)}`, { skipCache: true });
+    }
+    return this.get('/v1/venture/tree', { skipCache: true });
+  }
+
+  async getOnlineBlueprintSteps(ventureId = null) {
+    if (ventureId) {
+      return this.get(`/v1/venture/blueprint/steps?venture_id=${encodeURIComponent(ventureId)}`, { skipCache: true });
+    }
+    return this.get('/v1/venture/blueprint/steps', { skipCache: true });
+  }
+
+  async getOnlineBlueprintChapters() {
+    return this.get('/v1/venture/blueprint/chapters', { skipCache: true });
+  }
+
+  async getOnlineBlueprintChapter(chapterRef) {
+    return this.get(`/v1/venture/blueprint/chapters/${encodeURIComponent(chapterRef)}`, {
+      skipCache: true,
+    });
+  }
+
+  async updateVentureTreeContext(payload) {
+    return this.post('/v1/venture/tree/profile-context', payload);
+  }
+
+  async getVenturePlaybook(nodeId) {
+    return this.get(`/v1/venture/playbook/${encodeURIComponent(nodeId)}`);
+  }
+
+  async getKnowledgeGraphContext(ventureId = null) {
+    if (ventureId) {
+      return this.get(`/v1/knowledge-graph/context?venture_id=${encodeURIComponent(ventureId)}`, { skipCache: true });
+    }
+    return this.get('/v1/knowledge-graph/context', { skipCache: true });
+  }
+
+  async getKnowledgeGraphNode(nodeId, ventureId = null) {
+    const encodedNodeId = encodeURIComponent(nodeId);
+    if (ventureId) {
+      return this.get(`/v1/knowledge-graph/node/${encodedNodeId}?venture_id=${encodeURIComponent(ventureId)}`, { skipCache: true });
+    }
+    return this.get(`/v1/knowledge-graph/node/${encodedNodeId}`, { skipCache: true });
+  }
+
+  async previewKnowledgeGraphImpact(payload) {
+    return this.post('/v1/knowledge-graph/impact-preview', payload);
+  }
+
+  async acknowledgeStaleNode(nodeId, ventureId = null) {
+    return this.post('/v1/knowledge-graph/acknowledge-stale', {
+      node_id: nodeId,
+      ...(ventureId ? { venture_id: ventureId } : {}),
+    });
+  }
+
+  async coachAssessmentAnswer(payload) {
+    return this.post('/v1/assessment/answer-coach', payload);
+  }
+
+  async getStep0FounderFit(ventureId = null) {
+    if (ventureId) {
+      return this.get(`/v1/step0/founder-fit?venture_id=${encodeURIComponent(ventureId)}`, { skipCache: true });
+    }
+    return this.get('/v1/step0/founder-fit', { skipCache: true });
+  }
+
+  async saveStep0FounderFit(payload) {
+    return this.post('/v1/step0/founder-fit', payload);
+  }
 }
 
 // Create and export a singleton instance

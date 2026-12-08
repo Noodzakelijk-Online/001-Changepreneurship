@@ -351,6 +351,8 @@ class Phase4PillarsService:
 
     def validate_pillar_update(self, key: str, value: str) -> tuple[bool, str]:
         """Light validation before saving a pillar value."""
+        if key == '_section_responses' and isinstance(value, dict):
+            return True, ''
         if key not in PILLAR_KEYS:
             return False, f'Unknown pillar key: {key}. Must be one of: {list(PILLAR_KEYS)}'
         if not isinstance(value, str):

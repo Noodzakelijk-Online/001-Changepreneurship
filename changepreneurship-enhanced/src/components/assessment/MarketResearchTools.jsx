@@ -21,28 +21,29 @@ const MarketResearchTools = () => {
     processQuestionsWithAdaptiveLogic,
     saveStates,
     retryFailedSaves,
+    journeyContext,
   } = useAssessment()
 
   const profileType = getUserProfileType()
   const profileConfidence = getProfileConfidence()
   const profileDetected = isProfileDetected()
   
-  const [currentSection, setCurrentSection] = useState('competitive-analysis')
+  const [currentSection, setCurrentSection] = useState('problem-classification')
   
   const responses = useMemo(
     () => assessmentData.market_research?.responses || {},
     [assessmentData.market_research?.responses],
   )
 
-  // Assessment sections configuration
+  // Assessment sections ordered causally: Problem -> Customer -> Ecosystem -> Competitors -> Validation -> Report
   const sections = useMemo(() => [
     {
-      id: 'competitive-analysis',
-      title: 'Competitive Landscape',
-      description: 'Analyze your competition and market positioning',
-      icon: BarChart3,
-      duration: '30-45 minutes',
-      questions: competitiveAnalysisQuestions
+      id: 'problem-classification',
+      title: 'Problem Analysis',
+      description: 'Classify and prioritize the problems you solve',
+      icon: Target,
+      duration: '25-35 minutes',
+      questions: problemClassificationQuestions
     },
     {
       id: 'customer-research',
@@ -61,12 +62,12 @@ const MarketResearchTools = () => {
       questions: stakeholderMappingQuestions
     },
     {
-      id: 'problem-classification',
-      title: 'Problem Analysis',
-      description: 'Classify and prioritize the problems you solve',
-      icon: Target,
-      duration: '25-35 minutes',
-      questions: problemClassificationQuestions
+      id: 'competitive-analysis',
+      title: 'Competitive Landscape',
+      description: 'Analyze your competition and market positioning',
+      icon: BarChart3,
+      duration: '30-45 minutes',
+      questions: competitiveAnalysisQuestions
     },
     {
       id: 'market-validation',
@@ -110,6 +111,8 @@ const MarketResearchTools = () => {
       currentSection={currentSection}
       onSectionChange={setCurrentSection}
       responses={responses}
+      allAssessmentData={assessmentData}
+      journeyContext={journeyContext}
       onResponse={handleResponse}
       saveState={saveStates.market_research}
       onRetrySave={() => retryFailedSaves('market_research')}

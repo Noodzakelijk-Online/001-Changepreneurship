@@ -83,6 +83,12 @@ def _derive_pillars_from_assessment_responses(responses: dict) -> dict:
             if value:
                 pillars[pillar_key] = value
                 break
+    section_extra = {}
+    for qid in ('venture-financial-model', 'risk-register'):
+        if qid in flattened and flattened[qid] not in (None, '', [], {}):
+            section_extra[qid] = flattened[qid]
+    if section_extra:
+        pillars['_section_responses'] = {'financial-planning': section_extra}
     return pillars
 
 
@@ -152,9 +158,21 @@ def _active_venture(user_id: int) -> VentureRecord | None:
     )
 
 
+def _venture_scoped_first(model, user_id: int, venture_id: int | None):
+    """Query user record scoped to active venture with unscoped fallback."""
+    if venture_id is not None:
+        scoped = model.query.filter_by(user_id=user_id, venture_id=venture_id).first()
+        if scoped is not None:
+            return scoped
+        legacy = model.query.filter_by(user_id=user_id, venture_id=None).first()
+        if legacy is not None:
+            return legacy
+    return model.query.filter_by(user_id=user_id).first()
+
+
 def _get_or_create_pillars(user_id: int, venture_id: int | None) -> BusinessPillarsData:
     """Return existing record or create a fresh one."""
-    record = BusinessPillarsData.query.filter_by(user_id=user_id).first()
+    record = _venture_scoped_first(BusinessPillarsData, user_id, venture_id)
     if not record:
         record = BusinessPillarsData(
             user_id=user_id,
@@ -163,6 +181,8 @@ def _get_or_create_pillars(user_id: int, venture_id: int | None) -> BusinessPill
         )
         db.session.add(record)
         db.session.flush()
+    elif venture_id is not None and record.venture_id is None:
+        record.venture_id = venture_id
     return record
 
 
@@ -176,7 +196,8 @@ def get_pillars():
     if error:
         return jsonify(error), code
 
-    record = BusinessPillarsData.query.filter_by(user_id=user.id).first()
+    venture = _active_venture(user.id)
+    record = _venture_scoped_first(BusinessPillarsData, user.id, venture.id if venture else None)
     if not record:
         return jsonify({'pillars': {}, 'completed': False, 'completion_pct': 0}), 200
 
@@ -258,6 +279,15 @@ def update_pillars():
         record.completed_at = datetime.utcnow() if hasattr(record, 'completed_at') else None
 
     db.session.commit()
+    try:
+        from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+        KnowledgeGraphEngine().record_phase_save_watermarks(
+            user.id,
+            'business_pillars',
+            venture_id=venture.id if venture else None,
+        )
+    except Exception:
+        pass
 
     completion_pct = int(filled / len(PILLAR_KEYS) * 100)
     return jsonify({
@@ -312,7 +342,7 @@ def submit_phase4():
             'gate': 'phase3_required',
         }), 403
 
-    record = BusinessPillarsData.query.filter_by(user_id=user.id).first()
+    record = _venture_scoped_first(BusinessPillarsData, user.id, venture.id)
     if not record:
         return jsonify({'error': 'No pillar data found. Fill in at least the critical pillars first.'}), 400
 
@@ -320,7 +350,7 @@ def submit_phase4():
     coherence = _svc.assess_coherence(pillars)
 
     # Fetch market context for richer blueprint
-    market_ctx = MarketContext.query.filter_by(user_id=user.id).first()
+    market_ctx = _venture_scoped_first(MarketContext, user.id, venture.id)
     market_data = market_ctx.to_dict() if market_ctx else None
 
     mvr_record = (
@@ -349,11 +379,21 @@ def submit_phase4():
         user_id=user.id, venture_id=venture.id
     ).first()
     if existing:
+        prev_coherence = int(existing.coherence_score or 0)
         existing.blueprint_data = blueprint_data
         existing.coherence_score = coherence['coherence_score']
         existing.ready_for_concept_testing = blueprint_data['ready_for_concept_testing']
         existing.generated_at = datetime.utcnow()
         blueprint = existing
+        from src.services.change_impact_trigger import maybe_create_change_impact
+        maybe_create_change_impact(
+            user_id=user.id,
+            venture_id=venture.id,
+            phase=4,
+            old_score=prev_coherence,
+            new_score=int(coherence['coherence_score'] or 0),
+            change_description='Business Pillars blueprint updated with material coherence shift.',
+        )
     else:
         blueprint = BusinessPillarsBlueprint(
             user_id=user.id,
@@ -370,6 +410,15 @@ def submit_phase4():
         record.updated_at = datetime.utcnow()
 
     db.session.commit()
+    try:
+        from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+        KnowledgeGraphEngine().record_phase_save_watermarks(
+            user.id,
+            'business_pillars',
+            venture_id=venture.id if venture else None,
+        )
+    except Exception:
+        pass
 
     # --- Action Loop: auto-create follow-on action for Phase 4 ---
     try:
@@ -443,6 +492,59 @@ def submit_phase4():
             type(exc).__name__,
         )
 
+    # Sync structured Phase 4 risk register entries into VOS RiskRecord
+    try:
+        from src.models.vos_records import RiskRecord
+        raw_risks = blueprint_data.get('risk_register') or []
+        for entry in raw_risks[:10]:
+            if not isinstance(entry, dict):
+                continue
+            risk_text = str(entry.get('risk') or '').strip()[:1000]
+            if not risk_text:
+                continue
+            mitigation = str(entry.get('mitigation') or '').strip()[:1000] or None
+            try:
+                sev = min(5, max(1, int(float(entry.get('impact') or entry.get('likelihood') or 3))))
+            except (TypeError, ValueError):
+                sev = 3
+            existing_risk = RiskRecord.query.filter_by(
+                user_id=user.id,
+                venture_id=venture.id,
+                phase=4,
+                risk_type='PHASE4_PILLARS',
+                risk_text=risk_text,
+            ).first()
+            if existing_risk:
+                existing_risk.severity = sev
+                if mitigation:
+                    existing_risk.mitigation = mitigation
+            else:
+                db.session.add(RiskRecord(
+                    user_id=user.id,
+                    venture_id=venture.id,
+                    phase=4,
+                    risk_text=risk_text,
+                    risk_type='PHASE4_PILLARS',
+                    severity=sev,
+                    status='OPEN',
+                    mitigation=mitigation,
+                    source_version='phase4_risk_register_v1',
+                ))
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning(
+            "Phase 4 VOS risk sync failed user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
+
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception:
+        pass
+
     # TASK-22: Phase gate evaluation — warn-only, never block (CEO §3.3)
     gates_summary = _evaluate_phase_gates(user.id, venture.id, phase_num=4)
 
@@ -483,12 +585,16 @@ def get_blueprint():
         }), 200
 
     # 2. No blueprint yet — try to auto-generate from saved pillar data
-    pillars_record = BusinessPillarsData.query.filter_by(user_id=user.id).first()
+    pillars_record = _venture_scoped_first(BusinessPillarsData, user.id, venture.id)
     pillars = {}
 
     if pillars_record and pillars_record.pillars:
         # Use existing pillar data (saved via PATCH /phase4/pillars)
-        pillars = {k: v for k, v in pillars_record.pillars.items() if k in PILLAR_KEYS}
+        pillars = {
+            k: v
+            for k, v in pillars_record.pillars.items()
+            if k in PILLAR_KEYS or k == '_section_responses'
+        }
     else:
         # Fallback: build pillars from AssessmentResponse table
         from src.models.assessment import Assessment, AssessmentResponse
@@ -510,7 +616,7 @@ def get_blueprint():
 
     try:
         coherence = _svc.assess_coherence(pillars)
-        market_ctx = MarketContext.query.filter_by(user_id=user.id).first()
+        market_ctx = _venture_scoped_first(MarketContext, user.id, venture.id)
         mvr_record = MarketValidityReport.query.filter_by(user_id=user.id, venture_id=venture.id).first()
         blueprint_data = _svc.generate_blueprint(
             venture_record=venture,

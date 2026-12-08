@@ -46,6 +46,7 @@ import "./App.css";
 import { NavigationProvider } from "./contexts/NavigationContext.jsx";
 
 // Contexts
+import { ThemeProvider } from "./contexts/ThemeContext.jsx";
 import { AuthProvider } from "./contexts/AuthContext";
 import { I18nProvider, useI18n } from './contexts/I18nContext.jsx';
 import { VentureStateProvider } from "./contexts/VentureStateContext.jsx"; // Sprint E5
@@ -56,6 +57,7 @@ import {
 import { useVentureState } from "./contexts/VentureStateContext"; // Sprint E5 (phase card locks)
 
 // Components
+const FounderReadinessStep0 = React.lazy(() => import('./components/assessment/FounderReadinessStep0'));
 const Phase1Form = React.lazy(() => import('./components/assessment/Phase1Form'));
 const IdeaDiscoveryAssessment = React.lazy(() => import('./components/assessment/IdeaDiscoveryAssessment'));
 const MarketResearchTools = React.lazy(() => import('./components/assessment/MarketResearchTools'));
@@ -82,6 +84,7 @@ const VentureProfilePage = React.lazy(() => import('./pages/VentureProfilePage.j
 const ActionCenterPage = React.lazy(() => import('./pages/ActionCenterPage.jsx'));
 const StrategyEnginePage = React.lazy(() => import('./pages/StrategyEnginePage.jsx'));
 const VentureBuilderPage = React.lazy(() => import('./pages/VentureBuilderPage.jsx'));
+const VentureBlueprintPage = React.lazy(() => import('./pages/VentureBlueprintPage.jsx'));
 const EvidenceLedgerPage = React.lazy(() => import('./pages/EvidenceLedgerPage.jsx'));
 const GraduationPage = React.lazy(() => import('./pages/GraduationPage.jsx'));
 const OperatingModePage = React.lazy(() => import('./pages/OperatingModePage.jsx'));
@@ -174,6 +177,11 @@ const AssessmentPage = () => {
   // --- Phase 2: Resolve pending request once gates are loaded ---
   useEffect(() => {
     if (!pendingRequestedPhaseId) return;
+    if (pendingRequestedPhaseId === 'founder_readiness_check') {
+      openPhase('founder_readiness_check');
+      setPendingRequestedPhaseId(null);
+      return;
+    }
     if (!gatesLoaded) return; // wait for VentureState
     if (isPhaseAccessible(phaseGates, pendingRequestedPhaseId, gatesLoaded)) {
       openPhase(pendingRequestedPhaseId);
@@ -326,6 +334,24 @@ const AssessmentPage = () => {
           onBack={handleBackToPhases}
           onSelectPhase={handlePhaseSelect}
         />
+      </div>
+    );
+  }
+
+  // Step 0 · Entrepreneurial Readiness Check (no assessmentHydration gate needed)
+  if (selectedPhase === 'founder_readiness_check') {
+    return (
+      <div className="flex flex-col min-h-screen bg-background">
+        <JourneyStageStrip selected={selectedPhase} gates={phaseGates} onSelect={handlePhaseSelect} onBack={handleBackToPhases} />
+        <div className="flex-1">
+          <React.Suspense fallback={
+            <div className="min-h-[60vh] bg-background flex items-center justify-center">
+              <div className="animate-pulse text-sm text-muted-foreground">{t('assessment.loading')}</div>
+            </div>
+          }>
+            <FounderReadinessStep0 onContinueToStep1={() => navigate(phaseIdToAssessmentPath('self_discovery'))} />
+          </React.Suspense>
+        </div>
       </div>
     );
   }
@@ -592,6 +618,7 @@ function ApplicationRoutes() {
                 <Route path="/ai-insights/recommendations" element={<AIInsightsPage />} />
                 <Route path="/strategy-engine" element={<StrategyEnginePage />} />
                 <Route path="/venture-builder" element={<VentureBuilderPage />} />
+                <Route path="/venture-blueprint" element={<VentureBlueprintPage />} />
                 <Route path="/evidence-ledger" element={<EvidenceLedgerPage />} />{/* Sprint E3 */}
                 <Route path="/mvp-action-review" element={
                   <React.Suspense fallback={<div className="p-8 text-muted-foreground">Loading MVP action review...</div>}>
@@ -648,15 +675,17 @@ const appRouter = createBrowserRouter([{ path: '*', element: <ApplicationRoutes 
 
 function App() {
   return (
-    <AuthProvider>
-      <I18nProvider>
-        <AssessmentProvider>
-          <NavigationProvider>
-            <RouterProvider router={appRouter} />
-          </NavigationProvider>
-        </AssessmentProvider>
-      </I18nProvider>
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <I18nProvider>
+          <AssessmentProvider>
+            <NavigationProvider>
+              <RouterProvider router={appRouter} />
+            </NavigationProvider>
+          </AssessmentProvider>
+        </I18nProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }
 

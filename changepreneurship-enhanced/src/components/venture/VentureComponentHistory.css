@@ -24,3 +24,14 @@
   .cp-component-history { padding: 1.25rem; }
   .cp-history-comparison { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 }
+
+/* Obsidian Navy dark mode parity */
+.dark .cp-component-history,
+.dark .cp-history-changes > details,
+.dark .cp-history-values > div,
+.dark .cp-history-snapshot > dl > div { border-color: rgba(96, 165, 250, 0.20); color: #edf2ff; }
+.dark .cp-history-body > p,
+.dark .cp-history-comparison h4,
+.dark .cp-history-empty-value { color: #94a3b8; }
+.dark .cp-history-body select { background: #08101f; color: #edf2ff; border-color: rgba(96, 165, 250, 0.24); }
+.dark .cp-history-warning { background: rgba(245, 158, 11, 0.12); color: #fcd34d; border-left-color: #f59e0b; }

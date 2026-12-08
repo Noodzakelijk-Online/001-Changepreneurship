@@ -1,0 +1,525 @@
+.cp-vtree {
+  width: 100%;
+  max-width: 1460px;
+  margin-inline: auto;
+  padding: 28px 24px 56px;
+  color: var(--foreground);
+}
+
+.cp-vtree-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.cp-vtree-header h1 {
+  font-size: clamp(1.6rem, 2.5vw, 2.2rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.cp-vtree-header p {
+  margin-top: 6px;
+  color: var(--muted-foreground);
+  font-size: 0.94rem;
+  max-width: 760px;
+}
+
+.cp-vtree-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px 20px;
+}
+
+.cp-vtree-ladder {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.cp-vtree-tier {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cp-vtree-tier.is-current {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.cp-vtree-tier-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.cp-vtree-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.75rem;
+  font-weight: 650;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.cp-vtree-badge.tone-critical {
+  background: rgba(225, 29, 72, 0.12);
+  color: #be123c;
+  border-color: rgba(225, 29, 72, 0.28);
+}
+
+.dark .cp-vtree-badge.tone-critical {
+  color: #fda4af;
+}
+
+.cp-vtree-badge.tone-warning {
+  background: rgba(245, 158, 11, 0.14);
+  color: #92400e;
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.dark .cp-vtree-badge.tone-warning {
+  color: #fcd34d;
+}
+
+.cp-vtree-badge.tone-progress {
+  background: rgba(14, 165, 233, 0.14);
+  color: #0369a1;
+  border-color: rgba(14, 165, 233, 0.28);
+}
+
+.dark .cp-vtree-badge.tone-progress {
+  color: #7dd3fc;
+}
+
+.cp-vtree-badge.tone-success {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+.dark .cp-vtree-badge.tone-success {
+  color: #6ee7b7;
+}
+
+.cp-vtree-badge.tone-neutral,
+.cp-vtree-badge.tone-muted {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  border-color: var(--border);
+}
+
+.cp-vtree-config-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(300px, 2fr);
+  gap: 18px;
+  margin-bottom: 20px;
+}
+
+.cp-vtree-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.cp-vtree-chip {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+  font-size: 0.82rem;
+  font-weight: 500;
+  transition: all 0.15s ease;
+}
+
+.cp-vtree-chip.is-selected {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+  font-weight: 650;
+}
+
+.cp-vtree-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.cp-vtree-search {
+  flex: 1 1 260px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+
+.cp-vtree-search input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  outline: none;
+  font-size: 0.9rem;
+}
+
+.cp-vtree-select {
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.88rem;
+}
+
+.cp-vtree-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.cp-vtree-btn.is-secondary {
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+  border-color: var(--border);
+}
+
+.cp-vtree-tracks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+.cp-vtree-track-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.cp-vtree-node-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cp-vtree-node {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  overflow: hidden;
+}
+
+.cp-vtree-node-toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 14px 16px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+
+.cp-vtree-node-toggle:hover {
+  background: var(--muted);
+}
+
+.cp-vtree-subnodes {
+  border-top: 1px solid var(--border);
+  padding: 10px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--muted);
+}
+
+.cp-vtree-sub {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.cp-vtree-sub.is-inapplicable {
+  opacity: 0.62;
+}
+
+.cp-vtree-warnings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+/* View Switcher Tabs & 10-Step Online Business Blueprint */
+.cp-vtree-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--muted);
+  border: 1px solid var(--border);
+  margin-bottom: 18px;
+}
+
+.cp-vtree-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 0.86rem;
+  font-weight: 600;
+  transition: all 0.15s ease;
+}
+
+.cp-vtree-tab:hover {
+  color: var(--foreground);
+}
+
+.cp-vtree-tab.is-active {
+  background: var(--card);
+  color: var(--foreground);
+  border-color: var(--border);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+.cp-vtree-step-rail {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.cp-vtree-step-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  text-align: left;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cp-vtree-step-pill:hover {
+  border-color: var(--primary);
+}
+
+.cp-vtree-step-pill.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+  background: var(--muted);
+}
+
+.cp-vtree-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cp-vtree-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--muted);
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.cp-vtree-check-row.is-checked {
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.cp-vtree-check-row input[type='checkbox'] {
+  margin-top: 2px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.cp-vtree-roadmap-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1024px) {
+  .cp-vtree-step-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cp-vtree-roadmap-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cp-vtree-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(4, 9, 19, 0.64);
+  backdrop-filter: blur(2px);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cp-vtree-drawer {
+  width: min(560px, 100vw);
+  height: 100%;
+  overflow-y: auto;
+  background: var(--card);
+  color: var(--foreground);
+  border-left: 1px solid var(--border);
+  padding: 22px 24px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.cp-vtree-drawer.is-wide {
+  width: min(720px, 100vw);
+}
+
+.cp-vtree-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.cp-vtree-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.cp-vtree-table th {
+  background: var(--muted);
+  color: var(--foreground);
+  font-weight: 700;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.cp-vtree-table td {
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+  vertical-align: top;
+}
+
+.cp-vtree-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.cp-vtree-table td:first-child {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.cp-vtree-chapter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1024px) {
+  .cp-vtree-chapter-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1024px) {
+  .cp-vtree-ladder,
+  .cp-vtree-config-grid,
+  .cp-vtree-tracks {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .cp-vtree {
+    padding: 16px 14px 40px;
+  }
+  .cp-vtree-card {
+    padding: 14px;
+  }
+  .cp-vtree-step-rail {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cp-vtree-graph-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 1.5fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.cp-vtree-chain-3col {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 1024px) {
+  .cp-vtree-graph-grid,
+  .cp-vtree-chain-3col {
+    grid-template-columns: 1fr;
+  }
+}

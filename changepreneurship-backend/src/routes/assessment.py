@@ -1282,6 +1282,11 @@ def save_response(assessment_id):
                 reason='A saved response no longer satisfies the current contract',
             )
         bridge_result = _persist_assessment_with_bridge(user.id, assessment)
+        try:
+            from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+            KnowledgeGraphEngine().record_phase_save_watermarks(user.id, assessment.phase_id)
+        except Exception:
+            pass
         
         return jsonify({
             'message': 'Response saved successfully',
@@ -1725,6 +1730,11 @@ def submit_phase_assessment(phase_id):
             )
 
         bridge_result = _persist_assessment_with_bridge(user.id, assessment)
+        try:
+            from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+            KnowledgeGraphEngine().record_phase_save_watermarks(user.id, assessment.phase_id)
+        except Exception:
+            pass
 
         return jsonify({
             'success': True,

@@ -14,3 +14,12 @@
 .cp-supply-chain-area h4 { margin-top: 1rem; }
 [data-testid="supply_chain-register"] .cp-discovery-scoped-sources { grid-column: 1 / -1; padding-block: .5rem; }
 [data-testid="supply_chain-register"] .cp-discovery-scoped-sources > summary { color: #087e82; font-weight: 600; }
+
+.dark .cp-supply-chain-review h4,
+.dark .cp-supply-chain-review .cp-supply-chain-facts dd,
+.dark .cp-supply-chain-area > summary { color: #edf2ff; }
+.dark .cp-supply-chain-review .cp-supply-chain-facts dt,
+.dark .cp-supply-chain-review .cp-supply-chain-boundary { color: #94a3b8; border-color: rgba(96, 165, 250, 0.18); }
+.dark .cp-supply-chain-area { border-top-color: rgba(96, 165, 250, 0.18); }
+.dark .cp-supply-chain-review .cp-supply-chain-attention { color: #fcd34d; border-left-color: #f59e0b; }
+.dark [data-testid="supply_chain-register"] .cp-discovery-scoped-sources > summary { color: #38bdf8; }

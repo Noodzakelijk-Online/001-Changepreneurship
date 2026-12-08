@@ -327,5 +327,34 @@ class ChangeImpactAnalyzer:
                 f'Recalculation will run automatically, but verify the results.'
             )
         if severity == 2:
-            return 'Minor change ΓÇö outputs have been automatically updated.'
+            return 'Minor change — outputs have been automatically updated.'
         return 'Wording update applied. No outputs affected.'
+
+    def analyze_with_knowledge_graph(
+        self,
+        user_id: int,
+        source_node_id: str,
+        old_value=None,
+        new_value=None,
+        venture_id: Optional[int] = None,
+    ) -> dict:
+        """Compute live multi-hop downstream impact across Phases 1-7, OB steps, Tree & Formulas."""
+        from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+        preview = KnowledgeGraphEngine().preview_change_impact(
+            user_id=user_id,
+            source_node_id=source_node_id,
+            proposed_value=new_value,
+            venture_id=venture_id,
+        )
+        field_key = source_node_id.split(':', 1)[-1]
+        base = self.analyze(
+            changed_field=field_key,
+            old_value=old_value,
+            new_value=new_value,
+        )
+        return {
+            'severity_level': base.severity_level,
+            'requires_user_approval': base.requires_user_approval,
+            'recommendation': base.recommendation,
+            **preview,
+        }

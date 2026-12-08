@@ -99,11 +99,17 @@ class VentureCockpitService:
                 'id': d.get('id'),
                 'title': d.get('title') or d.get('name') or 'Deliverable',
                 'phase': d.get('phase'),
-                'stale_reason': d.get('stale_reason'),
+                'stale_reason': d.get('stale_reason') or (d.get('stale_reasons')[0] if d.get('stale_reasons') else None),
                 'stale_since': d.get('stale_since'),
             }
             for d in deliverables
-            if d.get('is_stale') or d.get('stale')
+            if (
+                d.get('status') == 'STALE'
+                or d.get('effective_status') in ('STALE', 'OUTDATED')
+                or bool(d.get('stale_reasons'))
+                or d.get('is_stale')
+                or d.get('stale')
+            )
         ][:_MAX_STALE]
 
         # ── External-ready deliverables ───────────────────────────────

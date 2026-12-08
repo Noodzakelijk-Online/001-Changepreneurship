@@ -393,13 +393,19 @@ class VentureGuidanceService:
             deliverables = deliverables_raw if isinstance(deliverables_raw, list) else []
 
         for d in deliverables:
-            if d.get('is_stale') or d.get('stale'):
+            if (
+                d.get('status') == 'STALE'
+                or d.get('effective_status') in ('STALE', 'OUTDATED')
+                or bool(d.get('stale_reasons'))
+                or d.get('is_stale')
+                or d.get('stale')
+            ):
                 stale.append({
                     'item_type':   'deliverable',
                     'id':          d.get('id'),
                     'title':       d.get('title') or d.get('name') or 'Deliverable',
                     'phase':       d.get('phase'),
-                    'stale_reason': d.get('stale_reason'),
+                    'stale_reason': d.get('stale_reason') or (d.get('stale_reasons')[0] if d.get('stale_reasons') else None),
                     'is_critical': bool(d.get('is_external_ready') or d.get('external_ready')),
                 })
 

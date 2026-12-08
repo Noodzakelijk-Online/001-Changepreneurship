@@ -25,6 +25,7 @@ import ContradictionBanner from './ContradictionBanner'
 import ChangeImpactBanner from './ChangeImpactBanner' // TASK-04
 import SessionChangesCard from './SessionChangesCard'
 import ProgressMetricsWidget from './ProgressMetricsWidget.jsx' // TASK-12
+import DashboardTelemetryStrip, { PhasePipelineStrip } from './DashboardTelemetryStrip.jsx'
 import apiService from '../../services/api'
 import { prefetchRoute } from '../../lib/routePrefetch.js'
 import { 
@@ -438,16 +439,16 @@ const DELIVERABLE_PHASES = [
   { key: 'phase_7', label: 'Ph7', name: 'Prototype Report' },
 ]
 const STATUS_STYLE = {
-  SPECULATIVE: { bg: 'bg-slate-500/10',   border: 'border-slate-500/25',   text: 'text-slate-400' },
-  DRAFT:       { bg: 'bg-amber-500/10',   border: 'border-amber-500/25',   text: 'text-amber-300' },
-  CURRENT:     { bg: 'bg-sky-500/10',     border: 'border-sky-500/25',     text: 'text-sky-300' },
-  NEEDS_REVIEW:{ bg: 'bg-yellow-500/10',  border: 'border-yellow-500/25',  text: 'text-yellow-300' },
-  OUTDATED:    { bg: 'bg-orange-500/10',  border: 'border-orange-500/25',  text: 'text-orange-300' },
-  APPROVED:    { bg: 'bg-emerald-500/15', border: 'border-emerald-500/30', text: 'text-emerald-300' },
-  EXTERNAL_READY:{ bg: 'bg-teal-500/15',  border: 'border-teal-500/30',    text: 'text-teal-300' },
-  BLOCKED:     { bg: 'bg-red-500/10',     border: 'border-red-500/25',     text: 'text-red-300' },
-  SUPERSEDED:  { bg: 'bg-violet-500/10',  border: 'border-violet-500/25',  text: 'text-violet-300' },
-  ARCHIVED:    { bg: 'bg-white/5',        border: 'border-white/8',        text: 'text-slate-500' },
+  SPECULATIVE: { bg: 'bg-muted',            border: 'border-border',           text: 'text-muted-foreground' },
+  DRAFT:       { bg: 'bg-amber-500/10',     border: 'border-amber-500/25',     text: 'text-amber-800' },
+  CURRENT:     { bg: 'bg-sky-500/10',       border: 'border-sky-500/25',       text: 'text-sky-700' },
+  NEEDS_REVIEW:{ bg: 'bg-yellow-500/10',    border: 'border-yellow-500/25',    text: 'text-amber-800' },
+  OUTDATED:    { bg: 'bg-orange-500/10',    border: 'border-orange-500/25',    text: 'text-orange-700' },
+  APPROVED:    { bg: 'bg-emerald-500/15',   border: 'border-emerald-500/30',   text: 'text-emerald-700' },
+  EXTERNAL_READY:{ bg: 'bg-emerald-500/15', border: 'border-emerald-500/30',   text: 'text-emerald-700' },
+  BLOCKED:     { bg: 'bg-red-500/10',       border: 'border-red-500/25',       text: 'text-red-700' },
+  SUPERSEDED:  { bg: 'bg-primary/10',       border: 'border-primary/25',       text: 'text-primary' },
+  ARCHIVED:    { bg: 'bg-muted/50',         border: 'border-border/60',        text: 'text-muted-foreground' },
 }
 const STATUS_LABEL = {
   SPECULATIVE: 'Speculative',
@@ -716,6 +717,28 @@ const UnifiedDashboard = () => {
   // Sprint P1: single source of truth from VentureStateContext
   const { ventureState, isLoading: ventureLoading, gatesLoading, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, deliverables, ventureMode, phaseSummary, refresh: refreshVentureState } = useVentureState()
   const [pendingActions, setPendingActions] = useState(null)
+  const [runwaySummary, setRunwaySummary] = useState(() => {
+    const cached = apiService.peekCache?.('/v1/user/runway')
+    return cached?.success ? cached.data : null
+  })
+  const [enablementSummary, setEnablementSummary] = useState(() => {
+    const cached = apiService.peekCache?.('/v1/ventures/enablement-health')
+    return cached?.success ? (cached.data?.enablement_health ?? cached.data ?? null) : null
+  })
+
+  useEffect(() => {
+    let active = true
+    Promise.all([
+      apiService.request('/v1/user/runway').catch(() => null),
+      apiService.request('/v1/ventures/enablement-health').catch(() => null),
+    ]).then(([runwayRes, healthRes]) => {
+      if (!active) return
+      if (runwayRes?.success) setRunwaySummary(runwayRes.data)
+      if (healthRes?.success) setEnablementSummary(healthRes.data?.enablement_health ?? healthRes.data ?? null)
+    })
+    return () => { active = false }
+  }, [])
+
   const handlePendingActionsChange = useCallback((actions) => {
     setPendingActions(Array.isArray(actions) ? actions : [])
   }, [])
@@ -734,6 +757,9 @@ const UnifiedDashboard = () => {
   const refreshDashboard = () => {
     refresh()
     refreshVentureState()
+    apiService.request('/v1/ventures/enablement-health').then(res => {
+      if (res?.success) setEnablementSummary(res.data?.enablement_health ?? res.data ?? null)
+    }).catch(() => {})
   }
 
   const exportData = () => {
@@ -771,6 +797,15 @@ const UnifiedDashboard = () => {
         <button type="button" className="cp-action cp-action-secondary" onClick={exportData} disabled={!canExport} aria-describedby={hasFailedSources ? 'dashboard-data-integrity-notice' : undefined} title={!canExport ? text('Export is beschikbaar zodra alle gegevens zijn geladen.', 'Export is unavailable until all dashboard data loads successfully.') : undefined}><Download size={16} />Export</button>
       </div>
     </header>
+    <DashboardTelemetryStrip
+      progressSummary={progressSummary}
+      evidenceReview={evidenceReview}
+      ventureStateLoaded={ventureStateLoaded}
+      blockers={blockers}
+      runwayData={runwaySummary}
+      enablementHealth={enablementSummary}
+      locale={locale}
+    />
     {hasFailedSources && <div className="mb-6"><DashboardDataFailureNotice error={error} failedSources={failedSources} fullFailure={!hasData} loading={loading} onRetry={refreshDashboard} /></div>}
     <div className="cp-dashboard-alerts">
       <SafetyWarningsCard warnings={ventureState?.not_ready_for} />
@@ -804,6 +839,7 @@ const UnifiedDashboard = () => {
             <p>{text('Concepten zijn nog niet onderbouwd afgerond. Dit is geen voorspelling van zakelijk succes.', 'Drafts are not validated completions. This is not a prediction of business success.')}</p>
             <dl className="cp-dashboard-stage-counts"><div><dt>{text('Concept klaar', 'Draft ready')}</dt><dd>{progressSummary.draft}</dd></div><div><dt>{text('Opnieuw beoordelen', 'Needs review')}</dt><dd>{progressSummary.stale}</dd></div></dl>
           </> : <p role="status">{text('Je onderbouwde voortgang is nog niet beschikbaar. Onbekend betekent niet nul.', 'Your validated progress is not available yet. Unknown does not mean zero.')}</p>}
+          <PhasePipelineStrip phaseGates={phaseGates} locale={locale} />
           <details className="cp-dashboard-route-details"><summary>{text('Bekijk de zeven stappen', 'See the seven stages')}</summary><JourneyRoadmap gates={phaseGates} compact /></details>
           <Link className="cp-text-action" to="/assessment">{text('Open mijn route', 'Open my journey')}<ArrowRight size={17} aria-hidden="true" /></Link>
         </section>
@@ -822,7 +858,7 @@ const UnifiedDashboard = () => {
 
   if (!loading && !hasData && hasFailedSources) {
     return (
-      <div className="min-h-screen bg-black px-4 py-12 text-white">
+      <div className="min-h-screen bg-background px-4 py-12 text-foreground">
         <div className="mx-auto max-w-2xl">
           <DashboardDataFailureNotice
             error={error}
@@ -837,30 +873,30 @@ const UnifiedDashboard = () => {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen bg-background text-foreground">
       {/* Header */}
-      <div className="bg-black/80 border-b border-cyan-500/20">
+      <div className="cp-telemetry-card border-x-0 border-t-0 rounded-none">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-center space-x-3 sm:space-x-4">
-              <div className="shrink-0 bg-gradient-to-r from-cyan-500 to-purple-500 p-3 rounded-lg shadow-lg shadow-cyan-500/50">
-                <BarChart3 className="h-6 w-6 text-white" />
+              <div className="shrink-0 bg-primary p-3 rounded-lg shadow-lg">
+                <BarChart3 className="h-6 w-6 text-primary-foreground" />
               </div>
               <div className="min-w-0">
-                <h1 className="break-words text-xl font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent sm:text-2xl">
+                <h1 className="break-words text-xl font-bold text-foreground sm:text-2xl">
                   {ventureState?.venture_name || 'My Venture Dashboard'}
                 </h1>
                 <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                   {ventureState?.current_phase && (
-                    <span className="text-xs text-gray-400">Phase: <span className="text-white font-medium">{String(ventureState.current_phase).replace(/_/g, ' ')}</span></span>
+                    <span className="text-xs text-muted-foreground">Phase: <span className="text-foreground font-medium">{String(ventureState.current_phase).replace(/_/g, ' ')}</span></span>
                   )}
                   {ventureState?.gate_status && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/20 text-indigo-400 uppercase tracking-wide">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/15 border border-primary/25 text-primary uppercase tracking-wide">
                       {ventureState.gate_status}
                     </span>
                   )}
                   {ventureState?.user_type && ventureState.user_type !== 'STANDARD' && (
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/20 text-purple-400 uppercase tracking-wide">
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/15 border border-primary/25 text-primary uppercase tracking-wide">
                       {ventureState.user_type.replace(/_/g, ' ')}
                     </span>
                   )}
@@ -872,7 +908,7 @@ const UnifiedDashboard = () => {
                 variant="outline"
                 onClick={refreshDashboard}
                 disabled={loading}
-                className="w-full border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white sm:w-auto"
+                className="w-full border-border text-foreground hover:bg-muted sm:w-auto"
               >
                 <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
                 Refresh
@@ -883,7 +919,7 @@ const UnifiedDashboard = () => {
                 disabled={!canExport}
                 aria-describedby={hasFailedSources ? 'dashboard-data-integrity-notice' : undefined}
                 title={!canExport ? 'Export is unavailable until all dashboard data loads successfully.' : undefined}
-                className="w-full border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white sm:w-auto"
+                className="w-full border-border text-foreground hover:bg-muted sm:w-auto"
               >
                 <Download className="h-4 w-4 mr-2" />
                 Export
@@ -973,13 +1009,13 @@ const UnifiedDashboard = () => {
         <PendingActionsWidget onPendingActionsChange={handlePendingActionsChange} />
 
         {/* ZONE 5 — Secondary info: collapsible */}
-        <details className="group rounded-xl border border-white/8 overflow-hidden">
-          <summary className="flex items-center justify-between px-5 py-3 cursor-pointer list-none bg-white/[0.02] hover:bg-white/[0.04] transition-colors">
+        <details className="group cp-telemetry-card rounded-xl overflow-hidden">
+          <summary className="flex items-center justify-between px-5 py-3 cursor-pointer list-none hover:bg-muted/30 transition-colors">
             <div className="flex items-center gap-2">
-              <ChevronDown className="h-4 w-4 text-gray-500 group-open:rotate-180 transition-transform" />
-              <span className="text-sm font-medium text-gray-400">Progress details &amp; metrics</span>
+              <ChevronDown className="h-4 w-4 text-muted-foreground group-open:rotate-180 transition-transform" />
+              <span className="text-sm font-medium text-foreground">Progress details &amp; metrics</span>
             </div>
-            <div className="flex items-center gap-3 text-xs text-gray-600">
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <span data-testid="validated-phase-count">
                 {completedPhasesCount}/7 phases
               </span>
@@ -987,30 +1023,30 @@ const UnifiedDashboard = () => {
             </div>
           </summary>
 
-          <div className="px-5 pb-6 pt-4 space-y-4 border-t border-white/5">
+          <div className="px-5 pb-6 pt-4 space-y-4 border-t border-border">
             {/* Compact Metrics Row */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
-                <p className="text-xs text-gray-400 mb-1">Progress</p>
-                <p className="text-2xl font-bold text-white">{Math.round(overallProgress)}%</p>
+              <div className="cp-telemetry-subcard rounded-xl p-4">
+                <p className="text-xs text-muted-foreground mb-1">Progress</p>
+                <p className="text-2xl font-bold text-foreground">{Math.round(overallProgress)}%</p>
                 <Progress value={overallProgress} className="mt-2 h-1" />
               </div>
-              <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
-                <p className="text-xs text-gray-400 mb-1">Phases</p>
-                <p className="text-2xl font-bold text-white">{completedPhasesCount}/7</p>
-                <p className="text-[11px] text-gray-500 mt-1">validated complete</p>
+              <div className="cp-telemetry-subcard rounded-xl p-4">
+                <p className="text-xs text-muted-foreground mb-1">Phases</p>
+                <p className="text-2xl font-bold text-foreground">{completedPhasesCount}/7</p>
+                <p className="text-[11px] text-muted-foreground mt-1">validated complete</p>
               </div>
-              <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
-                <p className="text-xs text-gray-400 mb-1">{t('dashboard.evidenceReview.title')}</p>
-                <p className="text-2xl font-bold text-white" data-testid="evidence-review-count">
+              <div className="cp-telemetry-subcard rounded-xl p-4">
+                <p className="text-xs text-muted-foreground mb-1">{t('dashboard.evidenceReview.title')}</p>
+                <p className="text-2xl font-bold text-foreground" data-testid="evidence-review-count">
                   {ventureStateLoaded ? evidenceReview.total : '—'}
                 </p>
-                <p className="text-[11px] text-gray-500 mt-1">
+                <p className="text-[11px] text-muted-foreground mt-1">
                   {ventureStateLoaded
                     ? t('dashboard.evidenceReview.breakdown', evidenceReview)
                     : t('dashboard.evidenceReview.loading')}
                 </p>
-                <Link to="/evidence-ledger" className="mt-2 inline-flex items-center gap-1 text-[11px] text-cyan-400 hover:text-cyan-300">
+                <Link to="/evidence-ledger" className="mt-2 inline-flex items-center gap-1 text-[11px] text-primary hover:underline">
                   {t('dashboard.evidenceReview.open')} <ArrowRight className="h-3 w-3" />
                 </Link>
               </div>
@@ -1031,9 +1067,9 @@ const UnifiedDashboard = () => {
             <StaleEvidencePanel staleEvidence={staleEvidence} />
 
             {/* Phase Progress */}
-            <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4">
-              <p className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-3 flex items-center gap-2">
-                <BarChart3 className="h-3.5 w-3.5 text-orange-400" /> Phase Progress
+            <div className="cp-telemetry-subcard rounded-xl p-4">
+              <p className="text-xs font-bold text-muted-foreground uppercase tracking-wide mb-3 flex items-center gap-2">
+                <BarChart3 className="h-3.5 w-3.5 text-primary" /> Phase Progress
               </p>
               <div className="space-y-2">
                 {phases.map((phase) => {
@@ -1047,14 +1083,14 @@ const UnifiedDashboard = () => {
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5">
                           <span className="text-base">{phase.emoji}</span>
-                          <span className={`text-xs ${isCompleted ? 'text-green-400' : isDraft ? 'text-amber-400' : isLocked ? 'text-slate-500' : 'text-white'}`}>
+                          <span className={`text-xs ${isCompleted ? 'text-emerald-700' : isDraft ? 'text-amber-800' : isLocked ? 'text-muted-foreground' : 'text-foreground'}`}>
                             {phase.name}
                           </span>
-                          {isCompleted && <CheckCircle className="h-3 w-3 text-green-500" />}
-                          {isDraft && !isCompleted && <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-amber-500/15 text-amber-400">DRAFT</span>}
-                          {isLocked && !isCompleted && !isDraft && <Lock className="h-3 w-3 text-slate-500" />}
+                          {isCompleted && <CheckCircle className="h-3 w-3 text-emerald-700" />}
+                          {isDraft && !isCompleted && <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-amber-500/15 text-amber-800">DRAFT</span>}
+                          {isLocked && !isCompleted && !isDraft && <Lock className="h-3 w-3 text-muted-foreground" />}
                         </div>
-                        <span className="text-xs text-gray-500">{Math.round(phaseProgress)}%</span>
+                        <span className="text-xs text-muted-foreground">{Math.round(phaseProgress)}%</span>
                       </div>
                       <Progress value={phaseProgress} className="h-1" />
                     </div>

@@ -24,6 +24,9 @@ import logging
 from src.services.phase1_rule_engine import (
     LEVEL_HEALTHY, LEVEL_OK, LEVEL_WARNING,
     LEVEL_SOFT_BLOCK, LEVEL_HARD_BLOCK,
+    detect_broad_target_text,
+    detect_feature_only_text,
+    strip_idea_template_placeholder,
 )
 
 logger = logging.getLogger(__name__)
@@ -90,11 +93,11 @@ class Phase2IdeaService:
         missing = []
         r = responses
 
-        idea_desc = str(r.get('idea_description', '') or '').lower()
-        target_user = str(r.get('target_user_description', '') or '').lower()
-        problem = str(r.get('problem_description', '') or r.get('problem_defined', '') or '')
-        value_prop = str(r.get('value_prop', '') or r.get('value_proposition', '') or '')
-        use_case = str(r.get('first_use_case', '') or '')
+        idea_desc = strip_idea_template_placeholder(str(r.get('idea_description', '') or '')).lower()
+        target_user = strip_idea_template_placeholder(str(r.get('target_user_description', '') or '')).lower()
+        problem = strip_idea_template_placeholder(str(r.get('problem_description', '') or r.get('problem_defined', '') or ''))
+        value_prop = strip_idea_template_placeholder(str(r.get('value_prop', '') or r.get('value_proposition', '') or ''))
+        use_case = strip_idea_template_placeholder(str(r.get('first_use_case', '') or ''))
         user_payer_diff = r.get('user_customer_payer_different')
 
         # --- Check: Problem defined ---
@@ -116,7 +119,10 @@ class Phase2IdeaService:
             ))
 
         # --- Check: Target = "everyone" ---
-        targeting_everyone = any(kw in target_user for kw in _EVERYONE_KEYWORDS)
+        targeting_everyone = (
+            any(kw in target_user for kw in _EVERYONE_KEYWORDS)
+            or detect_broad_target_text(target_user)
+        )
         if targeting_everyone or (not target_user and not r.get('target_user_specific')):
             if targeting_everyone:
                 missing.append('specific_target_user')
@@ -131,7 +137,7 @@ class Phase2IdeaService:
                     ),
                     explanation=(
                         '"Everyone" is not a customer. '
-                        'Every downstream output ΓÇö messaging, pricing, channels ΓÇö depends on a specific target.'
+                        'Every downstream output — messaging, pricing, channels — depends on a specific target.'
                     ),
                 ))
             else:
@@ -139,12 +145,15 @@ class Phase2IdeaService:
 
         # --- Check: Only features, no value ---
         only_features = (
-            value_prop
-            and any(phrase in value_prop.lower() for phrase in _FEATURE_PHRASES)
-            and 'save' not in value_prop.lower()
-            and 'help' not in value_prop.lower()
-            and 'allow' not in value_prop.lower()
-            and 'enable' not in value_prop.lower()
+            (
+                value_prop
+                and any(phrase in value_prop.lower() for phrase in _FEATURE_PHRASES)
+                and 'save' not in value_prop.lower()
+                and 'help' not in value_prop.lower()
+                and 'allow' not in value_prop.lower()
+                and 'enable' not in value_prop.lower()
+            )
+            or detect_feature_only_text(idea_desc, value_prop)
         )
         if only_features or (idea_desc and not value_prop):
             missing.append('value_proposition')
@@ -243,32 +252,17 @@ class Phase2IdeaService:
             return result
 
         r = responses
-        idea = r.get('idea_description', '')
-        target = r.get('target_user_description', r.get('target_user', ''))
-        problem = r.get('problem_description', r.get('problem_defined', ''))
-        value = r.get('value_prop', r.get('value_proposition', ''))
-        # Problem statement template
-        problem_statement = (
-            problem
-            if len(str(problem)) > 20
-            else f'[Target users] struggle with [problem]. Current solutions fail because [gap].'
+        target = strip_idea_template_placeholder(str(r.get('target_user_description', r.get('target_user', '')) or ''))
+        problem = strip_idea_template_placeholder(str(r.get('problem_description', r.get('problem_defined', '')) or ''))
+        value = strip_idea_template_placeholder(str(r.get('value_prop', r.get('value_proposition', '')) or ''))
+        falsification = strip_idea_template_placeholder(
+            str(r.get('falsification_criteria', r.get('kill_criteria', '')) or '')
         )
 
-        # Keep the target-user hypothesis faithful to the answer. `first_use_case`
-        # may be a full observation sentence (not a verb phrase), so appending it
-        # as "who needs to ..." creates malformed, misleading founder-facing copy.
-        target_user_hypothesis = (
-            target
-            if target
-            else 'Target user not yet defined — interview 5 people who match your hypothesis.'
-        )
-
-        # Value proposition template
-        value_proposition = (
-            value
-            if len(str(value)) > 20
-            else f'Unlike existing solutions, this helps {target} achieve [outcome] by [approach].'
-        )
+        # Keep missing elements unpopulated rather than injecting placeholder brackets
+        problem_statement = problem if len(problem) > 10 else None
+        target_user_hypothesis = target or None
+        value_proposition = value if len(value) >= 10 else None
 
         # Deterministic starter hypotheses. These are prompts for validation,
         # not AI research and not evidence that any claim is true.
@@ -301,6 +295,16 @@ class Phase2IdeaService:
                 'strength': 'BELIEF',
             },
         ]
+        if len(falsification) >= 10:
+            assumptions.append({
+                'id': 'a_falsification',
+                'claim': falsification,
+                'assumption_type': 'HYPOTHESIS',
+                'provenance': 'USER',
+                'source': 'phase2_falsification_v1',
+                'tested': False,
+                'strength': 'BELIEF',
+            })
 
         open_questions = [
             {'id': 'q1', 'question': 'How often does the target user experience this problem?'},

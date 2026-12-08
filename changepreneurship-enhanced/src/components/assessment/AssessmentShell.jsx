@@ -1,13 +1,18 @@
 /** Shared guided layout. Phase authority and persistence remain owned by callers. */
 
 import React, { useState, useEffect, useRef } from 'react'
-import { AlertCircle, CheckCircle, ArrowRight, ArrowLeft, Info, Loader2, PenLine, Sparkles, Check, ChevronDown, Cloud, ListChecks, ArrowUp, ArrowDown, Plus, X } from 'lucide-react'
+import { AlertCircle, BookOpen, Calculator, CheckCircle, ArrowRight, ArrowLeft, Info, Loader2, PenLine, Sparkles, Check, ChevronDown, Cloud, ListChecks, ArrowUp, ArrowDown, Plus, X } from 'lucide-react'
 import { Slider } from '@/components/ui/slider.jsx'
 import { Textarea } from '@/components/ui/textarea.jsx'
 import { useRetryCooldown } from '@/hooks/useRetryCooldown.js'
 import { useI18n } from '../../contexts/I18nContext.jsx'
+import apiService from '../../services/api.js'
 import { isAssessmentQuestionComplete } from './assessmentResponseCompletion.js'
 import { assessmentQuestionPresentation, assessmentSectionTitle } from './assessmentPresentation.js'
+import { resolveQuestionDependencies } from './journeyDependencyGraph.js'
+import AnswerCoachPanel from './AnswerCoachPanel.jsx'
+import SmartQuestionNavigator from './SmartQuestionNavigator.jsx'
+import { summarizeAnswerPreview } from './smartQuestionNavigatorState.js'
 
 import { adjacentSectionPosition, guidedAdvanceState, normalizeRanking, moveRankingItem, resolveQuestionIndex, sectionAnswerSummary, visibleQuestions } from './guidedNavigation.js'
 import './guidedAssessment.css'
@@ -464,12 +469,15 @@ const AssessmentShell = ({
   advanceBlockedMessage = null, requireCompleteResponses = false,
   children, isCompletedPhase = false, skippedQuestions = [],
   headerExtra = null, processedSections = null,
+  journeyContext = null, allAssessmentData = null,
 }) => {
   const { t, locale } = useI18n()
   const nl = locale === 'nl'
   const [position, setPosition] = useState({ sectionId: currentSection, index: 0 })
   const [isAdvancing, setIsAdvancing] = useState(false)
   const [advanceError, setAdvanceError] = useState(null)
+  const [acknowledgedStaleNodes, setAcknowledgedStaleNodes] = useState({})
+  const [furthestBySection, setFurthestBySection] = useState({})
   const prePopApplied = useRef(new Set())
   const headingRef = useRef(null)
   const previousQuestion = useRef(null)
@@ -483,6 +491,42 @@ const AssessmentShell = ({
   const currentResponse = currentQ ? sectionResponse[currentQ.id] : undefined
   const isResultsSection = Boolean(section) && !section.questions?.length
   const isSkippedSection = !questions.length && Boolean(section?.questions?.length)
+  const dependencyMeta = currentQ
+    ? resolveQuestionDependencies({
+        phaseNumber,
+        questionId: currentQ.id,
+        currentPhaseResponses: responses,
+        allAssessmentData: allAssessmentData || {},
+        journeyContext,
+        locale,
+      })
+    : null
+  const activeStaleInfo = Boolean(dependencyMeta?.staleInfo?.is_stale ?? dependencyMeta?.staleInfo?.isStale) && !acknowledgedStaleNodes[dependencyMeta?.canonicalNodeId]
+    ? dependencyMeta.staleInfo
+    : null
+  const hasBridgeContent = Boolean(
+    dependencyMeta && (
+      dependencyMeta.upstreamItems.length > 0 ||
+      dependencyMeta.quickPickOptions.length > 0 ||
+      dependencyMeta.consistencyWarnings.length > 0 ||
+      dependencyMeta.liveConversionMetric ||
+      activeStaleInfo ||
+      (dependencyMeta.computedFormulas && dependencyMeta.computedFormulas.length > 0) ||
+      (dependencyMeta.matchedChapters && dependencyMeta.matchedChapters.length > 0) ||
+      (dependencyMeta.suggestedDraft && !isAssessmentQuestionComplete(currentQ, currentResponse))
+    )
+  )
+  const handleAcknowledgeStale = async () => {
+    const nid = dependencyMeta?.canonicalNodeId
+    if (!nid) return
+    setAcknowledgedStaleNodes(prev => ({ ...prev, [nid]: true }))
+    try {
+      await apiService.acknowledgeStaleNode(nid)
+    } catch {
+      // Keep non-blocking local acknowledgement if offline/mock
+    }
+  }
+
   const sectionIdx = effectiveSections.findIndex(item => item.id === currentSection)
   const isLastQuestion = questionIndex === questions.length - 1
   const isLastSection = sectionIdx === effectiveSections.length - 1
@@ -491,7 +535,6 @@ const AssessmentShell = ({
     isResultsSection, isLastQuestion, isLastSection, canAdvance,
     requireCompleteResponses, sections: effectiveSections, responses, skippedQuestions, saveState,
   })
-  const sectionSummary = sectionAnswerSummary(section, sectionResponse, skippedQuestions)
   const isFirstQ = questionIndex === 0 && sectionIdx === 0
   const resultsBlockedMessage = !canAdvance
     ? (advanceBlockedMessage || t('assessment.shell.resultRequired'))
@@ -530,9 +573,15 @@ const AssessmentShell = ({
     onResponse(currentSection, currentQ.id, currentQ.prePopulated)
   }, [currentQ, currentSection, sectionResponse, onResponse])
 
+  const currentFurthestIndex = Math.max(questionIndex, furthestBySection[currentSection] || 0)
+
   const goToPosition = next => {
     if (!next || isAdvancing) return
     setAdvanceError(null)
+    setFurthestBySection(prev => ({
+      ...prev,
+      [next.sectionId]: Math.max(prev[next.sectionId] || 0, next.index || 0),
+    }))
     setPosition(next)
     if (next.sectionId !== currentSection) onSectionChange(next.sectionId)
   }
@@ -594,9 +643,191 @@ const AssessmentShell = ({
             <h2 className="cp-guided-question-heading" ref={headingRef} tabIndex={-1}>{displayQuestion.question}</h2>
             <p className="cp-guided-intro">{nl ? 'Begin met wat je vandaag weet. Je kunt je antwoord later aanpassen.' : 'Start with what you know today. You can edit your answer later.'}</p>
             {currentQ.prePopulated && <p className="cp-guided-prefilled"><Sparkles size={16} aria-hidden="true" />{t('assessment.shell.preFilled')}</p>}
-            <div className="cp-guided-question-input" key={currentQ.id}><QuestionInput question={displayQuestion} response={currentResponse} onResponse={answer => onResponse(currentSection, currentQ.id, answer)} /></div>
+            {hasBridgeContent && (
+              <aside className="cp-guided-upstream-bridge" aria-label={nl ? 'Eerder vastgelegde invoer' : 'Upstream context bridge'}>
+                {activeStaleInfo && (
+                  <div className="cp-guided-stale-alert" data-testid="question-stale-banner" role="status">
+                    <span>{nl ? activeStaleInfo.reason_nl : activeStaleInfo.reason_en}</span>
+                    <button
+                      type="button"
+                      className="cp-guided-text-button"
+                      data-testid="acknowledge-stale-question-btn"
+                      onClick={handleAcknowledgeStale}
+                    >
+                      {nl ? 'Markeer als herzien' : 'Mark as reviewed'}
+                    </button>
+                  </div>
+                )}
+                {dependencyMeta.upstreamItems.length > 0 && (
+                  <div className="cp-guided-upstream-list">
+                    <p className="cp-guided-bridge-title">{nl ? 'Gebruikt jouw eerdere antwoorden' : 'Carried from your earlier answers'}</p>
+                    <ul>
+                      {dependencyMeta.upstreamItems.map(item => (
+                        <li key={item.id}>
+                          <span className="cp-guided-bridge-badge">{item.phaseCode}</span>
+                          <span className="cp-guided-bridge-label">{item.label}:</span>{' '}
+                          <span className="cp-guided-bridge-value">{item.value}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {dependencyMeta.computedFormulas?.length > 0 && (
+                  <div data-testid="question-computed-formulas" className="space-y-1.5">
+                    <p className="cp-guided-bridge-title flex items-center gap-1">
+                      <Calculator size={13} aria-hidden="true" />
+                      <span>{nl ? 'Live Berekende Formules uit Jouw Cijfers' : 'Live Derived Book Formulas'}</span>
+                    </p>
+                    <div className="cp-guided-formula-grid">
+                      {dependencyMeta.computedFormulas.slice(0, 3).map(fx => (
+                        <div key={fx.id} className="cp-guided-formula-card">
+                          <div className="font-semibold">{nl ? fx.title_nl : fx.title_en}</div>
+                          <div className="font-mono text-xs mt-0.5 text-teal-700 dark:text-teal-300">
+                            {nl ? fx.result_display_nl : fx.result_display_en}
+                          </div>
+                          {(fx.recommendation_nl || fx.recommendation_en) && (
+                            <div className="text-[11px] opacity-80 mt-0.5">
+                              {nl ? fx.recommendation_nl : fx.recommendation_en}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {dependencyMeta.quickPickOptions.length > 0 && (
+                  <div className="cp-guided-quickpicks">
+                    <p className="cp-guided-bridge-title">{nl ? 'Kies uit jouw gedefinieerde segmenten' : 'Quick-pick from your segments'}</p>
+                    <div className="cp-guided-quickpick-row">
+                      {dependencyMeta.quickPickOptions.map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className="cp-guided-quickpick"
+                          onClick={() => onResponse(currentSection, currentQ.id, opt.value)}
+                        >
+                          <Plus size={14} aria-hidden="true" />
+                          <span>{opt.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {dependencyMeta.suggestedDraft && !isAssessmentQuestionComplete(currentQ, currentResponse) && (
+                  <div className="cp-guided-draft-action">
+                    <button
+                      type="button"
+                      className="cp-guided-text-button"
+                      onClick={() => onResponse(currentSection, currentQ.id, dependencyMeta.suggestedDraft)}
+                    >
+                      <Sparkles size={14} aria-hidden="true" />
+                      {nl ? 'Gebruik vorig antwoord als startconcept' : 'Use previous answer as starting draft'}
+                    </button>
+                  </div>
+                )}
+                {dependencyMeta.liveConversionMetric && (
+                  <p className="cp-guided-conversion-metric" role="status">{dependencyMeta.liveConversionMetric}</p>
+                )}
+                {dependencyMeta.consistencyWarnings.map((warn, idx) => (
+                  <div key={idx} className="cp-guided-consistency-alert" role="status">
+                    <AlertCircle size={15} aria-hidden="true" />
+                    <span>{warn}</span>
+                  </div>
+                ))}
+                {dependencyMeta.matchedChapters?.length > 0 && (
+                  <details className="cp-guided-knowledge-drawer" data-testid="question-knowledge-drawer">
+                    <summary className="flex items-center gap-1.5">
+                      <BookOpen size={14} aria-hidden="true" />
+                      <span>
+                        {nl
+                          ? `Relevante Boekkennis: ${dependencyMeta.matchedChapters[0].title_nl}`
+                          : `Book Playbook Match: ${dependencyMeta.matchedChapters[0].title_en}`}
+                      </span>
+                    </summary>
+                    <div className="mt-2 space-y-2">
+                      {dependencyMeta.matchedChapters[0].primary_procedure && (
+                        <div>
+                          <div className="font-semibold">
+                            {nl
+                              ? dependencyMeta.matchedChapters[0].primary_procedure.title_nl
+                              : dependencyMeta.matchedChapters[0].primary_procedure.title_en}
+                          </div>
+                          <ol className="list-decimal pl-4 mt-1 space-y-0.5 text-[11px]">
+                            {(nl
+                              ? dependencyMeta.matchedChapters[0].primary_procedure.steps_nl
+                              : dependencyMeta.matchedChapters[0].primary_procedure.steps_en
+                            ).map(step => (
+                              <li key={step}>{step.replace(/^\d+\.\s*/, '')}</li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
+                      {dependencyMeta.matchedChapters[0].primary_matrix && (
+                        <div className="overflow-x-auto">
+                          <div className="font-semibold mb-1">
+                            {nl
+                              ? dependencyMeta.matchedChapters[0].primary_matrix.title_nl
+                              : dependencyMeta.matchedChapters[0].primary_matrix.title_en}
+                          </div>
+                          <table className="w-full text-[11px] border-collapse">
+                            <thead>
+                              <tr>
+                                {(nl
+                                  ? dependencyMeta.matchedChapters[0].primary_matrix.columns_nl
+                                  : dependencyMeta.matchedChapters[0].primary_matrix.columns_en
+                                ).map(col => (
+                                  <th key={col} className="text-left p-1 border-b border-slate-300 dark:border-slate-700">{col}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {((nl
+                                ? dependencyMeta.matchedChapters[0].primary_matrix.rows_nl
+                                : dependencyMeta.matchedChapters[0].primary_matrix.rows_en) || []
+                              ).slice(0, 4).map((row, rIdx) => (
+                                <tr key={rIdx}>
+                                  {row.map((cell, cIdx) => (
+                                    <td key={cIdx} className="p-1 border-b border-slate-200 dark:border-slate-800">{cell}</td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                )}
+              </aside>
+            )}
+            <div className="cp-guided-question-input" key={currentQ.id}>
+              <QuestionInput question={displayQuestion} response={currentResponse} onResponse={answer => onResponse(currentSection, currentQ.id, answer)} />
+              {(currentQ.type === 'textarea' || currentQ.type === 'text') && (
+                <AnswerCoachPanel
+                  phaseId={`phase_${phaseNumber}`}
+                  questionId={currentQ.id}
+                  questionText={displayQuestion.question}
+                  value={currentResponse || ''}
+                  disabled={isAdvancing}
+                  onApply={nextText => onResponse(currentSection, currentQ.id, nextText)}
+                />
+              )}
+            </div>
             {(displayQuestion.description || displayQuestion.helpText) && <details className="cp-guided-help" key={currentQ.id + '-help'}><summary><ChevronDown size={18} aria-hidden="true" />{nl ? 'Waarom vragen we dit?' : 'Why do we ask this?'}</summary><p>{displayQuestion.description || displayQuestion.helpText}</p>{displayQuestion.description && displayQuestion.helpText && displayQuestion.description !== displayQuestion.helpText && <p>{displayQuestion.helpText}</p>}</details>}
-            <details className="cp-guided-question-jump"><summary>{nl ? sectionSummary.answered + ' van ' + sectionSummary.count + ' antwoorden ingevuld' : sectionSummary.answered + ' of ' + sectionSummary.count + ' answers entered'}</summary><div>{questions.map((question, index) => <button key={question.id} type="button" aria-current={index === questionIndex ? 'step' : undefined} className="cp-guided-question-number" aria-label={t('assessment.shell.questionNumber', { number: index + 1 }) + ': ' + assessmentQuestionPresentation(phaseNumber, question, locale).question} onClick={() => goToPosition({ sectionId: currentSection, index })}>{isAssessmentQuestionComplete(question, sectionResponse[question.id]) ? <Check size={17} aria-hidden="true" /> : index + 1}</button>)}</div></details>
+            <SmartQuestionNavigator
+              items={questions.map((question, index) => ({
+                id: question.id,
+                index,
+                title: assessmentQuestionPresentation(phaseNumber, question, locale).question,
+                answered: isAssessmentQuestionComplete(question, sectionResponse[question.id]),
+                locked: false,
+                preview: summarizeAnswerPreview(sectionResponse[question.id], locale),
+              }))}
+              currentIndex={questionIndex}
+              furthestIndex={currentFurthestIndex}
+              disabled={isAdvancing}
+              onSelectIndex={index => goToPosition({ sectionId: currentSection, index })}
+            />
           </> : <p role="status">{nl ? 'Dit onderdeel is nog niet beschikbaar. Kies een onderdeel uit het overzicht.' : 'This section is not available yet. Choose a section from the overview.'}</p>}
         </div>
         <footer className="cp-guided-footer">

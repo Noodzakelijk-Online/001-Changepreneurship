@@ -19,11 +19,16 @@ import './phase1Guided.css'
 import apiService from '../../services/api'
 import { readinessStatusLabel } from '../../lib/readinessStatus.js'
 import { phase1Progress, phase1QuestionGroups, phase1ResultDestination, phase1ReviewAnswer } from './phase1GuidedExperience.js'
+import { mapOnboardingToPhase1Prefill } from './journeyDependencyGraph.js'
+import AnswerCoachPanel from './AnswerCoachPanel.jsx'
+import SmartQuestionNavigator from './SmartQuestionNavigator.jsx'
+import { summarizeAnswerPreview } from './smartQuestionNavigatorState.js'
 import {
   BURNOUT_SIGNAL_OPTIONS,
   LIFE_CHAOS_SIGNAL_OPTIONS,
   buildPhase1Payload,
   buildPhase1RoutingResponses,
+  computePhase1CashflowMonths,
   isPhase1StepAnswered,
   markNoSignals,
   resolvePhase1SubmissionAttempt,
@@ -517,6 +522,8 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
   const [routingLoading, setRoutingLoading] = useState(false)
   const [routingDismissed, setRoutingDismissed] = useState(false)
   const [routingError, setRoutingError] = useState(false)
+  const [carriedSources, setCarriedSources] = useState({})
+  const onboardingHydratedRef = useRef(false)
   const current = STEPS[step]
   const totalSteps = STEPS.length
   const progress = phase1Progress(STEPS, formData)
@@ -547,6 +554,47 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
     window.addEventListener('beforeunload', warnBeforeLeaving)
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving)
   }, [hasDraft])
+
+  useEffect(() => {
+    if (onboardingHydratedRef.current) return undefined
+    let cancelled = false
+    const hydrateFromOnboarding = async () => {
+      try {
+        let prefillCtx = null
+        let explicitAnswers = null
+        const ctxRes = await apiService.get('/v1/journey/context')
+        if (ctxRes?.success && ctxRes.data) {
+          prefillCtx = ctxRes.data
+        }
+        if (!prefillCtx?.stages?.onboarding?.answers) {
+          const onboardingRes = await apiService.get('/v1/onboarding/state')
+          explicitAnswers = onboardingRes?.data?.answers || onboardingRes?.answers || onboardingRes?.data || null
+        }
+        if (cancelled) return
+        const { values, sources } = mapOnboardingToPhase1Prefill(prefillCtx, explicitAnswers)
+        if (!values || Object.keys(values).length === 0) return
+        onboardingHydratedRef.current = true
+        const appliedSources = {}
+        setFormData(prev => {
+          const next = { ...prev }
+          for (const [field, val] of Object.entries(values)) {
+            if (prev[field] === undefined || prev[field] === null || prev[field] === '') {
+              next[field] = val
+              appliedSources[field] = sources[field] || 'Onboarding'
+            }
+          }
+          return next
+        })
+        if (Object.keys(appliedSources).length > 0) {
+          setCarriedSources(prev => ({ ...appliedSources, ...prev }))
+        }
+      } catch (_) {
+        // Standalone / unauthenticated renders fail open cleanly
+      }
+    }
+    void hydrateFromOnboarding()
+    return () => { cancelled = true }
+  }, [])
 
   const evaluateRouting = useCallback(async currentFormData => {
     setRoutingLoading(true)
@@ -595,6 +643,23 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
   function handleChange(field, value) {
     if (actionInFlight.current) return
     setFormData(previous => ({ ...previous, [field]: value }))
+  }
+  function handleFinancialCalcChange(field, value) {
+    if (actionInFlight.current) return
+    setFormData(previous => {
+      const next = { ...previous, [field]: value }
+      if (
+        field === 'liquid_savings'
+        || field === 'monthly_essential_burn'
+        || field === 'monthly_outside_income'
+      ) {
+        const derivedMonths = computePhase1CashflowMonths(next)
+        if (derivedMonths !== null) {
+          next.financial_runway_months = derivedMonths
+        }
+      }
+      return next
+    })
   }
   async function handleSubmit() {
     if (actionInFlight.current || !progress.complete || !reviewing) return
@@ -654,20 +719,127 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
         </> : <>
           <h2 id={stepTitleId} className="cp-guided-question-heading" ref={headingRef} tabIndex={-1}>{current.title}</h2>
           <p id={stepDescriptionId} className="cp-guided-intro">{current.description}</p>
+          {carriedSources[current.field] && (
+            <div className="cp-bridge-inline-meta" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center', marginBottom: '0.9rem' }}>
+              <span className="cp-bridge-badge-source">
+                {nl ? 'Meegenomen uit startintake' : 'Carried from Onboarding'}
+              </span>
+            </div>
+          )}
           <fieldset className="cp-phase1-controls" disabled={busy} aria-labelledby={stepTitleId}>
         {/* ── Textarea ── */}
         {current.type === 'textarea' && (
-          <textarea
-            id={`phase1-${current.field}`}
-            rows={4}
-            maxLength={4000}
-            aria-labelledby={stepTitleId}
-            aria-describedby={stepDescriptionId}
-            className="cp-guided-input"
-            placeholder={current.placeholder}
-            value={formData[current.field] || ''}
-            onChange={e => handleChange(current.field, e.target.value)}
-          />
+          <>
+            <textarea
+              id={`phase1-${current.field}`}
+              rows={4}
+              maxLength={4000}
+              aria-labelledby={stepTitleId}
+              aria-describedby={stepDescriptionId}
+              className="cp-guided-input"
+              placeholder={current.placeholder}
+              value={formData[current.field] || ''}
+              onChange={e => handleChange(current.field, e.target.value)}
+            />
+            <AnswerCoachPanel
+              phaseId="self_discovery"
+              questionId={current.field}
+              questionText={current.title}
+              value={formData[current.field] || ''}
+              disabled={busy}
+              onApply={nextText => handleChange(current.field, nextText)}
+            />
+            {current.id === 'idea' && (
+              <details className="mt-4 rounded-xl border border-border bg-card/50 p-4">
+                <summary className="cursor-pointer text-sm font-medium text-foreground">
+                  Optional: Refine Concept Anatomy (Outcome, Buyer/Payer &amp; Kill Criterion)
+                </summary>
+                <div className="mt-3 space-y-3 text-sm">
+                  <div>
+                    <label
+                      htmlFor="phase1-value_proposition"
+                      className="mb-1 block text-xs font-medium text-muted-foreground"
+                    >
+                      Measurable outcome / value proposition
+                    </label>
+                    <textarea
+                      id="phase1-value_proposition"
+                      rows={2}
+                      maxLength={2000}
+                      className="cp-guided-input"
+                      placeholder="E.g. Cuts monthly clinic invoice reconciliation from 12 hours to 20 minutes..."
+                      value={formData.value_proposition || ''}
+                      onChange={e => handleChange('value_proposition', e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="phase1-first_use_case"
+                      className="mb-1 block text-xs font-medium text-muted-foreground"
+                    >
+                      First concrete workflow / use case
+                    </label>
+                    <textarea
+                      id="phase1-first_use_case"
+                      rows={2}
+                      maxLength={2000}
+                      className="cp-guided-input"
+                      placeholder="E.g. Automated Friday invoice follow-ups for solo physical therapy practices..."
+                      value={formData.first_use_case || ''}
+                      onChange={e => handleChange('first_use_case', e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="phase1-falsification_criteria"
+                      className="mb-1 block text-xs font-medium text-muted-foreground"
+                    >
+                      Falsification / kill criterion (what signal proves this wrong?)
+                    </label>
+                    <textarea
+                      id="phase1-falsification_criteria"
+                      rows={2}
+                      maxLength={2000}
+                      className="cp-guided-input"
+                      placeholder="E.g. Pivot or stop if fewer than 3 of 10 interviewed clinics book a workflow pilot..."
+                      value={formData.falsification_criteria || ''}
+                      onChange={e => handleChange('falsification_criteria', e.target.value)}
+                    />
+                  </div>
+                  <fieldset className="space-y-1.5">
+                    <legend className="text-xs font-medium text-muted-foreground">
+                      User vs economic buyer clarity
+                    </legend>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      {[
+                        { label: 'Not sure yet', val: undefined },
+                        { label: 'Same person uses & pays', val: true },
+                        { label: 'Different user vs economic buyer', val: false },
+                      ].map(opt => {
+                        const active = opt.val === undefined
+                          ? formData.user_customer_payer_same === undefined || formData.user_customer_payer_same === null
+                          : formData.user_customer_payer_same === opt.val
+                        return (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            onClick={() => handleChange('user_customer_payer_same', opt.val)}
+                            className={`rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
+                              active
+                                ? 'border-primary bg-primary/10 font-medium text-foreground'
+                                : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </fieldset>
+                </div>
+              </details>
+            )}
+          </>
         )}
 
         {/* ── Slider ── */}
@@ -738,6 +910,127 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
                 </div>
               </fieldset>
             ))}
+            {current.id === 'financial' && (
+              <details className="rounded-lg border border-border bg-muted/20 p-3 text-xs space-y-3">
+                <summary className="cursor-pointer font-semibold text-foreground select-none">
+                  {nl
+                    ? 'Optioneel: bereken uit kasstroom en beschermingsbuffers'
+                    : 'Optional: Calculate from Cashflow & Protection Buffers'}
+                </summary>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                  <div>
+                    <label htmlFor="phase1-liquid-savings" className="block font-medium text-foreground mb-1">
+                      {nl ? 'Liquide spaargeld' : 'Liquid savings'}
+                    </label>
+                    <input
+                      id="phase1-liquid-savings"
+                      type="number"
+                      min="0"
+                      step="100"
+                      value={formData.liquid_savings ?? ''}
+                      onChange={e => handleFinancialCalcChange('liquid_savings', e.target.value)}
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="phase1-monthly-burn" className="block font-medium text-foreground mb-1">
+                      {nl ? 'Maandelijkse vaste lasten' : 'Monthly essential burn'}
+                    </label>
+                    <input
+                      id="phase1-monthly-burn"
+                      type="number"
+                      min="0"
+                      step="50"
+                      value={formData.monthly_essential_burn ?? ''}
+                      onChange={e => handleFinancialCalcChange('monthly_essential_burn', e.target.value)}
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="phase1-outside-income" className="block font-medium text-foreground mb-1">
+                      {nl ? 'Maandelijks neveninkomen' : 'Monthly outside income'}
+                    </label>
+                    <input
+                      id="phase1-outside-income"
+                      type="number"
+                      min="0"
+                      step="50"
+                      value={formData.monthly_outside_income ?? ''}
+                      onChange={e => handleFinancialCalcChange('monthly_outside_income', e.target.value)}
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="phase1-experiment-budget" className="block font-medium text-foreground mb-1">
+                      {nl ? 'Afgebakend experimentbudget' : 'Ringfenced experiment budget'}
+                    </label>
+                    <input
+                      id="phase1-experiment-budget"
+                      type="number"
+                      min="0"
+                      step="50"
+                      value={formData.venture_experiment_budget ?? ''}
+                      onChange={e => handleFinancialCalcChange('venture_experiment_budget', e.target.value)}
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="phase1-encumbered-pct" className="block font-medium text-foreground mb-1">
+                      {nl ? 'Geblokkeerde/moeilijk opneembare buffer (%)' : 'Locked / penalized buffer (%)'}
+                    </label>
+                    <input
+                      id="phase1-encumbered-pct"
+                      type="number"
+                      min="0"
+                      max="95"
+                      step="5"
+                      value={formData.encumbered_runway_share_pct ?? ''}
+                      onChange={e => handleFinancialCalcChange('encumbered_runway_share_pct', e.target.value)}
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="phase1-reemployment-months" className="block font-medium text-foreground mb-1">
+                      {nl ? 'Terugvalperiode baan (maanden)' : 'Re-employment parachute (months)'}
+                    </label>
+                    <input
+                      id="phase1-reemployment-months"
+                      type="number"
+                      min="0"
+                      max="60"
+                      step="0.5"
+                      value={formData.reemployment_months ?? ''}
+                      onChange={e => handleFinancialCalcChange('reemployment_months', e.target.value)}
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="phase1-debt-pressure" className="block font-medium text-foreground mb-1">
+                      {nl ? 'Schuldendruk huishouden (0–5)' : 'Household debt pressure (0–5)'}
+                    </label>
+                    <input
+                      id="phase1-debt-pressure"
+                      type="number"
+                      min="0"
+                      max="5"
+                      step="1"
+                      value={formData.debt_pressure_level ?? ''}
+                      onChange={e => handleFinancialCalcChange('debt_pressure_level', e.target.value)}
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                    />
+                  </div>
+                  <label htmlFor="phase1-has-dependants" className="flex items-center gap-2 text-foreground self-end pb-1">
+                    <input
+                      id="phase1-has-dependants"
+                      type="checkbox"
+                      checked={Boolean(formData.has_dependants)}
+                      onChange={e => handleFinancialCalcChange('has_dependants', e.target.checked)}
+                    />
+                    {nl ? 'Personen financieel afhankelijk van mij' : 'Dependants rely on my personal solvency'}
+                  </label>
+                </div>
+              </details>
+            )}
           </div>
         )}
 
@@ -911,7 +1204,22 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
         )}
           </fieldset>
           {current.hint && <details className="cp-guided-help" key={current.id + '-hint'}><summary><ChevronDown size={18} aria-hidden="true" />{nl ? 'Waarom vragen we dit?' : 'Why do we ask this?'}</summary><p>{current.hint}</p></details>}
-          <details className="cp-guided-question-jump"><summary>{nl ? 'Een eerder antwoord bekijken' : 'Review an earlier answer'}</summary><div>{STEPS.map((item, index) => <button className="cp-guided-question-number" type="button" key={item.id} disabled={busy || index > furthestStep} aria-current={index === step ? 'step' : undefined} aria-label={(nl ? 'Vraag ' : 'Question ') + (index + 1) + ': ' + item.title} onClick={() => visitQuestion(index)}>{isPhase1StepAnswered(item, formData) ? <Check size={17} aria-hidden="true" /> : index + 1}</button>)}</div></details>
+          <SmartQuestionNavigator
+            items={STEPS.map((item, index) => ({
+              id: item.id,
+              index,
+              title: item.title,
+              answered: isPhase1StepAnswered(item, formData),
+              locked: index > furthestStep,
+              preview: item.field
+                ? summarizeAnswerPreview(formData[item.field], locale)
+                : phase1ReviewAnswer(item, formData, locale).replace(/\n/g, ' · '),
+            }))}
+            currentIndex={step}
+            furthestIndex={furthestStep}
+            disabled={busy}
+            onSelectIndex={idx => visitQuestion(idx)}
+          />
         </>}
         {routingLoading && <p role="status" className="cp-phase1-routing-status"><RefreshCw size={17} className="animate-spin" aria-hidden="true" />{nl ? 'We controleren welke route bij je antwoorden past…' : 'Checking which route fits your answers…'}</p>}
         {routingError && <p role="status" className="cp-phase1-routing-status"><AlertTriangle size={18} aria-hidden="true" />{nl ? 'Het tussentijdse routeadvies is nu niet beschikbaar. Je kunt de vragen verder invullen; je antwoorden zijn nog niet definitief opgeslagen.' : 'The interim routing advice is unavailable. You can keep answering; your answers are not yet finally saved.'}</p>}

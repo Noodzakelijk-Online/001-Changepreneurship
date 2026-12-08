@@ -20,7 +20,7 @@ from src.models.concept_testing import ConceptTestData, ConceptTestResult
 from src.models.venture_record import VentureRecord
 from src.services.phase5_concept_service import Phase5ConceptService
 from src.utils.auth import verify_session_token
-from src.utils.phase_access import require_phase_unlocked
+from src.utils.phase_access import require_phase_unlocked, venture_scoped_first
 from src.utils.limiter import limiter
 
 logger = logging.getLogger(__name__)
@@ -96,7 +96,7 @@ def _active_venture(user_id: int) -> VentureRecord | None:
 
 
 def _get_or_create_data(user_id: int, venture_id: int | None) -> ConceptTestData:
-    record = ConceptTestData.query.filter_by(user_id=user_id).first()
+    record = venture_scoped_first(ConceptTestData, user_id, venture_id)
     if not record:
         record = ConceptTestData(
             user_id=user_id,
@@ -105,6 +105,8 @@ def _get_or_create_data(user_id: int, venture_id: int | None) -> ConceptTestData
         )
         db.session.add(record)
         db.session.flush()
+    elif venture_id is not None and record.venture_id is None:
+        record.venture_id = venture_id
     return record
 
 
@@ -117,7 +119,8 @@ def get_concept_tests():
     if error:
         return jsonify(error), code
 
-    record = ConceptTestData.query.filter_by(user_id=user.id).first()
+    venture = _active_venture(user.id)
+    record = venture_scoped_first(ConceptTestData, user.id, venture.id if venture else None)
     if not record:
         return jsonify({'responses': {}, 'completed': False, 'completion_pct': 0}), 200
 
@@ -155,6 +158,15 @@ def upsert_concept_tests():
     record.responses  = merged
     record.updated_at = datetime.utcnow()
     db.session.commit()
+    try:
+        from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+        KnowledgeGraphEngine().record_phase_save_watermarks(
+            user.id,
+            'product_concept_testing',
+            venture_id=venture.id if venture else None,
+        )
+    except Exception:
+        pass
 
     total_q = 17
     answered = sum(1 for v in merged.values() if v is not None and str(v).strip())
@@ -193,7 +205,9 @@ def submit_concept_test():
     if locked:
         return locked
 
-    record = ConceptTestData.query.filter_by(user_id=user.id).first()
+    venture = _active_venture(user.id)
+    venture_id = venture.id if venture else None
+    record = venture_scoped_first(ConceptTestData, user.id, venture_id)
     if not record:
         return jsonify({'error': 'No concept test data found. Save responses first.'}), 404
 
@@ -201,13 +215,23 @@ def submit_concept_test():
     if not ok:
         return jsonify({'error': msg}), 422
 
-    venture = _active_venture(user.id)
-    result_dict = _svc.generate_result(venture, record.responses)
+    from src.models.business_pillars import BusinessPillarsBlueprint
+    phase4_bp_row = venture_scoped_first(
+        BusinessPillarsBlueprint,
+        user.id,
+        venture_id,
+        order_col=BusinessPillarsBlueprint.id.desc(),
+    )
+    result_dict = _svc.generate_result(
+        venture,
+        record.responses,
+        phase4_blueprint=phase4_bp_row.blueprint_data if phase4_bp_row else None,
+    )
 
     # Persist result (allow multiple; latest is the one we return)
     result_row = ConceptTestResult(
         user_id=user.id,
-        venture_id=venture.id if venture else None,
+        venture_id=venture_id,
         result_data=result_dict,
         adoption_signal=result_dict['adoption_signal'],
         decision=result_dict['decision'],
@@ -215,9 +239,65 @@ def submit_concept_test():
     )
     db.session.add(result_row)
 
+    # Record traceable concept test evidence without bypassing external validation
+    try:
+        from src.models.ecosystem import EvidenceLedgerEntry
+        summary = result_dict.get('response_summary') or {}
+        contacts = summary.get('total_contacted') or 0
+        conversions = summary.get('conversions') or 0
+        if contacts > 0:
+            ev_desc = (
+                f"Phase 5 concept test: {contacts} participant(s) contacted, "
+                f"{conversions} concrete commitment(s). Signal: {result_dict['adoption_signal']}."
+            )
+            ev_strength = 'BEHAVIORAL' if conversions > 0 else 'DIRECT'
+            existing_ev = EvidenceLedgerEntry.query.filter_by(
+                user_id=user.id,
+                venture_id=venture_id,
+                phase=5,
+                evidence_type='EXPERIMENT',
+            ).first()
+            if existing_ev:
+                existing_ev.strength = ev_strength
+                existing_ev.description = ev_desc
+                existing_ev.collected_at = datetime.utcnow().date()
+            else:
+                db.session.add(EvidenceLedgerEntry(
+                    user_id=user.id,
+                    venture_id=venture_id,
+                    phase=5,
+                    evidence_type='EXPERIMENT',
+                    strength=ev_strength,
+                    description=ev_desc,
+                    collected_at=datetime.utcnow().date(),
+                    externally_validated=False,
+                    validated_by=None,
+                ))
+    except Exception as exc:
+        logger.warning(
+            "Phase 5 evidence sync failed user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
+
     record.completed  = True
     record.updated_at = datetime.utcnow()
     db.session.commit()
+    try:
+        from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+        KnowledgeGraphEngine().record_phase_save_watermarks(
+            user.id,
+            'product_concept_testing',
+            venture_id=venture.id if venture else None,
+        )
+    except Exception:
+        pass
+
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception:
+        pass
 
     # --- Action Loop: auto-create follow-on action for Phase 5 ---
     try:
@@ -253,12 +333,15 @@ def get_result():
     if error:
         return jsonify(error), code
 
+    venture = _active_venture(user.id)
+    venture_id = venture.id if venture else None
+
     # 1. Return existing result
-    row = (
-        ConceptTestResult.query
-        .filter_by(user_id=user.id)
-        .order_by(ConceptTestResult.generated_at.desc())
-        .first()
+    row = venture_scoped_first(
+        ConceptTestResult,
+        user.id,
+        venture_id,
+        order_col=ConceptTestResult.generated_at.desc(),
     )
     if row:
         payload = row.to_dict()
@@ -266,8 +349,7 @@ def get_result():
         return jsonify(payload), 200
 
     # 2. Auto-generate from saved ConceptTestData responses
-    venture = _active_venture(user.id)
-    data_record = ConceptTestData.query.filter_by(user_id=user.id).first()
+    data_record = venture_scoped_first(ConceptTestData, user.id, venture_id)
     responses = {}
 
     if data_record and data_record.responses:

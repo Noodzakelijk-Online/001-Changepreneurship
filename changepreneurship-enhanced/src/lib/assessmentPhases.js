@@ -57,11 +57,16 @@ export const PHASES = [
 
 const slugMap = PHASES.reduce((acc, p) => { acc[p.slug] = p.id; return acc; }, {});
 Object.assign(slugMap, {
+  'founder-readiness-check': 'founder_readiness_check',
+  'step-0': 'founder_readiness_check',
+  'entrepreneur-readiness': 'founder_readiness_check',
   'self-discovery': 'self_discovery',
   'entrepreneur-discovery': 'self_discovery',
   'business-pillars': 'business_pillars'
 });
-const idToSlug = PHASES.reduce((acc, p) => { acc[p.id] = p.slug; return acc; }, {});
+const idToSlug = PHASES.reduce((acc, p) => { acc[p.id] = p.slug; return acc; }, {
+  founder_readiness_check: 'founder-readiness-check',
+});
 const orderToId = PHASES.reduce((acc, p, i) => { acc[i + 1] = p.id; return acc; }, {});
 
 export const slugToPhaseId = (slug) => slugMap[slug] || null;

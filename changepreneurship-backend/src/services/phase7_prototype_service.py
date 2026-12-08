@@ -219,7 +219,63 @@ def _decide(assessment: dict, responses: dict) -> str:
     return 'STOP'
 
 
-def generate_report(venture: dict, responses: dict) -> dict:
+def _build_plan_vs_actual(responses: dict, upstream_plan: dict | None) -> dict:
+    """Compare Phase 4/5/6 commitments against observed Phase 7 reality."""
+    plan = upstream_plan if isinstance(upstream_plan, dict) else {}
+    planned_fm = plan.get('financial_model') if isinstance(plan.get('financial_model'), dict) else {}
+    planned_p5 = plan.get('phase5_summary') if isinstance(plan.get('phase5_summary'), dict) else {}
+    planned_p6 = plan.get('phase6_roadmap') if isinstance(plan.get('phase6_roadmap'), dict) else {}
+
+    def _int_val(raw) -> int | None:
+        if raw is None or isinstance(raw, bool) or raw == '':
+            return None
+        try:
+            return max(0, int(float(raw)))
+        except (TypeError, ValueError):
+            return None
+
+    outreach = _int_val(responses.get('pt-s2-1'))
+    conversions = _int_val(responses.get('pt-s2-2'))
+    actual_conv_pct = round((conversions / outreach) * 100.0, 1) if (outreach and conversions is not None) else None
+
+    y1_proj = None
+    projections = planned_fm.get('projections')
+    if isinstance(projections, list) and projections:
+        y1_proj = next(
+            (p for p in projections if isinstance(p, dict) and p.get('year') == 1),
+            projections[0] if isinstance(projections[0], dict) else None,
+        )
+    planned_y1_rev = planned_fm.get('year_1_revenue')
+    if planned_y1_rev is None and y1_proj is not None:
+        planned_y1_rev = y1_proj.get('revenue')
+    planned_y1_costs = planned_fm.get('year_1_costs')
+    if planned_y1_costs is None and y1_proj is not None:
+        planned_y1_costs = y1_proj.get('costs')
+
+    p5_conv_rate = planned_p5.get('conversion_rate')
+    if p5_conv_rate is None and isinstance(planned_p5.get('response_summary'), dict):
+        p5_conv_rate = planned_p5['response_summary'].get('conversion_rate')
+
+    p6_30d = planned_p6.get('next_30_days') or planned_p6.get('bd-s5-3') or None
+
+    return {
+        'has_upstream_baseline': bool(planned_fm or planned_p5 or planned_p6),
+        'planned_year1_revenue': planned_y1_rev,
+        'planned_year1_costs': planned_y1_costs,
+        'actual_revenue_vs_plan': responses.get('pt-s4-1'),
+        'actual_costs_vs_plan': responses.get('pt-s4-2'),
+        'phase5_conversion_rate_pct': p5_conv_rate,
+        'phase7_conversion_rate_pct': actual_conv_pct,
+        'phase6_30d_plan': p6_30d,
+        'founder_follow_through': responses.get('pt-s6-1'),
+    }
+
+
+def generate_report(
+    venture: dict,
+    responses: dict,
+    upstream_plan: dict | None = None,
+) -> dict:
     """
     Generate the full Business Prototype Test Report.
     Returns structured dict stored in PrototypeTestResult.result_data.
@@ -227,6 +283,7 @@ def generate_report(venture: dict, responses: dict) -> dict:
     assessment = assess_scale_readiness(responses)
     decision = _decide(assessment, responses)
     venture_name = (venture.get('venture_name') or 'Your Venture') if venture else 'Your Venture'
+    plan_vs_actual = _build_plan_vs_actual(responses, upstream_plan)
 
     traction_type = responses.get('pt-s1-1', 'Not specified')
     revenue = responses.get('pt-s4-1', 'Not reported')
@@ -332,6 +389,7 @@ def generate_report(venture: dict, responses: dict) -> dict:
         'founder_analysis':    _founder_summary(responses, assessment),
 
         'next_90_day_plan': next_90_days,
+        'plan_vs_actual':   plan_vs_actual,
         'recommended_mode': _mode_label(decision),
 
         'ready_to_scale': assessment['signal'] in ('STRONG', 'MODERATE') and len(assessment['blockers']) == 0,

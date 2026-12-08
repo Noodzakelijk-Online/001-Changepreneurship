@@ -99,7 +99,7 @@ const ReportResultPanel = ({ status, deliverable, error, retry }) => {
 const BusinessPrototypeTesting = () => {
   const { assessmentData, updateResponse, completePhase,
     getUserProfileType, getProfileConfidence, isProfileDetected,
-    getSkippedQuestions, processQuestionsWithAdaptiveLogic, saveStates, retryFailedSaves } = useAssessment();
+    getSkippedQuestions, processQuestionsWithAdaptiveLogic, saveStates, retryFailedSaves, journeyContext } = useAssessment();
   const navigate = useNavigate();
   const [currentSection, setCurrentSection] = useState('traction');
   const [sectionProgress, setSectionProgress] = useState({});
@@ -118,19 +118,30 @@ const BusinessPrototypeTesting = () => {
     { id: 'results', title: 'Report', questions: [] },
   ]), [questionSections]);
 
+  const skippedIds = useMemo(
+    () => getSkippedQuestions(sections.flatMap(s => s.questions || [])).map(q => q.id),
+    [getSkippedQuestions, sections],
+  );
+  const skippedSet = useMemo(() => new Set(skippedIds), [skippedIds]);
+
   useEffect(() => {
     const next = {}
     questionSections.forEach(s => {
-      const answered = Object.keys(responses[s.id] || {}).length
-      next[s.id] = Math.round((answered / s.questions.length) * 100)
+      const activeQs = (s.questions || []).filter(q => !skippedSet.has(q.id))
+      const secResp = responses[s.id] || {}
+      const answered = activeQs.filter(q => secResp[q.id] !== undefined && secResp[q.id] !== null && secResp[q.id] !== '').length
+      next[s.id] = activeQs.length > 0 ? Math.round((answered / activeQs.length) * 100) : 100
     })
     setSectionProgress(next)
-  }, [questionSections, responses]);
+  }, [questionSections, responses, skippedSet]);
 
   const overallProgress = questionSections.length
     ? Math.round(questionSections.reduce((sum, s) => {
-      const answered = Object.keys(responses[s.id] || {}).length
-      return sum + Math.round((answered / s.questions.length) * 100)
+      const activeQs = (s.questions || []).filter(q => !skippedSet.has(q.id))
+      const secResp = responses[s.id] || {}
+      const answered = activeQs.filter(q => secResp[q.id] !== undefined && secResp[q.id] !== null && secResp[q.id] !== '').length
+      const pct = activeQs.length > 0 ? Math.round((answered / activeQs.length) * 100) : 100
+      return sum + pct
     }, 0) / questionSections.length)
     : 0;
   const isComplete = overallProgress >= 100;
@@ -159,9 +170,10 @@ const BusinessPrototypeTesting = () => {
     updateResponse('business_prototype_testing', questionId, answer, sectionId);
     syncResponse(questionId, answer);
     const section = questionSections.find(s => s.id === sectionId)
-    const total = section?.questions?.length || 1
+    const activeQs = (section?.questions || []).filter(q => !skippedSet.has(q.id))
     const updated = { ...(responses[sectionId] || {}), [questionId]: answer }
-    const progress = Math.round((Object.keys(updated).length / total) * 100)
+    const answered = activeQs.filter(q => updated[q.id] !== undefined && updated[q.id] !== null && updated[q.id] !== '').length
+    const progress = activeQs.length > 0 ? Math.round((answered / activeQs.length) * 100) : 100
     setSectionProgress(prev => ({ ...prev, [sectionId]: progress }))
   };
 
@@ -173,6 +185,8 @@ const BusinessPrototypeTesting = () => {
       currentSection={currentSection}
       onSectionChange={setCurrentSection}
       responses={responses}
+      allAssessmentData={assessmentData}
+      journeyContext={journeyContext}
       onResponse={handleResponse}
       saveState={saveState}
       onRetrySave={retrySave}
@@ -186,7 +200,7 @@ const BusinessPrototypeTesting = () => {
       }}
       canAdvance={canAdvance}
       nextLabel="Complete Assessment"
-      skippedQuestions={getSkippedQuestions(sections.flatMap(s => s.questions || [])).map(q => q.id)}
+      skippedQuestions={skippedIds}
       processedSections={
         profileDetected
           ? sections.map(s => ({ ...s, questions: processQuestionsWithAdaptiveLogic(s.questions || [], 'business_prototype_testing') }))

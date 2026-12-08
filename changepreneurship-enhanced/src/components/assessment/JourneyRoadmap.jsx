@@ -1,16 +1,44 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, Check, Lock, Compass, Layers, FileCheck2 } from 'lucide-react'
 import { useI18n } from '../../contexts/I18nContext.jsx'
 import { useVentureState } from '../../contexts/VentureStateContext.jsx'
-import { journeyStages, nextJourneyStage, presentJourneyStage, validatedJourneyCount } from '../../lib/journeyPresentation.js'
+import { journeyStages, nextJourneyStage, presentJourneyStage, presentStepZeroStage, validatedJourneyCount } from '../../lib/journeyPresentation.js'
 import { displayText } from '../../lib/experienceNavigation.js'
 import { phaseIdToSlug, resolveActionPath } from '../../lib/assessmentPhases.js'
 import { dashboardNextActionLabel } from '../dashboard/dashboardPresentation.js'
+import apiService from '../../services/api.js'
 
 export function JourneyRoadmap({ gates, onSelect, compact = false }) {
   const { locale } = useI18n()
   const current = nextJourneyStage(gates)
+  const [step0Data, setStep0Data] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    apiService.getStep0FounderFit()
+      .then(res => { if (active && res?.success && res.data) setStep0Data(res.data) })
+      .catch(() => {})
+    const onUpdated = event => { if (event?.detail) setStep0Data(event.detail) }
+    window.addEventListener('cp:step0-updated', onUpdated)
+    return () => {
+      active = false
+      window.removeEventListener('cp:step0-updated', onUpdated)
+    }
+  }, [])
+
+  const step0 = presentStepZeroStage(step0Data, locale)
+  const step0Content = <>
+    <span className={'cp-stage-number cp-stage-' + step0.state} aria-hidden="true">{step0.state === 'validated' ? <Check size={18} /> : 0}</span>
+    <span className="cp-stage-copy"><strong>{step0.title}</strong>{!compact && <span className="cp-stage-outcome">{step0.outcome}</span>}<small>{step0.statusLabel}</small></span>
+    <ArrowRight aria-hidden="true" size={17} />
+  </>
+
   return <ol className={'cp-journey-roadmap' + (compact ? ' cp-roadmap-compact' : '')}>
+    <li key={step0.id} data-testid="roadmap-step-0" data-stage-state={step0.state}>
+      {onSelect ? <button type="button" title={step0.title} onClick={() => onSelect(step0.id)}>{step0Content}</button>
+        : <Link title={step0.title} to={'/assessment/' + step0.slug}>{step0Content}</Link>}
+    </li>
     {journeyStages.map((stage, index) => {
       const item = presentJourneyStage(stage, gates, locale)
       const content = <>

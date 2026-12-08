@@ -28,3 +28,19 @@
 .cp-component-connections .cp-connections-notice { color: #0c685e; }
 .cp-component-connections :is(button, input, select, textarea, summary, pre):focus-visible { outline: 3px solid #148a91; outline-offset: 3px; }
 @media (max-width: 640px) { .cp-component-connections > header { flex-direction: column; } .cp-connections-grid { grid-template-columns: minmax(0, 1fr); gap: 0; } .cp-connections-actions { align-items: flex-start; flex-direction: column; } }
+
+/* Obsidian Navy dark mode parity */
+.dark .cp-component-connections,
+.dark .cp-connections-target,
+.dark .cp-connections-review,
+.dark .cp-connections-incoming,
+.dark .cp-connections-facts > div { border-color: rgba(96, 165, 250, 0.20); }
+.dark .cp-component-connections h3 { color: #edf2ff; }
+.dark .cp-connections-actions > span,
+.dark .cp-component-connections .cp-connections-note,
+.dark .cp-connections-facts dt { color: #94a3b8; }
+.dark .cp-connections-field input,
+.dark .cp-connections-field textarea,
+.dark .cp-connections-field select { background: #08101f; color: #edf2ff; border-color: rgba(96, 165, 250, 0.24); }
+.dark .cp-connections-warning { background: rgba(245, 158, 11, 0.12); color: #fcd34d; border-left-color: #f59e0b; }
+.dark .cp-component-connections .cp-connections-notice { color: #34d399; }

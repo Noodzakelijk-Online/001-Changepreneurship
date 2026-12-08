@@ -172,14 +172,26 @@ class Phase5ConceptService:
 
     # ΓöÇΓöÇ Generate deliverable ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
-    def generate_result(self, venture, responses: dict) -> dict:
+    def generate_result(
+        self,
+        venture,
+        responses: dict,
+        phase4_blueprint: dict | None = None,
+    ) -> dict:
         """
         Generate the full Product Concept Test Result deliverable.
         """
         adoption = self.assess_adoption(responses)
         decision = self._decide(adoption['adoption_signal'], adoption['blockers'])
+        bp = phase4_blueprint if isinstance(phase4_blueprint, dict) else {}
 
         return {
+            'upstream_context': {
+                'venture_idea': getattr(venture, 'idea_clarified', None) or getattr(venture, 'idea_raw', None),
+                'target_segment': bp.get('target_segments') or bp.get('customer_structure') or responses.get('pct-s1-2', ''),
+                'usp': bp.get('value_proposition') or responses.get('pct-s1-3', ''),
+                'conversion_rate_pct': adoption['conversion_rate'],
+            },
             'test_design': {
                 'concept':           responses.get('pct-s1-1', ''),
                 'target_audience':   responses.get('pct-s1-2', ''),

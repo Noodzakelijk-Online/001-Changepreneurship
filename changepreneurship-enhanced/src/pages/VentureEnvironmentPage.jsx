@@ -64,14 +64,14 @@ const MODULE_ICONS = {
 
 // ── Status styles ─────────────────────────────────────────────────────────────
 const STATUS_STYLE = {
-  COMPLETE:   { label: 'Complete',  color: 'text-emerald-700', bg: 'bg-emerald-500/10 border-emerald-500/20', dot: 'bg-success' },
-  PARTIAL:    { label: 'Partial',   color: 'text-amber-800',  bg: 'bg-yellow-500/10  border-yellow-500/20',  dot: 'bg-yellow-400'  },
-  DRAFT:      { label: 'Draft',     color: 'text-sky-400',     bg: 'bg-sky-500/10     border-sky-500/20',     dot: 'bg-sky-400'     },
-  APPROVED:   { label: 'Approved',  color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/20', dot: 'bg-emerald-400' },
-  MISSING:    { label: 'Missing',   color: 'text-slate-500',   bg: 'bg-slate-500/8    border-slate-700/40',   dot: 'bg-slate-600'   },
-  BLOCKED:    { label: 'Blocked',   color: 'text-red-400',     bg: 'bg-red-500/10     border-red-500/20',     dot: 'bg-red-500'     },
-  PLANNED:    { label: 'Planned',   color: 'text-slate-400',   bg: 'bg-slate-500/8    border-slate-700/40',   dot: 'bg-slate-500'   },
-  STALE:      { label: 'Needs refresh', color: 'text-amber-300', bg: 'bg-amber-500/10 border-amber-500/20', dot: 'bg-amber-400' },
+  COMPLETE:   { label: 'Complete',      color: 'text-emerald-700',       bg: 'bg-emerald-500/10 border-emerald-500/25', dot: 'bg-success' },
+  PARTIAL:    { label: 'Partial',       color: 'text-amber-800',         bg: 'bg-yellow-500/10  border-yellow-500/25',  dot: 'bg-yellow-500'  },
+  DRAFT:      { label: 'Draft',         color: 'text-sky-700',           bg: 'bg-sky-500/10     border-sky-500/25',     dot: 'bg-sky-500'     },
+  APPROVED:   { label: 'Approved',      color: 'text-emerald-700',       bg: 'bg-emerald-500/10 border-emerald-500/25', dot: 'bg-emerald-500' },
+  MISSING:    { label: 'Missing',       color: 'text-muted-foreground',  bg: 'bg-muted/40       border-border',         dot: 'bg-muted-foreground' },
+  BLOCKED:    { label: 'Blocked',       color: 'text-red-700',           bg: 'bg-red-500/10     border-red-500/25',     dot: 'bg-red-500'     },
+  PLANNED:    { label: 'Planned',       color: 'text-muted-foreground',  bg: 'bg-muted/30       border-border',         dot: 'bg-muted-foreground' },
+  STALE:      { label: 'Needs refresh', color: 'text-amber-800',         bg: 'bg-amber-500/10   border-amber-500/25',   dot: 'bg-amber-500' },
 }
 
 // ── Decision display config ───────────────────────────────────────────────────
@@ -313,14 +313,15 @@ export default function VentureEnvironmentPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* Header */}
-      <div className="bg-background border-b border-primary/20">
+      <div className="bg-background border-b border-border">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex items-center gap-4">
           <Link to="/venture-profile" className="text-muted-foreground hover:text-foreground transition-colors">
             <ArrowLeft className="h-5 w-5" />
           </Link>
           <div className="flex-1">
-            <h1 className="text-xl font-bold text-white">Venture Environment</h1>
-            <p className="text-sm text-gray-400">
+            <p className="text-[11px] font-mono uppercase tracking-wider text-primary">VENTURE ENVIRONMENT</p>
+            <h1 className="text-xl font-bold text-foreground">Venture Environment</h1>
+            <p className="text-sm text-muted-foreground">
               Working workspace — {progressLabel}
             </p>
           </div>
@@ -380,14 +381,14 @@ export default function VentureEnvironmentPage() {
             </div>
             {/* Progress bar */}
             {workspace && (
-              <div className="bg-muted border border-border rounded-xl px-5 py-4">
+              <div className="cp-telemetry-card rounded-xl px-5 py-4">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-semibold text-white">Venture Components</span>
-                  <span className="text-xs text-slate-400">{progressLabel}</span>
+                  <span className="text-sm font-semibold text-foreground">Venture Components</span>
+                  <span className="text-xs text-muted-foreground">{progressLabel}</span>
                 </div>
                 <div className="w-full bg-muted rounded-full h-1.5">
                   <div
-                    className="h-1.5 rounded-full bg-indigo-500 transition-all"
+                    className="h-1.5 rounded-full bg-primary transition-all"
                     style={{ width: `${totalCount ? Math.round(completeCount / totalCount * 100) : 0}%` }}
                   />
                 </div>
@@ -499,46 +500,46 @@ export default function VentureEnvironmentPage() {
         {!loading && !error && tab === 'documents' && (
           <div className="space-y-5" data-testid="phase6-generated-documents">
             <div className="bg-sky-500/10 border border-sky-500/25 rounded-xl px-5 py-4">
-              <p className="text-sm font-semibold text-sky-200">Drafts built from your venture inputs</p>
-              <p className="text-xs text-sky-100/70 mt-1">Review and correct these source-linked documents before relying on or sharing them.</p>
+              <p className="text-sm font-semibold text-sky-700">Drafts built from your venture inputs</p>
+              <p className="text-xs text-muted-foreground mt-1">Review and correct these source-linked documents before relying on or sharing them.</p>
             </div>
             {documents.length > 0 && (
-              <section className="bg-gray-900/60 border border-indigo-500/20 rounded-xl p-5 space-y-4" data-testid="audience-document-builder">
+              <section className="cp-telemetry-card rounded-xl p-5 space-y-4" data-testid="audience-document-builder">
                 <div>
-                  <h2 className="text-base font-semibold text-white">Create an audience-ready draft</h2>
-                  <p className="text-xs text-gray-400 mt-1">Reorganizes saved venture inputs for a reader. It does not invent evidence, funder requirements, or financial forecasts.</p>
+                  <h2 className="text-base font-semibold text-foreground">Create an audience-ready draft</h2>
+                  <p className="text-xs text-muted-foreground mt-1">Reorganizes saved venture inputs for a reader. It does not invent evidence, funder requirements, or financial forecasts.</p>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <label className="text-xs text-gray-300 space-y-1.5">
+                  <label className="text-xs text-muted-foreground space-y-1.5">
                     <span>Document audience</span>
-                    <select value={audienceTarget} onChange={event => setAudienceTarget(event.target.value)} className="w-full rounded-lg bg-black/40 border border-gray-700 px-3 py-2 text-sm text-white">
+                    <select value={audienceTarget} onChange={event => setAudienceTarget(event.target.value)} className="w-full rounded-lg bg-card border border-border px-3 py-2 text-sm text-foreground">
                       {AUDIENCE_DOCUMENT_TARGETS.map(target => <option key={target.value} value={target.value}>{target.label}</option>)}
                     </select>
                   </label>
-                  <label className="text-xs text-gray-300 space-y-1.5">
+                  <label className="text-xs text-muted-foreground space-y-1.5">
                     <span>Branding</span>
-                    <select value={brandingMode} onChange={event => setBrandingMode(event.target.value)} className="w-full rounded-lg bg-black/40 border border-gray-700 px-3 py-2 text-sm text-white">
+                    <select value={brandingMode} onChange={event => setBrandingMode(event.target.value)} className="w-full rounded-lg bg-card border border-border px-3 py-2 text-sm text-foreground">
                       <option value="NO_BRANDING">No branding</option>
                       <option value="CO_BRANDED">Co-branded</option>
                       <option value="WHITE_LABEL">White-label</option>
                     </select>
                   </label>
                   {brandingMode !== 'NO_BRANDING' && (
-                    <label className="md:col-span-2 text-xs text-gray-300 space-y-1.5">
+                    <label className="md:col-span-2 text-xs text-muted-foreground space-y-1.5">
                       <span>{brandingMode === 'CO_BRANDED' ? 'Partner or co-brand name' : 'Client or recipient name'} (optional)</span>
-                      <input value={brandName} maxLength={120} onChange={event => setBrandName(event.target.value)} className="w-full rounded-lg bg-black/40 border border-gray-700 px-3 py-2 text-sm text-white" placeholder="Enter a display name" />
+                      <input value={brandName} maxLength={120} onChange={event => setBrandName(event.target.value)} className="w-full rounded-lg bg-card border border-border px-3 py-2 text-sm text-foreground" placeholder="Enter a display name" />
                     </label>
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                  <Button type="button" onClick={generateAudienceDraft} className="bg-indigo-500 hover:bg-indigo-600 text-white">Create draft <ArrowRight className="h-4 w-4 ml-2" /></Button>
+                  <Button type="button" onClick={generateAudienceDraft} className="bg-primary hover:bg-primary/90 text-primary-foreground">Create draft <ArrowRight className="h-4 w-4 ml-2" /></Button>
                   {generatedAudience && (
                     <>
                       <Button
                         type="button"
                         onClick={() => downloadAudienceServerExport('pdf')}
                         disabled={audienceDraftStale || Boolean(serverExportingFormat)}
-                        className="bg-indigo-600 hover:bg-indigo-700 text-white disabled:cursor-not-allowed disabled:opacity-50"
+                        className="bg-primary hover:bg-primary/90 text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {serverExportingFormat === 'pdf' ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Download className="h-4 w-4 mr-2" />}
                         Download PDF
@@ -548,36 +549,36 @@ export default function VentureEnvironmentPage() {
                         onClick={() => downloadAudienceServerExport('html')}
                         disabled={audienceDraftStale || Boolean(serverExportingFormat)}
                         variant="outline"
-                        className="border-gray-700 text-gray-200 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="border-border text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {serverExportingFormat === 'html' ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Download className="h-4 w-4 mr-2" />}
                         Download HTML
                       </Button>
-                      <Button type="button" onClick={downloadAudienceDraft} disabled={audienceDraftStale} variant="outline" className="border-gray-700 text-gray-200 disabled:cursor-not-allowed disabled:opacity-50"><Download className="h-4 w-4 mr-2" />Download Markdown</Button>
-                      {audienceDraftStale && <p role="status" className="text-xs text-amber-200">Source documents changed or are no longer available. Create a fresh draft before downloading.</p>}
-                      {serverExportError && <p role="alert" className="text-xs text-rose-300">{serverExportError}</p>}
+                      <Button type="button" onClick={downloadAudienceDraft} disabled={audienceDraftStale} variant="outline" className="border-border text-foreground disabled:cursor-not-allowed disabled:opacity-50"><Download className="h-4 w-4 mr-2" />Download Markdown</Button>
+                      {audienceDraftStale && <p role="status" className="text-xs text-amber-800">Source documents changed or are no longer available. Create a fresh draft before downloading.</p>}
+                      {serverExportError && <p role="alert" className="text-xs text-rose-700">{serverExportError}</p>}
                     </>
                   )}
-                  {audienceError && <p role="alert" className="text-xs text-amber-200">{audienceError}</p>}
+                  {audienceError && <p role="alert" className="text-xs text-amber-800">{audienceError}</p>}
                 </div>
               </section>
             )}
             {documents.length === 0 ? (
-              <div className="bg-gray-900/50 border border-gray-700/40 rounded-xl p-10 text-center">
-                <FileText className="h-10 w-10 text-gray-600 mx-auto mb-4" />
-                <p className="text-white font-semibold mb-2">No generated documents yet</p>
-                <p className="text-gray-400 text-sm mb-6">Save your Phase 6 answers and submit the assessment to create these drafts.</p>
-                <Link to="/assessment"><Button className="bg-indigo-500 hover:bg-indigo-600 text-white">Continue Phase 6 <ArrowRight className="h-4 w-4 ml-2" /></Button></Link>
+              <div className="cp-telemetry-card rounded-xl p-10 text-center">
+                <FileText className="h-10 w-10 text-muted-foreground mx-auto mb-4" />
+                <p className="text-foreground font-semibold mb-2">No generated documents yet</p>
+                <p className="text-muted-foreground text-sm mb-6">Save your Phase 6 answers and submit the assessment to create these drafts.</p>
+                <Link to="/assessment"><Button className="bg-primary hover:bg-primary/90 text-primary-foreground">Continue Phase 6 <ArrowRight className="h-4 w-4 ml-2" /></Button></Link>
               </div>
             ) : documentCards.map(document => {
               const content = document.document_content || {}
               const stale = document.status === 'STALE'
               return (
-                <article key={document.id} className="bg-gray-900/60 border border-gray-700/50 rounded-xl overflow-hidden" data-testid={`generated-document-${document.document_type}`}>
-                  <div className="px-5 py-4 border-b border-gray-700/50 flex flex-wrap items-start justify-between gap-3">
+                <article key={document.id} className="cp-telemetry-card rounded-xl overflow-hidden" data-testid={`generated-document-${document.document_type}`}>
+                  <div className="px-5 py-4 border-b border-border flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-semibold text-white">{document.title}</h2>
-                      <p className="text-xs text-gray-500 mt-1">Draft for founder review · {content.generated_at ? new Date(content.generated_at).toLocaleString() : 'Generation date unavailable'}</p>
+                      <h2 className="text-base font-semibold text-foreground">{document.title}</h2>
+                      <p className="text-xs text-muted-foreground mt-1">Draft for founder review · {content.generated_at ? new Date(content.generated_at).toLocaleString() : 'Generation date unavailable'}</p>
                     </div>
                     <span className={`text-[10px] font-bold uppercase px-2 py-1 rounded border ${stale ? STATUS_STYLE.STALE.bg + ' ' + STATUS_STYLE.STALE.color : STATUS_STYLE.DRAFT.bg + ' ' + STATUS_STYLE.DRAFT.color}`}>
                       {stale ? 'Needs refresh' : 'Draft'}
@@ -585,36 +586,36 @@ export default function VentureEnvironmentPage() {
                   </div>
                   <div className="p-5 space-y-5">
                     {content.purpose && (
-                      <div className="rounded-lg bg-indigo-500/5 border border-indigo-500/15 p-3 space-y-1">
-                        {content.brand_label && <p className="text-xs font-semibold text-indigo-200">{content.brand_label}</p>}
-                        <p className="text-sm text-gray-300">{content.purpose}</p>
+                      <div className="rounded-lg bg-primary/5 border border-primary/20 p-3 space-y-1">
+                        {content.brand_label && <p className="text-xs font-semibold text-primary">{content.brand_label}</p>}
+                        <p className="text-sm text-foreground">{content.purpose}</p>
                       </div>
                     )}
-                    {stale && <p className="text-sm text-amber-200 bg-amber-500/10 border border-amber-500/20 rounded-lg p-3">Source inputs changed after this draft was generated. Submit Phase 6 again to create an updated version.</p>}
+                    {stale && <p className="text-sm text-amber-800 bg-amber-500/10 border border-amber-500/20 rounded-lg p-3">Source inputs changed after this draft was generated. Submit Phase 6 again to create an updated version.</p>}
                     {document.document_type === 'PITCH_DECK' ? (
                       <PitchDeckViewer document={document} />
                     ) : (content.sections || []).map(section => (
                       <section key={section.key}>
                         <div className="flex items-center justify-between gap-3 mb-2">
-                          <h3 className="text-sm font-semibold text-gray-200">{section.title}</h3>
-                          {section.completeness && <span className="text-[10px] uppercase tracking-wide text-gray-500">{section.completeness.toLowerCase().replaceAll('_', ' ')}</span>}
+                          <h3 className="text-sm font-semibold text-foreground">{section.title}</h3>
+                          {section.completeness && <span className="text-[10px] uppercase tracking-wide text-muted-foreground">{section.completeness.toLowerCase().replaceAll('_', ' ')}</span>}
                         </div>
                         {section.items ? (
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             {section.items.map(item => (
-                              <div key={item.label} className="rounded-lg bg-black/30 border border-white/5 p-3">
-                                <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wide">{item.label}</p>
-                                <p className="text-sm text-gray-200 whitespace-pre-wrap mt-1">{item.value == null || item.value === '' ? 'Not provided' : typeof item.value === 'string' ? item.value : JSON.stringify(item.value)}</p>
-                                <p className="text-[10px] text-gray-600 mt-2">Source: {item.source}</p>
+                              <div key={item.label} className="cp-telemetry-subcard rounded-lg p-3">
+                                <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">{item.label}</p>
+                                <p className="text-sm text-foreground whitespace-pre-wrap mt-1">{item.value == null || item.value === '' ? 'Not provided' : typeof item.value === 'string' ? item.value : JSON.stringify(item.value)}</p>
+                                <p className="text-[10px] text-muted-foreground mt-2">Source: {item.source}</p>
                               </div>
                             ))}
                           </div>
                         ) : section.projection ? (
-                          <pre className="text-xs text-gray-300 whitespace-pre-wrap break-words rounded-lg bg-black/30 border border-white/5 p-3">{JSON.stringify(section.projection, null, 2)}</pre>
+                          <pre className="cp-telemetry-subcard text-xs text-foreground whitespace-pre-wrap break-words rounded-lg p-3">{JSON.stringify(section.projection, null, 2)}</pre>
                         ) : null}
                       </section>
                     ))}
-                    {(content.warnings || []).map((warning, index) => <p key={index} className="text-xs text-amber-200/80 bg-amber-500/5 rounded-lg p-3">{warning}</p>)}
+                    {(content.warnings || []).map((warning, index) => <p key={index} className="text-xs text-amber-800 bg-amber-500/10 rounded-lg p-3">{warning}</p>)}
                   </div>
                 </article>
               )

@@ -248,6 +248,8 @@ class FirstSnapshotService:
                 'all_risks': [],
                 'is_regulated': False,
                 'regulatory_caution': None,
+                'ai_execution_plan': 'AI will draft your starter Step 0 & Phase 1 intake brief once you retry.',
+                'founder_direction_needed': 'Confirm your top-level problem focus and acceptable weekly commitment.',
             }
 
     # ------------------------------------------------------------------
@@ -421,6 +423,50 @@ class FirstSnapshotService:
         what_not_do.append('Do not spend money on branding, legal, or tech before Phase 3 is complete')
         what_not_do = what_not_do[:3]
 
+        # ── AI execution plan vs. founder top-level direction ─────────────
+        if is_regulated:
+            ai_execution_plan = (
+                'AI prepares your domain compliance checklist, privacy/regulatory review brief, '
+                'and compliant customer discovery script before any build steps run.'
+            )
+            founder_direction_needed = (
+                'Confirm at top level whether you want to enter this regulated market and '
+                'approve the compliance scope before outreach.'
+            )
+        elif not has_evidence:
+            ai_execution_plan = (
+                'AI drafts 5 tailored customer interview scripts, a pain-validation survey, and '
+                'synthesizes buyer responses into your venture brief.'
+            )
+            founder_direction_needed = (
+                'Choose the specific buyer segment and real-world pain AI should validate first.'
+            )
+        elif not has_runway:
+            ai_execution_plan = (
+                'AI models a zero-code pre-sell path and configures a strict zero-waste burn cap '
+                'across your operating plan.'
+            )
+            founder_direction_needed = (
+                'Set your personal weekly hour ceiling and cash boundary so execution protects your runway.'
+            )
+        elif starting_point == 'side_hustle':
+            ai_execution_plan = (
+                'AI drafts positioning copy, pricing tiers, and a weekly side-hustle outreach '
+                'cadence built from your existing proof.'
+            )
+            founder_direction_needed = (
+                'Approve your preferred pricing posture and primary acquisition channel.'
+            )
+        else:
+            ai_execution_plan = (
+                'AI populates your Step 0–4 knowledge graph and drafts your starter venture '
+                'brief, buyer map, and economics baseline.'
+            )
+            founder_direction_needed = (
+                'Set top-level direction: confirm the venture model and customer promise that '
+                'fit your long-term goals.'
+            )
+
         return {
             'stage':                stage,
             'founder_readiness':    founder_readiness,
@@ -435,6 +481,8 @@ class FirstSnapshotService:
             'all_risks':            risks,
             'is_regulated':         is_regulated,
             'regulatory_caution':   regulatory_caution,
+            'ai_execution_plan':    ai_execution_plan,
+            'founder_direction_needed': founder_direction_needed,
             # Legacy aliases for backward compat
             'biggest_risk':         main_risk,
             'next_step':            recommended_next_step,

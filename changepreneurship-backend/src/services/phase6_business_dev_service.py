@@ -92,14 +92,21 @@ class Phase6BusinessDevService:
         """Invalidate Phase 6 projections when their Phase 4/6 source changes."""
         from src.models.vos_records import DocumentRecord
 
-        documents = DocumentRecord.query.filter_by(
+        query = DocumentRecord.query.filter_by(
             user_id=user_id,
-            venture_id=venture_id,
             phase=6,
             status='GENERATED',
         ).filter(DocumentRecord.document_type.in_((
             'PITCH_DECK', 'FINANCIAL_MODEL', 'SOP',
-        ))).all()
+        )))
+        if venture_id is not None:
+            query = query.filter(
+                (DocumentRecord.venture_id == venture_id)
+                | (DocumentRecord.venture_id.is_(None))
+            )
+        else:
+            query = query.filter(DocumentRecord.venture_id.is_(None))
+        documents = query.all()
         for document in documents:
             document.status = 'STALE'
             document.stale_reason = 'Phase 4 or Phase 6 source inputs changed after generation.'
@@ -223,12 +230,31 @@ class Phase6BusinessDevService:
 
     # ΓöÇΓöÇ Generate deliverable ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
-    def generate_environment(self, venture, responses: dict) -> dict:
+    def generate_environment(
+        self,
+        venture,
+        responses: dict,
+        phase4_blueprint: dict | None = None,
+        phase5_result: dict | None = None,
+    ) -> dict:
         """Generate the full Personalized Venture Environment deliverable."""
         readiness = self.assess_readiness(responses)
         decision  = self._decide(readiness['readiness_level'], readiness['blockers'])
+        bp = phase4_blueprint if isinstance(phase4_blueprint, dict) else {}
+        p5 = phase5_result if isinstance(phase5_result, dict) else {}
+        tools_raw = str(responses.get('bd-s4-3') or '').strip()
+        recommended_tools = [t.strip() for t in tools_raw.replace('\n', ',').split(',') if t.strip()][:8]
 
         return {
+            'upstream_links': {
+                'venture_idea': getattr(venture, 'idea_clarified', None) or getattr(venture, 'idea_raw', None),
+                'sector': getattr(venture, 'sector', None),
+                'phase4_revenue_model': bp.get('revenue_model'),
+                'phase4_coherence_ready': bp.get('ready_for_concept_testing'),
+                'phase5_adoption_signal': p5.get('adoption_signal'),
+                'phase5_decision': p5.get('decision'),
+            },
+            'recommended_tools': recommended_tools,
             'venture_summary': {
                 'description':       responses.get('bd-s1-1', ''),
                 'value_proposition': responses.get('bd-s1-2', ''),

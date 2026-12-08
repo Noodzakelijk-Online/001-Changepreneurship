@@ -24,7 +24,7 @@ from src.models.venture_record import VentureRecord
 from src.models.vos_records import DocumentRecord
 from src.services.phase6_business_dev_service import Phase6BusinessDevService
 from src.utils.auth import verify_session_token
-from src.utils.phase_access import require_phase_unlocked
+from src.utils.phase_access import require_phase_unlocked, venture_scoped_first
 from src.utils.limiter import limiter
 
 logger = logging.getLogger(__name__)
@@ -75,7 +75,7 @@ def _active_venture(user_id: int) -> VentureRecord | None:
 
 
 def _get_or_create_data(user_id: int, venture_id: int | None) -> BusinessDevData:
-    record = BusinessDevData.query.filter_by(user_id=user_id).first()
+    record = venture_scoped_first(BusinessDevData, user_id, venture_id)
     if not record:
         record = BusinessDevData(
             user_id=user_id,
@@ -84,6 +84,8 @@ def _get_or_create_data(user_id: int, venture_id: int | None) -> BusinessDevData
         )
         db.session.add(record)
         db.session.flush()
+    elif venture_id is not None and record.venture_id is None:
+        record.venture_id = venture_id
     return record
 
 
@@ -96,7 +98,8 @@ def get_business_dev():
     if error:
         return jsonify(error), code
 
-    record = BusinessDevData.query.filter_by(user_id=user.id).first()
+    venture = _active_venture(user.id)
+    record = venture_scoped_first(BusinessDevData, user.id, venture.id if venture else None)
     if not record:
         return jsonify({'responses': {}, 'completed': False, 'completion_pct': 0}), 200
 
@@ -137,6 +140,15 @@ def upsert_business_dev():
     if changed:
         stale_phase6_documents(user.id, venture.id if venture else None)
     db.session.commit()
+    try:
+        from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+        KnowledgeGraphEngine().record_phase_save_watermarks(
+            user.id,
+            'business_development',
+            venture_id=venture.id if venture else None,
+        )
+    except Exception:
+        pass
 
     total_q = 21  # bd-s1-1..4, bd-s2-1..4, bd-s3-1..4, bd-s4-1..4, bd-s5-1..5
     answered = sum(1 for v in merged.values() if v is not None and str(v).strip())
@@ -175,7 +187,9 @@ def submit_business_dev():
     if locked:
         return locked
 
-    record = BusinessDevData.query.filter_by(user_id=user.id).first()
+    venture = _active_venture(user.id)
+    venture_id = venture.id if venture else None
+    record = venture_scoped_first(BusinessDevData, user.id, venture_id)
     if not record:
         return jsonify({'error': 'No business development data found. Save responses first.'}), 404
 
@@ -183,12 +197,35 @@ def submit_business_dev():
     if not ok:
         return jsonify({'error': msg}), 422
 
-    venture = _active_venture(user.id)
-    env_dict = _svc.generate_environment(venture, record.responses)
+    from src.models.concept_testing import ConceptTestResult
+    from src.models.ecosystem import EvidenceLedgerEntry
+    from src.models.vos_records import RiskRecord
+
+    phase4_blueprint = venture_scoped_first(
+        BusinessPillarsBlueprint,
+        user.id,
+        venture_id,
+        order_col=BusinessPillarsBlueprint.id.desc(),
+    )
+    phase5_row = venture_scoped_first(
+        ConceptTestResult,
+        user.id,
+        venture_id,
+        order_col=ConceptTestResult.generated_at.desc(),
+    )
+    blueprint_data = phase4_blueprint.blueprint_data if phase4_blueprint else None
+    phase5_payload = phase5_row.to_dict() if phase5_row else None
+
+    env_dict = _svc.generate_environment(
+        venture,
+        record.responses,
+        phase4_blueprint=blueprint_data,
+        phase5_result=phase5_payload,
+    )
 
     env_row = VentureEnvironment(
         user_id=user.id,
-        venture_id=venture.id if venture else None,
+        venture_id=venture_id,
         environment_data=env_dict,
         readiness_score=env_dict['readiness_score'],
         operational_ready=env_dict['operational_ready'],
@@ -197,19 +234,25 @@ def submit_business_dev():
     db.session.add(env_row)
     db.session.flush()
 
-    phase4_blueprint = (
-        BusinessPillarsBlueprint.query
-        .filter_by(user_id=user.id, venture_id=venture.id if venture else None)
-        .order_by(BusinessPillarsBlueprint.id.desc())
-        .first()
-    )
-    blueprint_data = phase4_blueprint.blueprint_data if phase4_blueprint else None
     source_records = [
         {'type': 'BusinessDevData', 'id': record.id},
         {'type': 'VentureEnvironment', 'id': env_row.id},
     ]
     if phase4_blueprint:
         source_records.append({'type': 'BusinessPillarsBlueprint', 'id': phase4_blueprint.id})
+    if phase5_row:
+        source_records.append({'type': 'ConceptTestResult', 'id': phase5_row.id})
+
+    ev_query = EvidenceLedgerEntry.query.filter_by(user_id=user.id)
+    if venture_id is not None:
+        ev_rows = ev_query.filter(
+            (EvidenceLedgerEntry.venture_id == venture_id) | (EvidenceLedgerEntry.venture_id.is_(None))
+        ).all()
+    else:
+        ev_rows = ev_query.all()
+    fresh_evidence_ids = [ev.id for ev in ev_rows if not ev.is_stale]
+    doc_source_ids = [f"{sr['type']}:{sr['id']}" for sr in source_records if sr.get('id') is not None]
+
     source_payload = {
         'responses': record.responses or {},
         'phase4_blueprint': blueprint_data or {},
@@ -224,27 +267,59 @@ def submit_business_dev():
         phase4_blueprint=blueprint_data,
         source_records=source_records,
     )
-    stale_phase6_documents(user.id, venture.id if venture else None)
+    stale_phase6_documents(user.id, venture_id)
     document_records = []
     for document_type, generated in generated_documents.items():
         document = DocumentRecord(
             user_id=user.id,
-            venture_id=venture.id if venture else None,
+            venture_id=venture_id,
             phase=6,
             document_type=document_type,
             title=generated['title'],
             status='GENERATED',
-            source_ids=[],
-            evidence_ids=[],
+            source_ids=doc_source_ids,
+            evidence_ids=fresh_evidence_ids,
             source_version=source_version,
             document_content=generated['document_content'],
         )
         db.session.add(document)
         document_records.append(document)
 
+    # Sync Phase 6 founder-entered top risks & mitigations into VOS RiskRecord
+    top_risks_text = str((record.responses or {}).get('bd-s5-1') or '').strip()[:1000]
+    mitigation_text = str((record.responses or {}).get('bd-s5-2') or '').strip()[:1000] or None
+    if top_risks_text:
+        existing_risk = RiskRecord.query.filter_by(
+            user_id=user.id,
+            venture_id=venture_id,
+            phase=6,
+            risk_type='PHASE6_DEV',
+        ).first()
+        if existing_risk:
+            existing_risk.risk_text = top_risks_text
+            existing_risk.mitigation = mitigation_text
+        else:
+            db.session.add(RiskRecord(
+                user_id=user.id,
+                venture_id=venture_id,
+                phase=6,
+                risk_text=top_risks_text,
+                risk_type='PHASE6_DEV',
+                severity=3,
+                status='OPEN',
+                mitigation=mitigation_text,
+                source_version='phase6_risk_register_v1',
+            ))
+
     record.completed  = True
     record.updated_at = datetime.utcnow()
     db.session.commit()
+
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception:
+        pass
 
     # --- Action Loop: auto-create follow-on action for Phase 6 ---
     try:
@@ -283,19 +358,34 @@ def get_phase6_documents():
         return jsonify(error), code
 
     venture = _active_venture(user.id)
+    venture_id = venture.id if venture else None
     documents = []
     for document_type in ('PITCH_DECK', 'FINANCIAL_MODEL', 'SOP'):
-        document = (
-            DocumentRecord.query
-            .filter_by(
-                user_id=user.id,
-                venture_id=venture.id if venture else None,
-                phase=6,
-                document_type=document_type,
+        document = None
+        if venture_id is not None:
+            document = (
+                DocumentRecord.query
+                .filter_by(
+                    user_id=user.id,
+                    venture_id=venture_id,
+                    phase=6,
+                    document_type=document_type,
+                )
+                .order_by(DocumentRecord.id.desc())
+                .first()
             )
-            .order_by(DocumentRecord.id.desc())
-            .first()
-        )
+        if document is None:
+            document = (
+                DocumentRecord.query
+                .filter_by(
+                    user_id=user.id,
+                    venture_id=None,
+                    phase=6,
+                    document_type=document_type,
+                )
+                .order_by(DocumentRecord.id.desc())
+                .first()
+            )
         if document:
             documents.append(document.to_detail_dict())
     return jsonify({'documents': documents}), 200
@@ -310,12 +400,15 @@ def get_environment():
     if error:
         return jsonify(error), code
 
+    venture = _active_venture(user.id)
+    venture_id = venture.id if venture else None
+
     # 1. Return existing environment
-    row = (
-        VentureEnvironment.query
-        .filter_by(user_id=user.id)
-        .order_by(VentureEnvironment.generated_at.desc())
-        .first()
+    row = venture_scoped_first(
+        VentureEnvironment,
+        user.id,
+        venture_id,
+        order_col=VentureEnvironment.generated_at.desc(),
     )
     if row:
         payload = row.to_dict()
@@ -323,8 +416,7 @@ def get_environment():
         return jsonify(payload), 200
 
     # 2. Auto-generate from saved BusinessDevData responses
-    venture = _active_venture(user.id)
-    data_record = BusinessDevData.query.filter_by(user_id=user.id).first()
+    data_record = venture_scoped_first(BusinessDevData, user.id, venture_id)
     responses = {}
 
     if data_record and data_record.responses:
@@ -555,13 +647,29 @@ def get_venture_workspace():
 
     # 3. Pitch Materials
     def _phase6_document(document_type):
-        query = DocumentRecord.query.filter_by(
-            user_id=uid,
-            venture_id=venture.id if venture else None,
-            phase=6,
-            document_type=document_type,
+        if vid is not None:
+            scoped = (
+                DocumentRecord.query.filter_by(
+                    user_id=uid,
+                    venture_id=vid,
+                    phase=6,
+                    document_type=document_type,
+                )
+                .order_by(DocumentRecord.id.desc())
+                .first()
+            )
+            if scoped is not None:
+                return scoped
+        return (
+            DocumentRecord.query.filter_by(
+                user_id=uid,
+                venture_id=None,
+                phase=6,
+                document_type=document_type,
+            )
+            .order_by(DocumentRecord.id.desc())
+            .first()
         )
-        return query.order_by(DocumentRecord.id.desc()).first()
 
     def _document_module(module_id, title, description, document_type):
         document = _phase6_document(document_type)

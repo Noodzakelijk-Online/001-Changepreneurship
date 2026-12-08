@@ -161,3 +161,20 @@ def require_phase_unlocked(user_id: int, phase_id: str):
         'lock_reason': lock_reason,
         'unlock_conditions': unlock_conditions,
     }), 403
+
+
+def venture_scoped_first(model, user_id: int, venture_id: int | None, order_col=None):
+    """Query a phase record scoped to the active venture with unscoped fallback."""
+    def _fetch(query):
+        if order_col is not None:
+            query = query.order_by(order_col)
+        return query.first()
+
+    if venture_id is not None:
+        scoped = _fetch(model.query.filter_by(user_id=user_id, venture_id=venture_id))
+        if scoped is not None:
+            return scoped
+        legacy = _fetch(model.query.filter_by(user_id=user_id, venture_id=None))
+        if legacy is not None:
+            return legacy
+    return _fetch(model.query.filter_by(user_id=user_id))

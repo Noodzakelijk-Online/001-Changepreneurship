@@ -36,6 +36,7 @@ import {
   readRetryDeadline,
 } from "@/utils/retryCooldown.js";
 import { useI18n } from '@/contexts/I18nContext.jsx';
+import { useTheme } from '@/contexts/ThemeContext.jsx';
 import { reviewAiUsageQuote } from '@/lib/aiUsageQuote.js';
 import { createInsightsRequestGate } from './insightsExecutionState.js';
 import "./AIInsightsPage.css";
@@ -69,8 +70,8 @@ const VEN_LABEL_KEYS = [
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-// Same score thresholds as before, with readable light-surface contrast.
-const scoreColorHex = score => score >= 80 ? '#23745d' : score >= 65 ? '#8a5713' : '#ad3f35';
+// Same score thresholds as before, with CSS variables adapting between Obsidian Navy and Light Mode.
+const scoreColorCss = score => score >= 80 ? 'var(--ai-good, #23745d)' : score >= 65 ? 'var(--ai-warning, #8a5713)' : 'var(--ai-risk, #ad3f35)';
 const scoreClass = (s) => {
   if (s >= 80) return "green";
   if (s >= 65) return "orange";
@@ -79,20 +80,20 @@ const scoreClass = (s) => {
 const radarVals = (radarObj, labels) =>
   labels.map((l) => (radarObj && radarObj[l] != null ? radarObj[l] : 0));
 
-const radarOptions = {
+const buildRadarOptions = (isObsidian) => ({
   responsive: true,
   plugins: { legend: { display: false } },
   scales: {
     r: {
-      grid: { color: "#dce5e9" },
-      angleLines: { color: "#dce5e9" },
-      pointLabels: { color: "#536775", font: { size: 13, family: 'Segoe UI, system-ui, sans-serif' } },
+      grid: { color: isObsidian ? "rgba(96, 165, 250, 0.20)" : "#dce5e9" },
+      angleLines: { color: isObsidian ? "rgba(96, 165, 250, 0.20)" : "#dce5e9" },
+      pointLabels: { color: isObsidian ? "#cbd5e1" : "#536775", font: { size: 13, family: 'Segoe UI, system-ui, sans-serif' } },
       ticks: { display: false },
       suggestedMin: 0,
       suggestedMax: 100,
     },
   },
-};
+});
 
 // ---------------------------------------------------------------------------
 // Sub-components
@@ -104,7 +105,7 @@ const MiniBar = ({ label, value, colorClass = "orange" }) => (
     <div className="ai7-mini-track">
       <div className={`ai7-fill-${colorClass}`} style={{ width: `${value}%` }} />
     </div>
-    <strong style={{ color: scoreColorHex(value) }}>{value}</strong>
+    <strong style={{ color: scoreColorCss(value) }}>{value}</strong>
   </div>
 );
 
@@ -115,7 +116,7 @@ const PhaseCard = ({ card, accent }) => (
       <span className={`ec-score ${scoreClass(card.score)}`}>{card.score}</span>
     </div>
     <div className="ec-bar">
-      <div className="ec-fill" style={{ width: `${card.score}%`, background: scoreColorHex(card.score) }} />
+      <div className="ec-fill" style={{ width: `${card.score}%`, background: scoreColorCss(card.score) }} />
     </div>
     <div className="ec-desc">{card.description}</div>
     {card.subs?.length > 0 && (
@@ -172,11 +173,11 @@ const LoadingState = ({ preparingQuote = false }) => {
       display: "flex", flexDirection: "column", alignItems: "center",
       justifyContent: "center", minHeight: "60vh", gap: 16
     }}>
-      <Loader2 className="animate-spin" style={{ width: 40, height: 40, color: "#a855f7" }} />
-      <h2 style={{ color: "#fff", fontSize: 20, fontWeight: 700 }}>
+      <Loader2 className="animate-spin" style={{ width: 40, height: 40, color: "var(--ai-accent, #087f75)" }} />
+      <h2 style={{ color: "var(--ai-ink, #15313c)", fontSize: 20, fontWeight: 700 }}>
         {t(preparingQuote ? 'insights.loading.quoteTitle' : 'insights.loading.title')}
       </h2>
-      <p style={{ color: "rgba(255,255,255,0.4)", fontSize: 13, textAlign: "center", maxWidth: 420 }}>
+      <p style={{ color: "var(--ai-muted, #536775)", fontSize: 13, textAlign: "center", maxWidth: 420 }}>
         {t(preparingQuote ? 'insights.loading.quoteDescription' : 'insights.loading.description')}<br />
         {!preparingQuote && t('insights.loading.duration')}
       </p>
@@ -195,11 +196,11 @@ const ConsentRequiredState = ({ onGrant, granting, error, sensitiveRequired }) =
       display: "flex", flexDirection: "column", alignItems: "center",
       justifyContent: "center", minHeight: "60vh", gap: 16
     }}>
-      <Lock style={{ width: 40, height: 40, color: "#818cf8" }} />
-      <h2 style={{ color: "#fff", fontSize: 20, fontWeight: 700 }}>
+      <Lock style={{ width: 40, height: 40, color: "var(--ai-venture, #245a72)" }} />
+      <h2 style={{ color: "var(--ai-ink, #15313c)", fontSize: 20, fontWeight: 700 }}>
         {t(sensitiveRequired ? 'insights.consent.sensitiveTitle' : 'insights.consent.title')}
       </h2>
-      <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 13, textAlign: "center", maxWidth: 420 }}>
+      <p style={{ color: "var(--ai-muted, #536775)", fontSize: 13, textAlign: "center", maxWidth: 420 }}>
         {t(sensitiveRequired ? 'insights.consent.sensitiveDescription' : 'insights.consent.description')}
       </p>
       {errorMessage && (
@@ -221,7 +222,7 @@ const ConsentRequiredState = ({ onGrant, granting, error, sensitiveRequired }) =
             ? 'insights.consent.enableSensitive'
             : 'insights.consent.enable')}
       </Button>
-      <Button asChild className="min-h-11" variant="ghost" style={{ color: "#536775" }}>
+      <Button asChild className="min-h-11" variant="ghost" style={{ color: "var(--ai-muted, #536775)" }}>
         <Link to="/consent-settings">
           {t('insights.consent.manage')}
         </Link>
@@ -260,25 +261,25 @@ const ErrorState = ({
       <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {statusMessage}
       </span>
-      <AlertTriangle aria-hidden="true" style={{ width: 40, height: 40, color: "#ad3f35" }} />
-      <h2 style={{ color: "#15313c", fontSize: 20, fontWeight: 700 }}>
+      <AlertTriangle aria-hidden="true" style={{ width: 40, height: 40, color: "var(--ai-risk, #ad3f35)" }} />
+      <h2 style={{ color: "var(--ai-ink, #15313c)", fontSize: 20, fontWeight: 700 }}>
         {t(executionBlock ? executionBlock.titleKey : requiresCredits
           ? 'insights.error.creditsTitle'
           : rateLimited
             ? 'insights.error.rateLimitTitle'
             : 'insights.error.title')}
       </h2>
-      <p style={{ color: "#536775", fontSize: 13, textAlign: "center", maxWidth: 420 }}>
+      <p style={{ color: "var(--ai-muted, #536775)", fontSize: 13, textAlign: "center", maxWidth: 420 }}>
         {statusMessage}
       </p>
       {rateLimited && (
-        <p style={{ color: "#536775", fontSize: 13, textAlign: "center", maxWidth: 420 }}>
+        <p style={{ color: "var(--ai-muted, #536775)", fontSize: 13, textAlign: "center", maxWidth: 420 }}>
           {t('insights.error.rateLimitNoManualAction')}
         </p>
       )}
       {executionBlock ? (
         <>
-          <p style={{ color: '#536775', fontSize: 13, textAlign: 'center', maxWidth: 420 }}>
+          <p style={{ color: 'var(--ai-muted, #536775)', fontSize: 13, textAlign: 'center', maxWidth: 420 }}>
             {t('insights.execution.reviewGuidance')}
           </p>
           <Button asChild className="min-h-11">
@@ -302,7 +303,7 @@ const ErrorState = ({
             : t('insights.error.retry')}
         </Button>
       )}
-      <Button asChild variant="ghost" style={{ color: "#536775" }}>
+      <Button asChild variant="ghost" style={{ color: "var(--ai-muted, #536775)" }}>
         <Link to="/assessment">
           {t('insights.continueAssessment')}
         </Link>
@@ -416,19 +417,19 @@ const ConfidenceSummary = ({ confidence, t }) => {
   const score = Number(confidence.score);
   return (
     <section aria-live="polite" aria-label={t('insights.confidence')} style={{
-      background: 'rgba(36,90,114,0.08)', border: '1px solid rgba(36,90,114,0.25)',
+      background: 'var(--accent, rgba(36,90,114,0.08))', border: '1px solid var(--ai-line, rgba(36,90,114,0.25))',
       borderRadius: 10, padding: '10px 14px', marginBottom: 16,
     }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-        <strong style={{ color: '#15313c', fontSize: 13 }}>{t('insights.confidence')}</strong>
-        <span style={{ color: '#245a72', fontSize: 13, fontWeight: 700 }}>{t(labelKey)}</span>
-        {Number.isFinite(score) && <span style={{ color: '#536775', fontSize: 13 }}>{Math.round(score * 100)}%</span>}
+        <strong style={{ color: 'var(--ai-ink, #15313c)', fontSize: 13 }}>{t('insights.confidence')}</strong>
+        <span style={{ color: 'var(--ai-accent, #245a72)', fontSize: 13, fontWeight: 700 }}>{t(labelKey)}</span>
+        {Number.isFinite(score) && <span style={{ color: 'var(--ai-muted, #536775)', fontSize: 13 }}>{Math.round(score * 100)}%</span>}
       </div>
-      {confidence.rationale && <p style={{ margin: '6px 0 0', color: '#536775', fontSize: 13, lineHeight: 1.5 }}><strong>{t('insights.confidenceRationale')}:</strong> {confidence.rationale}</p>}
+      {confidence.rationale && <p style={{ margin: '6px 0 0', color: 'var(--ai-muted, #536775)', fontSize: 13, lineHeight: 1.5 }}><strong>{t('insights.confidenceRationale')}:</strong> {confidence.rationale}</p>}
       {confidence.caveats?.length > 0 && (
         <div style={{ marginTop: 6 }}>
-          <strong style={{ color: '#15313c', fontSize: 13 }}>{t('insights.caveats')}</strong>
-          <ul style={{ margin: '4px 0 0', paddingLeft: 18, color: '#536775', fontSize: 13, lineHeight: 1.5 }}>
+          <strong style={{ color: 'var(--ai-ink, #15313c)', fontSize: 13 }}>{t('insights.caveats')}</strong>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 18, color: 'var(--ai-muted, #536775)', fontSize: 13, lineHeight: 1.5 }}>
             {confidence.caveats.map((caveat) => <li key={caveat}>{caveat}</li>)}
           </ul>
         </div>
@@ -484,6 +485,7 @@ const RequestAnalysisState = ({ onRequest }) => {
 const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) => {
   const navigate = useNavigate();
   const { t, formatDate, locale } = useI18n();
+  const { isObsidian } = useTheme();
   const copy = locale === 'nl' ? GUIDANCE.nl : GUIDANCE.en;
   const [report, setReport]             = useState(null);
   const [aiConfidence, setAiConfidence] = useState(null);
@@ -741,14 +743,14 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
           labels: ENT_LABEL_KEYS.map(key => t(`insights.dimension.${key}`)),
           datasets: [{
             data: entSeries,
-            borderColor: "#087f75",
-            backgroundColor: "rgba(8,127,117,0.12)",
-            pointBackgroundColor: "#087f75",
+            borderColor: isObsidian ? "#38bdf8" : "#087f75",
+            backgroundColor: isObsidian ? "rgba(56,189,248,0.16)" : "rgba(8,127,117,0.12)",
+            pointBackgroundColor: isObsidian ? "#38bdf8" : "#087f75",
             pointRadius: 2,
             borderWidth: 1.5,
           }],
         },
-        options: radarOptions,
+        options: buildRadarOptions(isObsidian),
       });
     }
     if (venCompactRef.current) {
@@ -758,14 +760,14 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
           labels: VEN_LABEL_KEYS.map(key => t(`insights.dimension.${key}`)),
           datasets: [{
             data: venSeries,
-            borderColor: "#245a72",
-            backgroundColor: "rgba(36,90,114,0.12)",
-            pointBackgroundColor: "#245a72",
+            borderColor: isObsidian ? "#818cf8" : "#245a72",
+            backgroundColor: isObsidian ? "rgba(129,140,248,0.16)" : "rgba(36,90,114,0.12)",
+            pointBackgroundColor: isObsidian ? "#818cf8" : "#245a72",
             pointRadius: 2,
             borderWidth: 1.5,
           }],
         },
-        options: radarOptions,
+        options: buildRadarOptions(isObsidian),
       });
     }
     return () => {
@@ -773,7 +775,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
       if (compactCharts.current.ven) compactCharts.current.ven.destroy();
       compactCharts.current = { ent: null, ven: null };
     };
-  }, [report, expandedPane, t]);
+  }, [report, expandedPane, t, isObsidian]);
 
   // ── Full radar (expanded pane only) ──────────────────────────────────────
   useEffect(() => {
@@ -781,6 +783,8 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
 
     const entSeries = radarVals(report.entrepreneur?.radar, ENT_LABELS);
     const venSeries = radarVals(report.venture?.radar,      VEN_LABELS);
+    const baseRadar = buildRadarOptions(isObsidian);
+    const legendColor = isObsidian ? "#cbd5e1" : "#536775";
 
     if (expandedPane === "ent" && entFullRef.current && !fullCharts.current.ent) {
       fullCharts.current.ent = new Chart(entFullRef.current, {
@@ -788,10 +792,10 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
         data: {
           labels: ENT_LABEL_KEYS.map(key => t(`insights.dimension.${key}`)),
           datasets: [
-            { label: t('insights.yourScore'),      data: entSeries,   borderColor: "#087f75", backgroundColor: "rgba(8,127,117,0.15)", pointBackgroundColor: "#087f75", pointRadius: 3, borderWidth: 2 },
+            { label: t('insights.yourScore'), data: entSeries, borderColor: isObsidian ? "#38bdf8" : "#087f75", backgroundColor: isObsidian ? "rgba(56,189,248,0.18)" : "rgba(8,127,117,0.15)", pointBackgroundColor: isObsidian ? "#38bdf8" : "#087f75", pointRadius: 3, borderWidth: 2 },
           ],
         },
-        options: { ...radarOptions, plugins: { legend: { display: true, labels: { color: "#536775", font: { size: 13 } } } } },
+        options: { ...baseRadar, plugins: { legend: { display: true, labels: { color: legendColor, font: { size: 13 } } } } },
       });
     }
     if (expandedPane === "ven" && venFullRef.current && !fullCharts.current.ven) {
@@ -800,10 +804,10 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
         data: {
           labels: VEN_LABEL_KEYS.map(key => t(`insights.dimension.${key}`)),
           datasets: [
-            { label: t('insights.yourScore'),      data: venSeries,    borderColor: "#245a72", backgroundColor: "rgba(36,90,114,0.15)", pointBackgroundColor: "#245a72", pointRadius: 3, borderWidth: 2 },
+            { label: t('insights.yourScore'), data: venSeries, borderColor: isObsidian ? "#818cf8" : "#245a72", backgroundColor: isObsidian ? "rgba(129,140,248,0.18)" : "rgba(36,90,114,0.15)", pointBackgroundColor: isObsidian ? "#818cf8" : "#245a72", pointRadius: 3, borderWidth: 2 },
           ],
         },
-        options: { ...radarOptions, plugins: { legend: { display: true, labels: { color: "#536775", font: { size: 13 } } } } },
+        options: { ...baseRadar, plugins: { legend: { display: true, labels: { color: legendColor, font: { size: 13 } } } } },
       });
     }
     if (expandedPane !== "ent" && fullCharts.current.ent) { fullCharts.current.ent.destroy(); fullCharts.current.ent = null; }
@@ -813,7 +817,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
       fullCharts.current.ent?.destroy(); fullCharts.current.ven?.destroy();
       fullCharts.current = { ent: null, ven: null };
     };
-  }, [expandedPane, report, t]);
+  }, [expandedPane, report, t, isObsidian]);
 
   // ── Guards ────────────────────────────────────────────────────────────────
   if (!hasRequested && !error) return <RequestAnalysisState onRequest={() => fetchReport(false)} />;
@@ -1066,8 +1070,8 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
                 <button type="button" ref={expandedBackRef} className="back-btn" onClick={() => setExpandedPane(null)}><ArrowLeft aria-hidden="true" />{t('insights.backDashboard')}</button>
                 {ent.summary && (
                   <div className="exp-section">
-                    <div style={{ background: "rgba(8,127,117,0.06)", border: "1px solid rgba(8,127,117,0.15)", borderRadius: 12, padding: "16px 20px", color: "#536775", fontSize: 13, lineHeight: 1.7 }}>
-                      <b style={{ color: "#087f75" }}>{ent.archetype}</b>{ent.archetype ? " — " : ""}{ent.summary}
+                    <div style={{ background: "var(--accent, rgba(8,127,117,0.06))", border: "1px solid var(--ai-line, rgba(8,127,117,0.15))", borderRadius: 12, padding: "16px 20px", color: "var(--ai-muted, #536775)", fontSize: 13, lineHeight: 1.7 }}>
+                      <b style={{ color: "var(--ai-accent, #087f75)" }}>{ent.archetype}</b>{ent.archetype ? " — " : ""}{ent.summary}
                     </div>
                   </div>
                 )}
@@ -1081,7 +1085,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
                     <div className="exp-phase-header">
                       <span className="eph-icon">{phase.icon || "📋"}</span>
                       <h3>{phase.title}</h3>
-                      <span className="eph-score" style={{ color: phase.score != null ? scoreColorHex(phase.score) : "#536775" }}>
+                      <span className="eph-score" style={{ color: phase.score != null ? scoreColorCss(phase.score) : "var(--ai-muted, #536775)" }}>
                         {phase.score ?? "—"}
                       </span>
                     </div>
@@ -1260,8 +1264,8 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
                 <button type="button" ref={expandedBackRef} className="back-btn" onClick={() => setExpandedPane(null)}><ArrowLeft aria-hidden="true" />{t('insights.backDashboard')}</button>
                 {ven.summary && (
                   <div className="exp-section">
-                    <div style={{ background: "rgba(36,90,114,0.06)", border: "1px solid rgba(36,90,114,0.15)", borderRadius: 12, padding: "16px 20px", color: "#536775", fontSize: 13, lineHeight: 1.7 }}>
-                      <b style={{ color: "#245a72" }}>{ven.idea_name}</b>{ven.idea_name ? " — " : ""}{ven.summary}
+                    <div style={{ background: "var(--accent, rgba(36,90,114,0.06))", border: "1px solid var(--ai-line, rgba(36,90,114,0.15))", borderRadius: 12, padding: "16px 20px", color: "var(--ai-muted, #536775)", fontSize: 13, lineHeight: 1.7 }}>
+                      <b style={{ color: "var(--ai-venture, #245a72)" }}>{ven.idea_name}</b>{ven.idea_name ? " — " : ""}{ven.summary}
                     </div>
                   </div>
                 )}
@@ -1275,7 +1279,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
                     <div className="exp-phase-header">
                       <span className="eph-icon">{phase.icon || "📊"}</span>
                       <h3>{phase.title}</h3>
-                      <span className="eph-score" style={{ color: phase.score != null ? scoreColorHex(phase.score) : "#536775" }}>
+                      <span className="eph-score" style={{ color: phase.score != null ? scoreColorCss(phase.score) : "var(--ai-muted, #536775)" }}>
                         {phase.score ?? "—"}
                       </span>
                     </div>

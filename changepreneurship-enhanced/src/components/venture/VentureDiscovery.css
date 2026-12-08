@@ -102,3 +102,50 @@
 .cp-customer-success-review ul { margin: .6rem 0; padding-left: 1.2rem; list-style: disc; font-size: .85rem; line-height: 1.65; }
 .cp-customer-success-review .cp-customer-success-attention { border-left: 3px solid #956811; padding-left: .75rem; color: #694c13; }
 .cp-customer-success-review .cp-customer-success-boundary { color: #526c7d; border-block: 1px solid #dbe5eb; padding: .8rem 0; margin-top: 1.2rem; }
+
+/* Obsidian Navy dark mode parity */
+.dark .cp-discovery,
+.dark .cp-discovery-section,
+.dark .cp-discovery-links,
+.dark .cp-discovery-review details,
+.dark .cp-discovery-customer-preview,
+.dark .cp-exchange-flows,
+.dark .cp-dependency-links details { border-color: rgba(96, 165, 250, 0.20); }
+.dark .cp-discovery legend,
+.dark .cp-discovery-customer-preview dt,
+.dark .cp-marketing-review h4,
+.dark .cp-channels-review h4,
+.dark .cp-sales-review h4,
+.dark .cp-customer-success-review h4,
+.dark .cp-marketing-review .cp-marketing-facts dd,
+.dark .cp-channels-review .cp-channels-facts dd,
+.dark .cp-sales-review .cp-sales-facts dd,
+.dark .cp-customer-success-review .cp-customer-success-facts dd { color: #edf2ff; }
+.dark .cp-discovery > p,
+.dark .cp-discovery-links > p,
+.dark .cp-discovery-review > p,
+.dark .cp-discovery-remove > p,
+.dark .cp-discovery-add > span,
+.dark .cp-discovery-note,
+.dark .cp-exchange-flows > p,
+.dark .cp-exchange-preview > p,
+.dark .cp-strategy-decisions > p,
+.dark .cp-strategy-selection > p,
+.dark .cp-discovery-optional-types > summary,
+.dark .cp-marketing-review .cp-marketing-facts dt,
+.dark .cp-channels-review .cp-channels-facts dt,
+.dark .cp-sales-review .cp-sales-facts dt,
+.dark .cp-customer-success-review .cp-customer-success-facts dt,
+.dark .cp-marketing-review .cp-marketing-boundary,
+.dark .cp-channels-review .cp-channels-boundary,
+.dark .cp-sales-review .cp-sales-boundary,
+.dark .cp-customer-success-review .cp-customer-success-boundary { color: #94a3b8; border-color: rgba(96, 165, 250, 0.18); }
+.dark .cp-discovery-field input,
+.dark .cp-discovery-field select,
+.dark .cp-discovery-field textarea { background: #08101f; color: #edf2ff; border-color: rgba(96, 165, 250, 0.24); }
+.dark .cp-discovery-warning,
+.dark .cp-marketing-review .cp-marketing-attention,
+.dark .cp-channels-review .cp-channels-attention,
+.dark .cp-sales-review .cp-sales-attention,
+.dark .cp-customer-success-review .cp-customer-success-attention { background: rgba(245, 158, 11, 0.12); color: #fcd34d; border-left-color: #f59e0b; }
+.dark .cp-exchange-preview { background: rgba(56, 189, 248, 0.10); border-left-color: #38bdf8; }

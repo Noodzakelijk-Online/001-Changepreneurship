@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronRight, FileText, Loader2, RefreshCw, Search } from 'lucide-react'
 import apiService from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
@@ -144,6 +145,22 @@ function ResultPanel({ result, pending, copy, componentId, locale, discoveryKind
   </div>
 }
 
+function findBlueprintSubnodes(treeData, componentId) {
+  if (!treeData || !componentId) return []
+  const allNodes = [
+    ...(treeData.tracks?.founder?.nodes || []),
+    ...(treeData.tracks?.business?.nodes || []),
+  ]
+  const hits = []
+  for (const node of allNodes) {
+    for (const sub of node.subnodes || []) {
+      const comps = sub.linked_components || sub.venture_component_ids || []
+      if (comps.includes(componentId)) hits.push(sub)
+    }
+  }
+  return hits
+}
+
 function BuilderWorkspace() {
   const { locale } = useI18n()
   const copy = locale === 'nl' ? COPY.nl : COPY.en
@@ -187,6 +204,8 @@ function BuilderWorkspace() {
   const [activeTab, setActiveTab] = useState('components')
   const [foundationVisited, setFoundationVisited] = useState(false)
   const [pageNotice, setPageNotice] = useState('')
+  const [journeyContext, setJourneyContext] = useState(null)
+  const [ventureTree, setVentureTree] = useState(null)
   const formRevision = useRef(0)
   const live = useRef(true)
   const catalogueRef = useRef(catalogue)
@@ -198,6 +217,22 @@ function BuilderWorkspace() {
   useEffect(() => {
     live.current = true
     return () => { live.current = false; formRevision.current += 1 }
+  }, [])
+  useEffect(() => {
+    let active = true
+    apiService.get('/v1/journey/context')
+      .then(res => {
+        if (!active || !live.current) return
+        if (res?.success && res.data) setJourneyContext(res.data)
+      })
+      .catch(() => null)
+    apiService.getVentureTree()
+      .then(res => {
+        if (!active || !live.current) return
+        if (res?.success && res.data) setVentureTree(res.data)
+      })
+      .catch(() => null)
+    return () => { active = false }
   }, [])
   useEffect(() => {
     const controller = new AbortController()
@@ -240,6 +275,19 @@ function BuilderWorkspace() {
   const navigationPaused = managing || connecting || building || reloading || refreshing || foundationBusy
   const operationPending = building || reloading || refreshing || foundationBusy || managementBusy || connectionsBusy
   const dirty = isComponentDraftDirty(draft)
+  const journeySeed = selected ? journeyContext?.venture_builder_seed?.[selected.id] || null : null
+  const seedEntries = Object.entries(journeySeed?.items || {})
+  const sourcePhaseRoute = (() => {
+    const lower = String(journeySeed?.source_phase || '').toLowerCase()
+    if (lower.includes('phase 1')) return '/assessment/self-discovery-assessment'
+    if (lower.includes('phase 2')) return '/assessment/idea-discovery'
+    if (lower.includes('phase 3')) return '/assessment/market-research'
+    if (lower.includes('phase 4')) return '/assessment/business-pillars'
+    if (lower.includes('phase 5')) return '/assessment/product-concept-testing'
+    if (lower.includes('phase 6')) return '/assessment/business-development'
+    if (lower.includes('phase 7')) return '/assessment/business-prototype-testing'
+    return '/assessment/self-discovery-assessment'
+  })()
   const mobileComponents = filtersOpen ? visibleComponents : catalogue?.components || []
   useEffect(() => {
     if (!hasUnsaved) return undefined
@@ -373,6 +421,54 @@ function BuilderWorkspace() {
           <ol className="cp-builder-progress" aria-label={copy.component}><li><span aria-hidden="true">{selected.state.applicability && selected.state.applicability !== 'unknown' ? <Check /> : '1'}</span>{copy.arrangements}</li><li className={!draft.result ? 'is-current' : ''} aria-current={!draft.result ? 'step' : undefined}><span aria-hidden="true">2</span>{copy.inputs}</li><li className={draft.result ? 'is-current' : ''} aria-current={draft.result ? 'step' : undefined}><span aria-hidden="true">3</span>{copy.review}</li></ol>
           <div className="cp-builder-coverage"><VentureComponentCoverage key={selected.id} component={selected} choices={catalogue.coverage_choices || []} open={managing} onOpenChange={changeManagement} disabled={connecting || building || reloading || refreshing} onSaved={coverageSaved} onDirtyChange={setManagementDirty} onBusyChange={setManagementBusy} /></div>
           <VentureComponentConnections key={`connections-${selected.id}`} component={selected} open={connecting} onOpenChange={changeConnections} disabled={managing || building || reloading || refreshing} onSaved={connectionsSaved} onDirtyChange={setConnectionsDirty} onBusyChange={setConnectionsBusy} onObservedVersion={connectionVersionObserved} />
+          {seedEntries.length > 0 && (
+            <details className="cp-builder-journey-bridge rounded-xl border border-border bg-card/70 px-4 py-3 mb-4" open>
+              <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer text-sm font-semibold text-foreground">
+                <span>{locale === 'nl' ? 'Uit jouw voortgang (Fase 1–7)' : 'From Your Journey (Phases 1–7)'}</span>
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-primary">
+                  {journeySeed.source_phase}
+                </span>
+              </summary>
+              <dl className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                {seedEntries.map(([label, val]) => (
+                  <div key={label} className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2">
+                    <dt className="font-semibold text-foreground">{label}</dt>
+                    <dd className="mt-0.5 text-muted-foreground break-words">{String(val)}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="mt-3 flex justify-end">
+                <Link to={sourcePhaseRoute} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+                  <span>{locale === 'nl' ? `Bekijk bron in ${journeySeed.source_phase}` : `Review source in ${journeySeed.source_phase}`}</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+            </details>
+          )}
+          {(() => {
+            const linkedSubnodes = findBlueprintSubnodes(ventureTree, selected.id)
+            if (linkedSubnodes.length === 0) return null
+            return (
+              <div className="rounded-xl border border-border bg-card/70 px-4 py-3 mb-4" data-testid="builder-blueprint-strip">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-foreground">
+                      {locale === 'nl' ? 'Gekoppelde Blauwdruk-nodes:' : 'Linked Blueprint Nodes:'}
+                    </span>
+                    {linkedSubnodes.slice(0, 3).map(sub => (
+                      <span key={sub.id} className="px-2 py-0.5 rounded-full border border-border bg-muted text-foreground font-mono">
+                        {sub.id} · {locale === 'nl' ? sub.title_nl : sub.title_en} ({sub.certainty})
+                      </span>
+                    ))}
+                  </div>
+                  <Link to="/venture-blueprint" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
+                    <span>{locale === 'nl' ? 'Bekijk playbook' : 'View playbook'}</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            )
+          })()}
           <form onSubmit={buildComponent} data-testid="analysis-form" className="cp-builder-form" aria-busy={building || reloading}>
             <h3>{copy.question}</h3><p className="cp-builder-form-hint">{copy.hint}</p>
             <VentureAnalysisInputs key={selected.id} inputs={selected.inputs} values={draft.values} disabled={managing || connecting || reloading || refreshing} components={catalogue.components} onChange={editInput} />

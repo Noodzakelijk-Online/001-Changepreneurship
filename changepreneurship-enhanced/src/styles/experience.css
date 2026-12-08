@@ -177,8 +177,8 @@
   .cp-safety-topics { grid-template-columns: 1fr; }
   .cp-stage-strip-wrap { padding: 6px 18px 0; }
   .cp-stage-strip button { padding: 0; }
-  .cp-stage-strip .cp-stage-number { width: 32px; height: 32px; font-size: 13px; }
-  .cp-stage-strip button:not(:last-child)::after { top: 16px; left: calc(50% + 17px); width: calc(100% - 32px); }
+  .cp-stage-strip .cp-stage-number { width: 29px; height: 29px; font-size: 12px; }
+  .cp-stage-strip button:not(:last-child)::after { top: 14px; left: calc(50% + 15px); width: calc(100% - 29px); }
   .cp-strip-label { display: none; }
   .cp-page { padding: 17px 18px 38px; }
   .cp-workspace-header { padding: 8px 18px; min-height: 61px; gap: 5px; }

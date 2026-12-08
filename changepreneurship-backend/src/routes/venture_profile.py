@@ -41,8 +41,14 @@ from src.models.venture_record import (
 )
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
+from src.utils.public_error import public_error_message
 
 logger = logging.getLogger(__name__)
+
+_ENABLEMENT_PULSE_ERRORS = frozenset({
+    'Capability pulse payload must be a JSON object',
+    'venture_capital_intensity must be LOW, MEDIUM, HIGH, HARDWARE, REGULATED, or INVENTORY',
+})
 
 venture_profile_bp = Blueprint('venture_profile', __name__)
 
@@ -657,6 +663,24 @@ def get_venture_profile():
             uid,
         )
 
+    if (
+        isinstance(phase1, dict)
+        and isinstance(phase1.get('dimensions'), dict)
+        and isinstance(founder_matrix, dict)
+        and isinstance(founder_matrix.get('dimensions'), dict)
+    ):
+        fm_dims = founder_matrix['dimensions']
+        p1_dims = phase1['dimensions']
+        for _sync_dim in ('financial_readiness', 'idea_clarity'):
+            src_dim = fm_dims.get(_sync_dim)
+            dst_dim = p1_dims.get(_sync_dim)
+            if isinstance(src_dim, dict) and isinstance(dst_dim, dict):
+                synced_dim = dict(dst_dim)
+                for _k in ('level', 'score', 'status_label'):
+                    if src_dim.get(_k) is not None:
+                        synced_dim[_k] = src_dim[_k]
+                p1_dims[_sync_dim] = synced_dim
+
     return jsonify({
         'venture':          venture_data,
         'founder_matrix':   founder_matrix,  # compat: canonical VentureState founder_matrix
@@ -813,3 +837,55 @@ def checkin():
         'venture_status': venture.status,
         'total_checkins': len(checkins),
     })
+
+
+@venture_profile_bp.get('/ventures/enablement-health')
+@limiter.limit('60/minute')
+def get_enablement_health():
+    """Return longitudinal 8-layer human capability & sustainment health."""
+    from src.services.human_enablement_service import HumanEnablementService
+
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    health = HumanEnablementService().evaluate_health(user.id)
+    return jsonify({'enablement_health': health}), 200
+
+
+@venture_profile_bp.post('/ventures/enablement-pulse')
+@limiter.limit('20/minute')
+def post_enablement_pulse():
+    """Record a 60-second Capability Pulse and refresh dynamic readiness/gate state."""
+    from flask import request as _req
+    from src.services.human_enablement_service import HumanEnablementService
+
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    payload = _req.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({'error': 'Capability pulse payload must be a JSON object'}), 400
+
+    try:
+        health = HumanEnablementService().apply_pulse(user.id, payload)
+    except ValueError as exc:
+        return jsonify({
+            'error': public_error_message(
+                exc,
+                _ENABLEMENT_PULSE_ERRORS,
+                'Invalid capability pulse payload',
+            )
+        }), 400
+
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception:
+        pass
+
+    return jsonify({
+        'pulse_saved': True,
+        'enablement_health': health,
+    }), 200

@@ -1,13 +1,15 @@
 import { useEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router'
-import { Bell, ChevronRight } from 'lucide-react'
+import { Bell, ChevronRight, Moon, Sun } from 'lucide-react'
 import { useI18n } from '../../contexts/I18nContext.jsx'
+import { useTheme } from '../../contexts/ThemeContext.jsx'
 import { actionNavigation, accountNavigation, displayText, experienceRoute, pathMatches } from '../../lib/experienceNavigation.js'
 import { prefetchRoute } from '../../lib/routePrefetch.js'
 
 export default function WorkspaceHeader() {
   const { pathname } = useLocation()
   const { locale, setLocale } = useI18n()
+  const { isObsidian, toggleTheme } = useTheme()
   const previousPath = useRef(pathname)
   const title = experienceRoute(pathname, locale)
   const tabs = actionNavigation.some(item => pathMatches(pathname, item.path)) ? actionNavigation
@@ -30,6 +32,20 @@ export default function WorkspaceHeader() {
         <span aria-current="page">{title}</span>
       </nav>
       <div className="cp-workspace-controls">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-pressed={isObsidian}
+          aria-label={displayText(
+            locale,
+            isObsidian ? 'Schakel naar lichte modus' : 'Schakel naar Obsidian Navy modus',
+            isObsidian ? 'Switch to Light mode' : 'Switch to Obsidian Navy mode',
+          )}
+          className="cp-theme-toggle"
+        >
+          {isObsidian ? <Moon aria-hidden="true" size={14} /> : <Sun aria-hidden="true" size={14} />}
+          <span>{isObsidian ? 'Obsidian' : 'Light'}</span>
+        </button>
         <label className="cp-language-control">
           <span className="sr-only">{displayText(locale, 'Taal', 'Language')}</span>
           <select value={locale} onChange={event => setLocale(event.target.value)}>

@@ -13,23 +13,27 @@ import { READINESS_STATUS_LEGEND, readinessStatusLabel } from '../lib/readinessS
 import { useVentureState } from '../contexts/VentureStateContext'
 import { useI18n } from '../contexts/I18nContext.jsx'
 import VersionHistoryDrawer from '../components/VersionHistoryDrawer.jsx' // TASK-10
+import EnablementPulseCard from '../components/venture/EnablementPulseCard.jsx'
+import TelemetryOverviewStrip from '../components/venture/TelemetryOverviewStrip.jsx'
+import ReadinessSankeyPanel from '../components/venture/ReadinessSankeyPanel.jsx'
+import { STATUS_ACCENT_HEX, buildThirteenDimensionStrip } from '../components/venture/telemetryMatrixState.js'
 import {
   Loader2, RefreshCw, ArrowLeft, Brain, Lightbulb, Search,
   Building2, TestTube, Briefcase, Rocket,
   CheckCircle2, Lock, ChevronRight, Target, TrendingUp,
   AlertTriangle, Zap, Tag, BarChart3, ShieldAlert,
   ThumbsUp, RotateCcw, Download, FlaskConical, History, Sparkles,
-  Share2, Copy, Check, Trash2,
+  Share2, Copy, Check, Trash2, X,
 } from 'lucide-react'
 
 const STATUS_COLORS = {
-  'Strong':     'bg-emerald-500/10 border-emerald-500/20 text-emerald-700',
-  'Adequate':   'bg-sky-500/10 border-sky-500/20 text-sky-400',
-  'Watch':      'bg-yellow-500/10 border-yellow-500/20 text-yellow-400',
-  'Soft Block': 'bg-orange-500/10 border-orange-500/20 text-orange-400',
-  'Hard Block': 'bg-red-500/10 border-red-500/20 text-red-400',
-  'Hard Stop':  'bg-red-700/15 border-red-700/30 text-red-300',
-  'Unknown':    'bg-white/5 border-white/10 text-slate-500',
+  'Strong':     'bg-emerald-500/10 border-emerald-500/25 text-emerald-800',
+  'Adequate':   'bg-sky-500/10 border-sky-500/25 text-sky-800',
+  'Watch':      'bg-amber-500/10 border-amber-500/25 text-amber-800',
+  'Soft Block': 'bg-orange-500/10 border-orange-500/25 text-orange-800',
+  'Hard Block': 'bg-rose-500/10 border-rose-500/25 text-rose-800',
+  'Hard Stop':  'bg-red-700/15 border-red-700/30 text-red-900',
+  'Unknown':    'bg-slate-500/10 border-slate-500/20 text-slate-700',
 }
 
 // CEO §5 matrix dimensions: what each dimension tells the founder
@@ -47,6 +51,7 @@ const DIMENSION_INFO = {
   evidence_quality:    { label: 'Evidence Quality',     description: 'Whether assumptions are backed by real-world validation rather than belief.' },
   network_mentorship:  { label: 'Network & Mentorship', description: 'Access to relevant contacts, advisors, customers, and support structures.' },
   legal_employment:    { label: 'Legal & Employment',   description: 'Employment restrictions, IP ownership, or legal constraints that affect the venture.' },
+  health_energy:       { label: 'Health & Energy',      description: 'Physical and mental energy reserve available to sustain steady execution.' },
 }
 
 const PHASE_CONFIG = [
@@ -195,14 +200,14 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
   }
 
   return (
-    <div className={`rounded-xl border p-4 ${hasData || assessmentDone ? 'border-border bg-muted' : 'border-border bg-transparent opacity-50'}`}>
+    <div className={`rounded-xl border p-4 ${hasData || assessmentDone ? 'cp-telemetry-card' : 'border-border bg-transparent opacity-60'}`}>
       <div className="flex items-start gap-3">
         <div className={`rounded-lg p-2 shrink-0 ${iconCls}`}>
           <IconComp className="h-4 w-4" />
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1 flex-wrap">
-            <span className="text-xs font-semibold text-muted-foreground">Phase {phase.num}</span>
+            <span className="text-[11px] font-mono uppercase tracking-wider text-primary font-semibold">PHASE 0{phase.num}</span>
             <span className="text-sm font-medium text-foreground">{phase.deliverable}</span>
             {dlvStatus && (
               <span className={`text-xs font-bold px-1.5 py-0.5 rounded-full border uppercase ml-auto ${DELIVERABLE_STATUS_BADGE[dlvStatus] || DELIVERABLE_STATUS_BADGE.DRAFT}`}>
@@ -254,12 +259,12 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
                 </button>
               )}
               <button type="button" onClick={() => handleExport('pdf')} disabled={Boolean(exportingFormat)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/20 text-xs text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40 transition-colors">
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 border border-primary/25 text-xs text-primary hover:bg-primary/20 disabled:opacity-40 transition-colors">
                 {exportingFormat === 'pdf' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
                 PDF
               </button>
               <button type="button" onClick={() => handleExport('html')} disabled={Boolean(exportingFormat)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-400 hover:bg-white/10 disabled:opacity-40 transition-colors">
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-muted border border-border text-xs text-muted-foreground hover:text-foreground hover:bg-muted/80 disabled:opacity-40 transition-colors">
                 {exportingFormat === 'html' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
                 HTML
               </button>
@@ -330,17 +335,17 @@ function PhaseDataPreview({ phase, data }) {
     )
     case 2: return (
       <div className="space-y-1 mt-1">
-        {data.problem_statement && <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">{data.problem_statement}</p>}
-        {data.target_user_hypothesis && <p className="text-xs text-slate-400">For: <span className="text-slate-200">{data.target_user_hypothesis}</span></p>}
-        {data.value_proposition && <p className="text-xs text-slate-400">Value: <span className="text-slate-200">{data.value_proposition}</span></p>}
-        {data.venture_type && <p className="text-xs text-slate-500">Type: {data.venture_type}</p>}
+        {data.problem_statement && <p className="text-xs text-foreground leading-relaxed line-clamp-2">{data.problem_statement}</p>}
+        {data.target_user_hypothesis && <p className="text-xs text-muted-foreground">For: <span className="text-foreground">{data.target_user_hypothesis}</span></p>}
+        {data.value_proposition && <p className="text-xs text-muted-foreground">Value: <span className="text-foreground">{data.value_proposition}</span></p>}
+        {data.venture_type && <p className="text-xs text-muted-foreground">Type: {data.venture_type}</p>}
         {data.sector && (
-          <div className="rounded-md border border-cyan-500/10 bg-cyan-500/[0.025] p-2">
-            <p className="text-xs text-slate-300">{data.sector_label || data.sector.replaceAll('_', ' ')}</p>
-            {data.sector_support_tier && <p className="mt-1 text-[11px] text-cyan-300">Launch support tier {data.sector_support_tier}</p>}
-            {data.sector_support_guidance && <p className="mt-1 text-[10px] leading-relaxed text-slate-500">{data.sector_support_guidance}</p>}
+          <div className="rounded-md border border-primary/20 bg-primary/5 p-2">
+            <p className="text-xs text-foreground">{data.sector_label || data.sector.replaceAll('_', ' ')}</p>
+            {data.sector_support_tier && <p className="mt-1 text-[11px] text-primary">Launch support tier {data.sector_support_tier}</p>}
+            {data.sector_support_guidance && <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">{data.sector_support_guidance}</p>}
             {data.sector_professional_review_required && (
-              <p role="note" className="mt-2 rounded border border-amber-500/20 bg-amber-500/5 px-2 py-1.5 text-[11px] leading-relaxed text-amber-200">
+              <p role="note" className="mt-2 rounded border border-amber-500/25 bg-amber-500/10 px-2 py-1.5 text-[11px] leading-relaxed text-amber-800">
                 {t('ventureProfile.sectorReview.caution')}
               </p>
             )}
@@ -348,8 +353,8 @@ function PhaseDataPreview({ phase, data }) {
         )}
         {data.assumptions?.length > 0 && (
           <details className="pt-1">
-            <summary className="cursor-pointer text-xs text-yellow-300">{data.assumptions.length} assumptions to test</summary>
-            <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-400">
+            <summary className="cursor-pointer text-xs text-amber-700 font-medium">{data.assumptions.length} assumptions to test</summary>
+            <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-muted-foreground">
               {data.assumptions.map((assumption) => (
                 <li key={assumption.id || assumption.claim}>{assumption.claim || assumption.text}</li>
               ))}
@@ -358,8 +363,8 @@ function PhaseDataPreview({ phase, data }) {
         )}
         {data.open_questions?.length > 0 && (
           <details className="pt-1">
-            <summary className="cursor-pointer text-xs text-slate-400">{data.open_questions.length} open questions</summary>
-            <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-500">
+            <summary className="cursor-pointer text-xs text-muted-foreground">{data.open_questions.length} open questions</summary>
+            <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-muted-foreground">
               {data.open_questions.map((question) => (
                 <li key={question.id || question.question}>{question.question || question.text}</li>
               ))}
@@ -402,64 +407,64 @@ function PhaseDataPreview({ phase, data }) {
       ].filter(([, value]) => typeof value === 'string' && value.trim())
       return (
       <div className="space-y-2 mt-1">
-        {data.coherence_score != null && <p className="text-xs text-slate-400">Coherence Score: <span className="text-white">{data.coherence_score}/100</span></p>}
+        {data.coherence_score != null && <p className="text-xs text-muted-foreground">Coherence Score: <span className="text-foreground font-semibold">{data.coherence_score}/100</span></p>}
         {data.ready_for_concept_testing != null && (
           <p className="text-xs text-muted-foreground">Ready to test: <span className={data.ready_for_concept_testing ? 'text-emerald-700' : 'text-amber-800'}>{data.ready_for_concept_testing ? 'Yes' : 'Not yet'}</span></p>
         )}
-        <div className="rounded-lg border border-emerald-500/10 bg-emerald-500/[0.025] p-3">
-          <p className="text-xs font-medium text-emerald-300">Financial outlook</p>
+        <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
+          <p className="text-xs font-medium text-emerald-700">Financial outlook</p>
           {financialModel.status === 'COMPUTED' ? (
             <>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                <p className="text-[11px] text-slate-400">Break-even: <span className="text-white">{financialModel.break_even_year ? `Year ${financialModel.break_even_year}` : 'Not reached in 3 years'}</span></p>
-                <p className="text-[11px] text-slate-400">Estimated runway: <span className="text-white">{financialModel.estimated_runway_months == null ? 'No Year 1 operating burn projected' : `${financialModel.estimated_runway_months} months`}</span></p>
+                <p className="text-[11px] text-muted-foreground">Break-even: <span className="text-foreground font-medium">{financialModel.break_even_year ? `Year ${financialModel.break_even_year}` : 'Not reached in 3 years'}</span></p>
+                <p className="text-[11px] text-muted-foreground">Estimated runway: <span className="text-foreground font-medium">{financialModel.estimated_runway_months == null ? 'No Year 1 operating burn projected' : `${financialModel.estimated_runway_months} months`}</span></p>
               </div>
               <div className="mt-2 overflow-x-auto">
                 <table className="w-full min-w-[480px] text-left text-[10px]">
-                  <thead className="text-slate-500"><tr><th className="py-1">Year</th><th>Revenue</th><th>Costs</th><th>Operating result</th><th>Margin</th></tr></thead>
+                  <thead className="text-muted-foreground"><tr><th className="py-1">Year</th><th>Revenue</th><th>Costs</th><th>Operating result</th><th>Margin</th></tr></thead>
                   <tbody>{financialModel.projections?.map((year) => (
-                    <tr key={year.year} className="border-t border-white/5 text-slate-300">
+                    <tr key={year.year} className="border-t border-border text-foreground">
                       <th scope="row" className="py-1.5 font-medium">{year.year}</th>
                       <td>{currency.format(year.revenue)}</td><td>{currency.format(year.costs)}</td>
-                      <td className={year.operating_profit >= 0 ? 'text-emerald-300' : 'text-amber-300'}>{currency.format(year.operating_profit)}</td>
+                      <td className={year.operating_profit >= 0 ? 'text-emerald-700' : 'text-amber-800'}>{currency.format(year.operating_profit)}</td>
                       <td>{year.operating_margin_percent == null ? '—' : `${year.operating_margin_percent}%`}</td>
                     </tr>
                   ))}</tbody>
                 </table>
               </div>
-              <p className="mt-2 text-[10px] leading-relaxed text-slate-500">Indicative planning estimate. {financialModel.runway_method}</p>
+              <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">Indicative planning estimate. {financialModel.runway_method}</p>
             </>
           ) : (
-            <p className="mt-1 text-[11px] text-slate-500">Not calculated yet — add all structured venture financial inputs in Phase 4. Personal runway is not used.</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">Not calculated yet — add all structured venture financial inputs in Phase 4. Personal runway is not used.</p>
           )}
         </div>
         {blueprintSections.length > 0 && (
-          <details className="rounded-lg border border-white/8 bg-black/20 p-3">
-            <summary className="cursor-pointer text-xs font-medium text-purple-300">View Business Pillars Blueprint</summary>
+          <details className="rounded-lg border border-border bg-muted/40 p-3">
+            <summary className="cursor-pointer text-xs font-medium text-primary">View Business Pillars Blueprint</summary>
             <dl className="mt-3 grid gap-3 sm:grid-cols-2">
               {blueprintSections.map(([label, value]) => (
-                <div key={label} className="min-w-0 rounded-md bg-white/[0.025] p-2.5">
-                  <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{label}</dt>
-                  <dd className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-300">{value}</dd>
+                <div key={label} className="min-w-0 rounded-md border border-border/60 bg-card/70 p-2.5">
+                  <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
+                  <dd className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground">{value}</dd>
                 </div>
               ))}
               {blueprint.market_validity_context && (
-                <div className="sm:col-span-2 rounded-md bg-white/[0.025] p-2.5">
-                  <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Market validity context</dt>
-                  <dd className="mt-1 text-xs leading-relaxed text-slate-300">{blueprint.market_validity_context}</dd>
+                <div className="sm:col-span-2 rounded-md border border-border/60 bg-card/70 p-2.5">
+                  <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Market validity context</dt>
+                  <dd className="mt-1 text-xs leading-relaxed text-foreground">{blueprint.market_validity_context}</dd>
                 </div>
               )}
             </dl>
             {blueprint.risk_register?.length > 0 && (
               <div className="mt-3 space-y-2">
-                <h3 className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Structured risk register</h3>
+                <h3 className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Structured risk register</h3>
                 {blueprint.risk_register.map((risk, index) => (
-                  <div key={`${risk.risk}-${index}`} className="grid gap-2 rounded-md border border-amber-500/10 bg-amber-500/[0.025] p-2.5 sm:grid-cols-[1fr_auto]">
+                  <div key={`${risk.risk}-${index}`} className="grid gap-2 rounded-md border border-amber-500/20 bg-amber-500/5 p-2.5 sm:grid-cols-[1fr_auto]">
                     <div>
-                      <p className="text-xs text-slate-200">{risk.risk}</p>
-                      {risk.mitigation && <p className="mt-1 text-[10px] text-slate-500">Mitigation: {risk.mitigation}</p>}
+                      <p className="text-xs text-foreground">{risk.risk}</p>
+                      {risk.mitigation && <p className="mt-1 text-[10px] text-muted-foreground">Mitigation: {risk.mitigation}</p>}
                     </div>
-                    <p className="text-[10px] text-amber-300">Likelihood {risk.likelihood}/5 · Impact {risk.impact}/5</p>
+                    <p className="text-[10px] text-amber-800">Likelihood {risk.likelihood}/5 · Impact {risk.impact}/5</p>
                   </div>
                 ))}
               </div>
@@ -538,7 +543,7 @@ function AudienceBlueprintExportCard() {
   }
 
   return (
-    <div className="mb-8 rounded-xl border border-primary/20 bg-primary/5 p-5" data-testid="audience-blueprint-export-card">
+    <div className="cp-telemetry-card mb-8 rounded-xl p-5" data-testid="audience-blueprint-export-card">
       <div className="flex items-center gap-2 mb-2">
         <Sparkles className="h-5 w-5 text-primary" />
         <h2 className="text-sm font-semibold text-foreground">Startup Blueprint & Stakeholder Briefs</h2>
@@ -653,7 +658,7 @@ function DeliverableShareLinksCard({ refreshToken }) {
   const activeLinks = links.filter(l => !l.revoked_at)
 
   return (
-    <div className="mb-8 rounded-xl border border-border bg-card p-5 space-y-3">
+    <div className="cp-telemetry-card mb-8 rounded-xl p-5 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
@@ -717,6 +722,10 @@ export default function VentureProfilePage() {
   const [err, setErr]                     = useState('')
   const [historyPhase, setHistoryPhase]   = useState(null) // TASK-10
   const [shareRefreshToken, setShareRefreshToken] = useState(0)
+  const [enablementHealth, setEnablementHealth] = useState(null)
+  const [selectedMatrixLevel, setSelectedMatrixLevel] = useState(null)
+  const [inspectedDimKey, setInspectedDimKey] = useState(null)
+  const [ventureTree, setVentureTree] = useState(null)
   const { ventureState, deliverables: ventureDeliverables, phaseGates, refresh: refreshVentureState } = useVentureState()
 
   const [refreshing, setRefreshing]       = useState(false)
@@ -740,6 +749,9 @@ export default function VentureProfilePage() {
     if (ventureRes.status === 'fulfilled' && ventureRes.value.success) {
       setVenture(ventureRes.value.data?.venture || null)
     }
+    apiService.getVentureTree().then(treeRes => {
+      if (treeRes?.success && treeRes.data) setVentureTree(treeRes.data)
+    }).catch(() => null)
     setLoading(false)
     setRefreshing(false)
   }, [])
@@ -761,6 +773,12 @@ export default function VentureProfilePage() {
   const operatingRec  = matrix.operating_recommendation || ''
   const route         = matrix.recommended_route || ''
   const dimensions    = matrix.dimensions || {}
+  const thirteenStrip = buildThirteenDimensionStrip(dimensions, DIMENSION_INFO)
+  const visibleDimensions = Object.entries(dimensions).filter(([, dim]) => (
+    selectedMatrixLevel === null || dim?.level === selectedMatrixLevel
+  ))
+  const inspectedDim = inspectedDimKey ? dimensions[inspectedDimKey] : null
+  const inspectedInfo = inspectedDimKey ? (DIMENSION_INFO[inspectedDimKey] || { label: inspectedDimKey.replace(/_/g, ' '), description: '' }) : null
   // Build a map: dimension_key → blocker for quick lookup
   const blockersByDim = {}
   ;(matrix.active_blockers || []).forEach(b => {
@@ -769,17 +787,28 @@ export default function VentureProfilePage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <div className="w-full max-w-[1500px] mx-auto px-4 sm:px-6 xl:px-8 py-8">
+      <div className="w-full max-w-[1500px] mx-auto px-4 sm:px-6 xl:px-8 py-6">
 
-        {/* Header */}
-        <div className="flex items-center justify-between mb-8">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-primary/10 border border-primary/20 p-2.5">
+        {/* Telemetry Header */}
+        <div className="cp-telemetry-card rounded-2xl px-5 py-4 mb-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="rounded-xl bg-primary/15 border border-primary/30 p-2.5 shrink-0">
               <Target className="h-5 w-5 text-primary" />
             </div>
-            <div>
-              <h1 className="text-xl font-bold text-foreground">Venture Profile</h1>
-              <p className="text-sm text-muted-foreground">Cross-phase synthesis of your entire journey</p>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-emerald-700 font-semibold">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 cp-pulse-dot" />
+                  Live Telemetry
+                </span>
+                {venture?.venture_type && (
+                  <span className="text-[11px] font-mono text-muted-foreground">
+                    · {venture.venture_type} · {venture.status}
+                  </span>
+                )}
+              </div>
+              <h1 className="text-xl font-bold text-foreground truncate">Venture Profile</h1>
+              <p className="text-xs text-muted-foreground">Cross-phase synthesis of your entire journey</p>
             </div>
           </div>
           <button
@@ -803,9 +832,17 @@ export default function VentureProfilePage() {
           </div>
         )}
 
+        {/* Top 5 Telemetry KPI Cards */}
+        <TelemetryOverviewStrip
+          founderMatrix={founderMatrix}
+          enablementHealth={enablementHealth}
+          venture={venture}
+          deliverables={phases}
+        />
+
         {/* Active Venture */}
         {venture && (
-          <div className="mb-6 rounded-xl border border-border bg-muted p-4">
+          <div className="cp-telemetry-card mb-6 rounded-xl p-4">
             <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1">Active Venture</p>
             <p className="text-sm font-medium text-foreground">{venture.idea_clarified || venture.idea_raw || 'Unnamed venture'}</p>
             {venture.venture_type && <p className="text-xs text-muted-foreground mt-0.5">{venture.venture_type} · {venture.status}</p>}
@@ -814,8 +851,8 @@ export default function VentureProfilePage() {
 
         {/* Operating recommendation */}
         {operatingRec && !operatingRec.startsWith('Canonical') && (
-          <div className="mb-6 rounded-xl border border-primary/20 bg-primary/5 p-4">
-            <div className="flex items-start gap-2">
+          <div className="cp-telemetry-card mb-6 rounded-xl border-primary/30 p-4">
+            <div className="flex items-start gap-2.5">
               <Zap className="h-4 w-4 text-primary mt-0.5 shrink-0" />
               <div>
                 <p className="text-xs font-semibold text-primary mb-1">Operating Recommendation</p>
@@ -831,82 +868,174 @@ export default function VentureProfilePage() {
           </div>
         )}
 
+        {/* Longitudinal Human Enablement & Sustainment Cockpit */}
+        <EnablementPulseCard
+          onHealthLoaded={setEnablementHealth}
+          onPulseSaved={() => { load(true); refreshVentureState(); }}
+        />
+
         {/* Founder Operating Matrix */}
         {Object.keys(dimensions).length > 0 && (
-          <div className="mb-8">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-semibold text-muted-foreground flex items-center gap-1.5">
-                <BarChart3 className="h-4 w-4" />
+          <div id="operating-matrix" className="mb-8 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                <BarChart3 className="h-4 w-4 text-primary" />
                 Founder Operating Matrix
               </h2>
-              <span className="text-xs text-muted-foreground">Score out of 100 · status reflects current readiness signal</span>
+              <span className="text-xs text-muted-foreground">Score out of 100 · click a status tier to filter or Inspect for details</span>
             </div>
-            {/* Legend */}
-            <div className="mb-3 grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-6 gap-1.5" aria-label="Founder readiness status legend">
-              {READINESS_STATUS_LEGEND.map(({ level, label, className }) => (
-                <span key={level} className={`text-[10px] px-2 py-1 rounded-lg border ${className}`}>
-                  <strong>{level}: {label}</strong>
-                </span>
-              ))}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {Object.entries(dimensions).map(([key, dim]) => {
-                const blocker = blockersByDim[key]
-                const statusLabel = dim?.status_label || readinessStatusLabel(dim?.level)
-                const info = DIMENSION_INFO[key] || { label: key.replace(/_/g, ' '), description: '' }
-                const score = dim?.score
-                const isWarning = dim?.level >= 3
-                const evidenceBasis = Array.isArray(dim?.evidence_basis) && dim.evidence_basis.length > 0
-                  ? dim.evidence_basis
-                  : ['Venture State, phase deliverables, and evidence ledger signals']
+
+            {/* Canonical 0-indexed interactive legend */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-1.5" aria-label="Founder readiness status legend">
+              {READINESS_STATUS_LEGEND.map(({ level, label, className }) => {
+                const active = selectedMatrixLevel === level
                 return (
-                  <div key={key} className={`rounded-lg border px-3 py-2.5 ${isWarning ? 'bg-primary/[0.03] border-primary/15' : 'bg-muted border-border'}`}>
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-medium text-foreground">{info.label}</span>
-                      <StatusBadge label={statusLabel} />
-                    </div>
-                    {/* Score bar */}
-                    {score != null && (
-                      <div className="flex items-center gap-2 mb-1.5">
-                        <div className="flex-1 h-1 rounded-full bg-muted overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all ${score >= 80 ? 'bg-emerald-500/60' : score >= 60 ? 'bg-sky-500/60' : score >= 40 ? 'bg-yellow-500/60' : 'bg-red-500/60'}`}
-                            style={{ width: `${score}%` }}
-                          />
-                        </div>
-                        <span className="text-xs text-muted-foreground w-7 text-right">{score}</span>
-                      </div>
-                    )}
-                    {info.description && (
-                      <p className="text-xs text-muted-foreground leading-snug">{info.description}</p>
-                    )}
-                    {dim?.meaning && (
-                      <p className="text-xs text-foreground mt-2 leading-snug">{dim.meaning}</p>
-                    )}
-                    {dim?.impact_on_route && (
-                      <p className="text-xs text-primary mt-1 leading-snug">
-                        Route impact: {dim.impact_on_route}
-                      </p>
-                    )}
-                    {dim?.recommended_action && (
-                      <p className="text-xs text-emerald-700 mt-1 leading-snug">
-                        Next action: {dim.recommended_action}
-                      </p>
-                    )}
-                    <p className="text-xs text-muted-foreground mt-1 leading-snug">
-                      Evidence: {evidenceBasis.slice(0, 2).join(', ')}
-                    </p>
-                    {blocker?.reason && (
-                      <p className="text-xs text-primary mt-1 leading-snug">⚠ {blocker.reason}</p>
-                    )}
-                    {blocker?.unlock_condition && (
-                      <p className="text-xs text-muted-foreground mt-0.5 leading-snug">
-                        Unlock: {blocker.unlock_condition}
-                      </p>
-                    )}
-                  </div>
+                  <button
+                    key={level}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedMatrixLevel(active ? null : level)}
+                    className={`text-left text-[11px] px-2.5 py-1.5 rounded-lg border transition-all ${className} ${
+                      active ? 'ring-2 ring-primary' : 'hover:opacity-90'
+                    }`}
+                  >
+                    <strong>{level}: {label}</strong>
+                  </button>
                 )
               })}
+            </div>
+
+            {/* 12-col Split: Sankey (5 cols) + Synchronized Telemetry Cards (7 cols) */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+              <div className="xl:col-span-5">
+                <ReadinessSankeyPanel
+                  dimensions={dimensions}
+                  selectedLevel={selectedMatrixLevel}
+                  onSelectLevel={setSelectedMatrixLevel}
+                />
+              </div>
+
+              <div className="xl:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {visibleDimensions.length === 0 ? (
+                  <div className="cp-telemetry-card sm:col-span-2 rounded-xl p-6 text-center space-y-2">
+                    <p className="text-sm font-medium text-foreground">No assessed dimensions match the selected status tier.</p>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMatrixLevel(null)}
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      Show all assessed dimensions
+                    </button>
+                  </div>
+                ) : (
+                  visibleDimensions.map(([key, dim]) => {
+                    const blocker = blockersByDim[key]
+                    const statusLabel = dim?.status_label || readinessStatusLabel(dim?.level)
+                    const info = DIMENSION_INFO[key] || { label: key.replace(/_/g, ' '), description: '' }
+                    const score = dim?.score
+                    const accentHex = STATUS_ACCENT_HEX[statusLabel] || STATUS_ACCENT_HEX.Unknown
+                    const arcLen = score != null ? (Math.max(0, Math.min(100, score)) / 100) * 101 : 0
+                    const evidenceBasis = Array.isArray(dim?.evidence_basis) && dim.evidence_basis.length > 0
+                      ? dim.evidence_basis
+                      : ['Venture State, phase deliverables, and evidence ledger signals']
+                    return (
+                      <div key={key} className="cp-telemetry-card cp-kpi-tile rounded-xl px-3.5 py-3 flex flex-col justify-between gap-2">
+                        <div className="cp-kpi-accent" style={{ backgroundColor: accentHex }} />
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <span className="text-xs font-semibold text-foreground">{info.label}</span>
+                            <StatusBadge label={statusLabel} />
+                          </div>
+
+                          {score != null && (
+                            <div className="flex items-center gap-3 mb-2">
+                              <svg viewBox="0 0 80 44" className="w-14 h-8 shrink-0" aria-hidden="true">
+                                <path d="M 8 38 A 32 32 0 0 1 72 38" fill="none" className="stroke-border" strokeWidth="6" strokeLinecap="round" />
+                                <path
+                                  d="M 8 38 A 32 32 0 0 1 72 38"
+                                  fill="none"
+                                  stroke={accentHex}
+                                  strokeWidth="6"
+                                  strokeLinecap="round"
+                                  strokeDasharray={`${arcLen.toFixed(1)} 110`}
+                                />
+                              </svg>
+                              <div className="flex-1 space-y-1">
+                                <div className="flex items-baseline justify-between">
+                                  <span className="text-base font-extrabold text-foreground leading-none">{score}</span>
+                                  <span className="text-[11px] font-mono text-muted-foreground">/ 100</span>
+                                </div>
+                                <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                                  <div className="h-full rounded-full transition-all" style={{ width: `${score}%`, backgroundColor: accentHex }} />
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {info.description && (
+                            <p className="text-xs text-muted-foreground leading-snug">{info.description}</p>
+                          )}
+                          {dim?.meaning && (
+                            <p className="text-xs text-foreground mt-1.5 leading-snug">{dim.meaning}</p>
+                          )}
+                          {dim?.impact_on_route && (
+                            <p className="text-xs text-primary mt-1 leading-snug">
+                              Route impact: {dim.impact_on_route}
+                            </p>
+                          )}
+                          {dim?.recommended_action && (
+                            <p className="text-xs text-emerald-700 mt-1 leading-snug">
+                              Next action: {dim.recommended_action}
+                            </p>
+                          )}
+                          <p className="text-xs text-muted-foreground mt-1 leading-snug">
+                            Evidence: {evidenceBasis.slice(0, 2).join(', ')}
+                          </p>
+                          {blocker?.reason && (
+                            <p className="text-xs text-primary mt-1 leading-snug">⚠ {blocker.reason}</p>
+                          )}
+                          {blocker?.unlock_condition && (
+                            <p className="text-xs text-muted-foreground mt-0.5 leading-snug">
+                              Unlock: {blocker.unlock_condition}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="pt-1.5 border-t border-border/60 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setInspectedDimKey(key)}
+                            aria-label={`Inspect ${info.label}`}
+                            className="text-xs font-semibold text-primary hover:underline"
+                          >
+                            Inspect →
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* 13-Dimension Coverage Heat Strip */}
+            <div className="cp-telemetry-card rounded-xl p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-foreground">13-Dimension Capability Coverage</p>
+                <span className="text-xs text-muted-foreground">Live T0→Tn dimensions + Phase 3–4 expansion slots</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                {thirteenStrip.map(slot => (
+                  <div key={slot.key} className="cp-telemetry-subcard rounded-lg p-2.5 space-y-1">
+                    <div className="text-[11px] font-semibold text-foreground truncate">{slot.label}</div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-bold text-foreground">{slot.score != null ? slot.score : '—'}</span>
+                      <StatusBadge label={slot.assessed ? slot.statusLabel : 'Unknown'} />
+                    </div>
+                    <div className="text-[10px] font-mono text-muted-foreground">{slot.cadence}</div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
@@ -931,7 +1060,7 @@ export default function VentureProfilePage() {
 
         {/* P7-1: Founder Operating Matrix — overlay classification */}
         {founderMatrix && (
-          <div className="mb-8 rounded-xl border border-border bg-muted p-4">
+          <div className="cp-telemetry-card mb-8 rounded-xl p-4">
             <div className="flex items-center gap-2 mb-3">
               <Brain className="h-4 w-4 text-primary" />
               <h2 className="text-sm font-semibold text-foreground">Founder Type Overlay</h2>
@@ -983,6 +1112,31 @@ export default function VentureProfilePage() {
           </div>
         )}
 
+        {/* Dual-Axis Blueprint & Safety Ladder Summary */}
+        {ventureTree && (
+          <div className="cp-telemetry-card rounded-2xl p-4 mb-5" data-testid="profile-blueprint-card">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Target className="h-4 w-4 text-primary" aria-hidden="true" />
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">
+                    Dual-Axis Venture Blueprint ({ventureTree.safety_ladder?.current_tier || 'N1'})
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Track A: {ventureTree.summary?.founder_completion_pct || 0}% · Track B: {ventureTree.summary?.business_completion_pct || 0}% · {ventureTree.active_failure_warnings?.length || 0} active guardrails
+                  </p>
+                </div>
+              </div>
+              <Link
+                to="/venture-blueprint"
+                className="text-xs font-semibold text-primary hover:underline underline-offset-2"
+              >
+                Open Master Blueprint →
+              </Link>
+            </div>
+          </div>
+        )}
+
         {/* Audience-Tailored Startup Blueprint Suite */}
         <AudienceBlueprintExportCard />
 
@@ -1016,6 +1170,81 @@ export default function VentureProfilePage() {
         open={historyPhase !== null}
         onClose={() => setHistoryPhase(null)}
       />
+
+      {/* Slide-Over Dimension Inspector Drawer */}
+      {inspectedDimKey && inspectedDim && inspectedInfo && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex justify-end"
+          onClick={e => { if (e.target === e.currentTarget) setInspectedDimKey(null) }}
+        >
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${inspectedInfo.label} Inspector`}
+            className="cp-telemetry-card w-full max-w-md h-full overflow-y-auto border-l border-border p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div>
+                <p className="text-[11px] font-mono uppercase text-primary">Dimension Inspector</p>
+                <h3 className="text-base font-bold text-foreground">{inspectedInfo.label}</h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close inspector"
+                onClick={() => setInspectedDimKey(null)}
+                className="cp-icon-button"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="cp-telemetry-subcard rounded-xl p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs text-muted-foreground">Score</p>
+                <p className="text-2xl font-extrabold text-foreground">
+                  {inspectedDim.score != null ? `${inspectedDim.score}/100` : '—'}
+                </p>
+              </div>
+              <StatusBadge label={inspectedDim.status_label || readinessStatusLabel(inspectedDim.level)} />
+            </div>
+
+            {inspectedInfo.description && (
+              <div className="cp-telemetry-subcard rounded-xl p-3.5 text-xs space-y-1">
+                <p className="font-semibold text-foreground">What this measures</p>
+                <p className="text-muted-foreground leading-relaxed">{inspectedInfo.description}</p>
+              </div>
+            )}
+
+            {inspectedDim.meaning && (
+              <div className="cp-telemetry-subcard rounded-xl p-3.5 text-xs space-y-1">
+                <p className="font-semibold text-primary">Diagnostic Reading</p>
+                <p className="text-foreground leading-relaxed">{inspectedDim.meaning}</p>
+              </div>
+            )}
+
+            {inspectedDim.impact_on_route && (
+              <div className="cp-telemetry-subcard rounded-xl p-3.5 text-xs space-y-1">
+                <p className="font-semibold text-amber-700">Impact on Venture Route</p>
+                <p className="text-muted-foreground leading-relaxed">{inspectedDim.impact_on_route}</p>
+              </div>
+            )}
+
+            {inspectedDim.recommended_action && (
+              <div className="cp-telemetry-subcard rounded-xl p-3.5 text-xs space-y-1">
+                <p className="font-semibold text-emerald-700">Next Action</p>
+                <p className="text-foreground leading-relaxed">{inspectedDim.recommended_action}</p>
+              </div>
+            )}
+
+            {blockersByDim[inspectedDimKey]?.unlock_condition && (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs space-y-1">
+                <p className="font-semibold text-rose-700">Unlock Condition</p>
+                <p className="text-foreground leading-relaxed">{blockersByDim[inspectedDimKey].unlock_condition}</p>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
     </div>
   )
 }

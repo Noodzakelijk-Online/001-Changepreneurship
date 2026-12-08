@@ -17,6 +17,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from src.services.first_snapshot_service import contains_regulated_phrase
+from src.services.readiness_status import READINESS_LEVEL_LABELS, readiness_status_label
 
 logger = logging.getLogger(__name__)
 
@@ -571,6 +572,107 @@ class FounderOperatingMatrixService:
             if not profile:
                 return {}
             data = profile.to_dict()
+            dimensions = dict(data.get('dimensions') or {})
+            try:
+                from src.services.human_enablement_service import HumanEnablementService
+                health = HumanEnablementService().evaluate_health(user_id)
+                runway = health.get('runway') if isinstance(health, dict) else None
+                fin_dim = dimensions.get('financial_readiness')
+                if (
+                    isinstance(fin_dim, dict)
+                    and isinstance(fin_dim.get('level'), int)
+                    and not isinstance(fin_dim.get('level'), bool)
+                    and isinstance(runway, dict)
+                    and isinstance(runway.get('status_level'), int)
+                    and not isinstance(runway.get('status_level'), bool)
+                ):
+                    synced_level = max(int(fin_dim['level']), int(runway['status_level']))
+                    fin_copy = dict(fin_dim)
+                    fin_copy['level'] = synced_level
+                    fin_copy['status_label'] = readiness_status_label(synced_level)
+                    eff = runway.get('effective_months')
+                    safe_win = runway.get('safe_experiment_window_months')
+                    prov_label = runway.get('provenance_label') or 'Self-estimated (V0)'
+                    if eff is not None and safe_win is not None:
+                        fin_copy['evidence_basis'] = (
+                            f"{prov_label} · {eff:.1f}m effective runway ({safe_win:.1f}m safe experiment window)"
+                        )
+                        if runway.get('ledger_contradiction') and runway.get('ledger_implied_runway_months') is not None:
+                            fin_copy['meaning_override'] = (
+                                f"Financial Records imply {runway['ledger_implied_runway_months']:.1f}m runway vs "
+                                f"{eff:.1f}m effective buffer ({safe_win:.1f}m safe experiment window; {prov_label})."
+                            )
+                        elif runway.get('income_stable'):
+                            fin_copy['meaning_override'] = (
+                                f"Stable outside income confirmed alongside {eff:.1f}m effective unencumbered buffer ({prov_label})."
+                            )
+                        else:
+                            fin_copy['meaning_override'] = (
+                                f"{eff:.1f}m effective unencumbered runway yields {safe_win:.1f}m safe experiment window "
+                                f"after {runway.get('reemployment_months', 3.0):.0f}m re-employment parachute ({prov_label})."
+                            )
+                    dimensions['financial_readiness'] = fin_copy
+
+                idea_state = health.get('idea_clarity') if isinstance(health, dict) else None
+                idea_dim = dimensions.get('idea_clarity')
+                if (
+                    isinstance(idea_dim, dict)
+                    and isinstance(idea_state, dict)
+                    and isinstance(idea_state.get('status_level'), int)
+                    and not isinstance(idea_state.get('status_level'), bool)
+                    and (
+                        idea_state.get('has_live_signal')
+                        or not isinstance(idea_dim.get('level'), int)
+                    )
+                ):
+                    synced_idea_level = int(idea_state['status_level'])
+                    idea_copy = dict(idea_dim)
+                    idea_copy['level'] = synced_idea_level
+                    if (
+                        isinstance(idea_state.get('score'), int)
+                        and not isinstance(idea_state.get('score'), bool)
+                    ):
+                        idea_copy['score'] = int(idea_state['score'])
+                    idea_copy['status_label'] = readiness_status_label(synced_idea_level)
+                    idea_prov_label = idea_state.get('provenance_label') or 'Raw thesis (V0)'
+                    direct_cnt = int(idea_state.get('direct_evidence_count') or 0)
+                    interview_cnt = int(idea_state.get('interview_count') or 0)
+                    pivot_cnt = int(idea_state.get('pivot_count') or 0)
+                    falsifiable_cnt = int(idea_state.get('falsifiable_assumption_count') or 0)
+                    idea_copy['evidence_basis'] = (
+                        f"{idea_prov_label} · {direct_cnt} direct evidence · "
+                        f"{falsifiable_cnt} falsifiable assumption(s) · {pivot_cnt} pivot(s)"
+                    )
+                    if idea_state.get('churn_warning'):
+                        idea_copy['meaning_override'] = (
+                            f"{pivot_cnt} concept switches recorded with only {interview_cnt} customer interview(s) — "
+                            f"validate the current thesis before pivoting again ({idea_prov_label})."
+                        )
+                    elif idea_state.get('broad_target_detected'):
+                        idea_copy['meaning_override'] = (
+                            f"Target audience is too broad or unsegmented; define a specific beachhead persona ({idea_prov_label})."
+                        )
+                    elif idea_state.get('feature_only_detected') or idea_state.get('idea_is_just_features') is True:
+                        idea_copy['meaning_override'] = (
+                            f"Concept reads as product features without clear user pain or measurable outcome ({idea_prov_label})."
+                        )
+                    elif synced_idea_level == 0:
+                        idea_copy['meaning_override'] = (
+                            f"Structured concept validated by {direct_cnt} direct customer evidence signal(s) ({idea_prov_label})."
+                        )
+                    elif synced_idea_level == 1:
+                        idea_copy['meaning_override'] = (
+                            f"Desk-structured concept defined, awaiting 2+ direct customer conversations and explicit kill criteria "
+                            f"to unlock Strong ({idea_prov_label})."
+                        )
+                    dimensions['idea_clarity'] = idea_copy
+            except Exception as health_exc:
+                logger.warning(
+                    '[FounderOperatingMatrix] live enablement enrichment skipped user_id=%s error_type=%s',
+                    user_id,
+                    type(health_exc).__name__,
+                )
+
             route = data.get('recommended_route') or ''
             blockers = data.get('active_blockers') or []
             pattern_tags = []
@@ -586,7 +688,7 @@ class FounderOperatingMatrixService:
             elif route:
                 operating_recommendation = f'Canonical Phase 1 route: {route}.'
             return {
-                'dimensions': data.get('dimensions') or {},
+                'dimensions': dimensions,
                 'active_blockers': blockers,
                 'pattern_tags': pattern_tags,
                 'operating_recommendation': operating_recommendation,
@@ -636,7 +738,7 @@ class FounderOperatingMatrixService:
         if not dimensions:
             return dimensions
 
-        _LEVEL_LABELS = {1: 'Strong', 2: 'Adequate', 3: 'Watch', 4: 'Warning', 5: 'Blocked'}
+        _LEVEL_LABELS = READINESS_LEVEL_LABELS
 
         _DIMENSION_META: Dict[str, Dict[str, str]] = {
             'motivation_quality': {
@@ -647,19 +749,24 @@ class FounderOperatingMatrixService:
                 'Blocked':  'No clear motivation signal. Proceeding without resolving this creates high dropout risk.',
                 'impact':   'Low motivation correlates directly with founder dropout under stress — the most common cause of venture failure.',
                 'action_strong': 'Use your motivation as fuel — you can sustain through harder validation phases.',
+                'action_adequate': 'Tie your core purpose explicitly to a measurable customer outcome so motivation holds under pressure.',
                 'action_watch':  'Write down the specific problem you are solving and who it is for. Reconnect to that before each week.',
                 'action_warning': 'Consider whether you are building this for yourself or someone else. Extrinsic motivation alone is fragile.',
             },
             'idea_clarity': {
-                'Strong':   'Clear, specific problem statement with a defined target customer and value proposition.',
-                'Adequate': 'Core idea is defined but some aspects remain vague. Clarity improves with customer conversations.',
-                'Watch':    'Idea is still broad or multiple competing versions exist. Needs narrowing before building.',
-                'Warning':  'Multiple unclear or conflicting ideas. Attempting to validate an unclear idea is expensive and inconclusive.',
-                'Blocked':  'No clear idea yet. Focus on discovery before validation.',
-                'impact':   'Fuzzy ideas produce fuzzy evidence — customers cannot give useful feedback on something the founder cannot clearly describe.',
-                'action_strong': 'Your idea is clear — ensure this clarity is consistent in all customer conversations.',
-                'action_watch':  'Write a one-sentence problem statement: "I help [specific customer] who struggles with [specific problem]."',
-                'action_warning': 'Stop trying to validate until you can explain the idea in 20 seconds. Clarity comes before evidence.',
+                'Strong':     'Clear, specific problem statement with a defined target customer and value proposition.',
+                'Adequate':   'Core idea is defined but lacks direct customer conversations or explicit falsification criteria.',
+                'Watch':      'Idea is still broad or multiple competing versions exist. Needs narrowing before building.',
+                'Warning':    'Multiple unclear or conflicting ideas. Attempting to validate an unclear idea is expensive and inconclusive.',
+                'Soft Block': 'Concept describes features or tools without articulating concrete customer pain or buyer outcome.',
+                'Hard Block': 'No clear problem or specific beachhead customer is defined yet. Focus on narrowing before validation.',
+                'Hard Stop':  'Idea clarity is blocked at a critical level; narrow the problem and buyer before validation.',
+                'Blocked':    'No clear idea yet. Focus on discovery before validation.',
+                'impact':     'Fuzzy ideas produce fuzzy evidence — customers cannot give useful feedback on something the founder cannot clearly describe.',
+                'action_strong':   'Your idea is clear and externally evidenced — keep stress-testing pricing and willingness to pay.',
+                'action_adequate': 'Complete 2+ direct customer interviews and write 1 falsifiable kill criterion in Idea Discovery to unlock Strong.',
+                'action_watch':    'Write a one-sentence problem statement: "I help [specific customer] who struggles with [specific problem]."',
+                'action_warning':  'Stop trying to validate until you can explain the buyer, pain, and measurable outcome in 20 seconds.',
             },
             'founder_idea_fit': {
                 'Strong':   'Strong personal connection to the problem — you have direct experience with it.',
@@ -669,6 +776,7 @@ class FounderOperatingMatrixService:
                 'Blocked':  'No evident connection between founder and problem. High risk of fundamental misalignment.',
                 'impact':   'Founders without direct problem experience need more customer conversations to compensate — but can still succeed.',
                 'action_strong': 'Your lived experience is a competitive advantage — surface it in customer conversations.',
+                'action_adequate': 'Deepen problem intimacy with 2-3 targeted customer shadowing or workaround interviews.',
                 'action_watch':  'Add 3 customer interviews specifically to test your assumptions about the problem.',
                 'action_warning': 'Before building, do 5 problem interviews with real target customers. Ask about their current workarounds.',
             },
@@ -680,6 +788,7 @@ class FounderOperatingMatrixService:
                 'Blocked':  'Insufficient market signal. Do not invest further until you understand the market better.',
                 'impact':   'Market knowledge affects pricing, positioning, and channel selection — critical for Phase 3 onward.',
                 'action_strong': 'Leverage your market connections — identify 3 potential early adopters or partners you can reach.',
+                'action_adequate': 'Sharpen channel and buyer insight by analyzing 3 active competitors and interviewing 2 insiders.',
                 'action_watch':  'Research 5 direct and 5 indirect competitors in depth. Document how they acquire customers.',
                 'action_warning': 'Spend 10 hours on market research before continuing. Use Phase 3 tools to structure this.',
             },
@@ -691,6 +800,7 @@ class FounderOperatingMatrixService:
                 'Blocked':  'No valid market signal. Proceeding risks building for a non-existent demand.',
                 'impact':   'Market validity is a prerequisite for Phase 3. A product with no market is unscalable regardless of execution quality.',
                 'action_strong': 'Use your market validation to define the most accessible early adopter segment — this becomes your focus for Phase 4.',
+                'action_adequate': 'Upgrade desk research into 2+ direct buyer conversations confirming urgency and willingness to switch.',
                 'action_watch':  'Add at least 2 direct evidence data points: customer interviews, competitor analysis, or market research reports.',
                 'action_warning': 'Pause Phase 3 progress and run a structured market sizing exercise. Use real numbers, not assumptions.',
             },
@@ -702,19 +812,39 @@ class FounderOperatingMatrixService:
                 'Blocked':  'No viable business model identified. Do not proceed until one is defined and tested.',
                 'impact':   'Without a clear business model, Phase 4 (Business Pillars) cannot be completed meaningfully.',
                 'action_strong': 'Test your pricing assumption with 5 customers before Phase 4. Even informal signals are valuable.',
+                'action_adequate': 'Validate unit economics and price sensitivity with 3 target buyers via concrete offer or deposit tests.',
                 'action_watch':  'Define your primary revenue stream, pricing model, and customer acquisition channel explicitly.',
                 'action_warning': 'Run a pricing experiment: ask 3 target customers what they would pay and why.',
             },
             'financial_readiness': {
-                'Strong':   'Strong financial runway — can operate without venture income for 12+ months.',
-                'Adequate': 'Adequate runway for core validation. 6-12 months of financial stability.',
-                'Watch':    'Limited runway. Financial pressure may distort validation decisions.',
-                'Warning':  'Short runway creates urgency that can corrupt validation — founders accept bad evidence to feel progress.',
-                'Blocked':  'Financial instability is a hard block. Venture decisions made under acute financial pressure are unreliable.',
-                'impact':   'Financial pressure is the #1 reason founders validate poorly — they need the idea to work, so they see what they want.',
+                'Strong':     'Strong financial runway — 12+ months unencumbered buffer with stable outside income.',
+                'Adequate':   'Adequate runway for core validation (6+ months effective buffer above your re-employment parachute).',
+                'Watch':      'Limited runway (3-6 months effective buffer). Financial pressure may distort validation decisions.',
+                'Soft Block': 'Constrained safe experiment window (<3m runway or <1m buffer above re-employment parachute). Paid commitments are paused.',
+                'Hard Block': 'Critical financial shortage (<1m effective runway or high debt without stable income). Focus on stabilization first.',
+                'Hard Stop':  'Acute household financial risk (high debt, dependants, and unstable income). Pause paid venture commitments.',
+                'Warning':    'Short runway creates urgency that can corrupt validation — founders accept bad evidence to feel progress.',
+                'Blocked':    'Financial instability is a hard block. Venture decisions made under acute financial pressure are unreliable.',
+                'impact':     'Financial pressure is the #1 reason founders validate poorly — they need the idea to work, so they see what they want.',
                 'action_strong': 'Your runway gives you validation quality — take the time to get genuine evidence.',
-                'action_watch':  'Calculate exact monthly burn rate and income. Set a hard decision point: "If I have not achieved X by date Y, I pivot or stop."',
-                'action_warning': 'Stabilise personal finances before investing more in the venture. Consider a bridge income source.',
+                'action_adequate': 'Protect your 6+ month effective buffer by setting strict experiment spending caps until pre-sales land.',
+                'action_watch':  'Verify exact cashflow and outside income in Financial Records. Protect your re-employment parachute.',
+                'action_warning': 'Stabilise personal finances or extend unencumbered runway before investing more in the venture.',
+            },
+            'health_energy': {
+                'Strong':     'Consistently strong physical and mental energy reserve for structured execution.',
+                'Adequate':   'Workable energy reserve to sustain steady validation cycles.',
+                'Watch':      'Moderate fatigue or strain; pace weekly commitments carefully.',
+                'Soft Block': 'Low energy reserve risks burnout and reactive decisions — focus only on recovery-safe tasks.',
+                'Hard Block': 'Depleted energy requires rest and stabilization before high-stakes venture work.',
+                'Hard Stop':  'Severe exhaustion or health strain detected — pause venture commitments and prioritize recovery.',
+                'Warning':    'Low energy limits recovery margin.',
+                'Blocked':    'Acute energy depletion blocks reliable execution.',
+                'impact':     'Sustainable energy determines cognitive clarity and execution consistency over months of validation.',
+                'action_strong': 'Maintain sustainable sleep and recovery routines as pace increases.',
+                'action_adequate': 'Preserve ~20% weekly buffer capacity so steady discovery never slips into chronic fatigue.',
+                'action_watch':  'Schedule recovery blocks and keep weekly scope bounded to core discovery tasks.',
+                'action_warning': 'Defer non-essential sprints until energy stabilizes above 3/5.',
             },
             'time_capacity': {
                 'Strong':   '20+ hours/week available for the venture. Enough to execute structured validation.',
@@ -724,6 +854,7 @@ class FounderOperatingMatrixService:
                 'Blocked':  'No meaningful time available. The venture cannot make progress in its current form.',
                 'impact':   'Validation requires scheduling and follow-through. Time capacity determines how quickly you can gather evidence.',
                 'action_strong': 'Block dedicated venture time in your calendar — protect it like a meeting with an investor.',
+                'action_adequate': 'Protect 10-20 recurring deep-work hours/week and limit WIP to one hypothesis per sprint.',
                 'action_watch':  'Identify the 2-3 hours per week you can reliably protect. Design tasks that fit that window.',
                 'action_warning': 'Do not start a phase you cannot complete. Short time bursts create false starts — plan for completion.',
             },
@@ -735,6 +866,7 @@ class FounderOperatingMatrixService:
                 'Blocked':  'Personal situation is a hard block. Stabilising personal life before continuing is the only responsible next step.',
                 'impact':   'Acute personal stress reduces the quality of validation decisions and follow-through. It is not a character flaw — it is a constraint.',
                 'action_strong': 'Your stable foundation is an asset — protect it as the venture grows.',
+                'action_adequate': 'Align household expectations early and keep fixed weekly boundaries around peak commitments.',
                 'action_watch':  'Identify your top personal stressor. Can it be reduced, delegated, or scheduled around?',
                 'action_warning': 'Reduce venture intensity temporarily. Protecting stability is not failure — it is the CEO decision.',
             },
@@ -746,6 +878,7 @@ class FounderOperatingMatrixService:
                 'Blocked':  'Fundamental skill gap that prevents viable execution without a co-founder or advisor.',
                 'impact':   'Skill gaps are not blockers on their own — they need to be compensated by advisors, co-founders, or specific learning.',
                 'action_strong': 'Use your skill advantage to execute faster — you spend less time on learning curves.',
+                'action_adequate': 'Cover remaining secondary skill gaps via a targeted advisor or short-term specialist rather than learning everything solo.',
                 'action_watch':  'Identify your top 2 skill gaps. For each: find one advisor, course, or co-founder candidate.',
                 'action_warning': 'Do not try to fill all skill gaps alone. Identify the one critical gap that most affects the next phase and address it specifically.',
             },
@@ -757,6 +890,7 @@ class FounderOperatingMatrixService:
                 'Blocked':  'No credible evidence. Any path forward is speculative.',
                 'impact':   'Evidence quality determines how much you can trust gate decisions. Low evidence = low confidence = higher pivot risk.',
                 'action_strong': 'Ensure your evidence covers all 7 phases — gaps in one phase can create downstream validation failures.',
+                'action_adequate': 'Convert remaining indirect/desk notes into 2+ direct or behavioral customer proofs to unlock Strong.',
                 'action_watch':  'For your top 3 assumptions, add one direct evidence data point each. Customer interview > survey > desk research.',
                 'action_warning': 'Stop building on assumptions. Run 3 problem interviews this week. Real customer words are worth more than internal logic.',
             },
@@ -768,6 +902,7 @@ class FounderOperatingMatrixService:
                 'Blocked':  'No relevant network. Proceed with structured outreach before Phase 4 onward.',
                 'impact':   'Network quality affects evidence quality, mentor access, and eventual customer reach. It is an asset that compounds.',
                 'action_strong': 'Activate your network early — introductions compound faster than cold outreach.',
+                'action_adequate': 'Schedule a bi-weekly sounding-board check-in with an experienced operator or domain mentor.',
                 'action_watch':  'Identify 3 people who know your target customers. Ask for an introduction, not just advice.',
                 'action_warning': 'Join one structured founder community this month. The goal is not learning — it is proximity to people who know your market.',
             },
@@ -779,6 +914,7 @@ class FounderOperatingMatrixService:
                 'Blocked':  'Active legal constraint that prevents commercialisation or external commitment without professional advice.',
                 'impact':   'Unresolved legal constraints can invalidate contracts, lose IP ownership, or create liability — avoid external commitments without clarity.',
                 'action_strong': 'No action needed. Review only if role or employment situation changes.',
+                'action_adequate': 'Document clear separation of hours, devices, and IP outside your employer before commercial invoicing.',
                 'action_watch':  'Have a lawyer or trusted advisor review your employment contract for IP and non-compete clauses before external outreach.',
                 'action_warning': 'Do not sign any external agreements or share equity until a professional has reviewed your employment contract.',
             },
@@ -795,18 +931,34 @@ class FounderOperatingMatrixService:
                 # Unassessed dimensions must remain absent from the operating
                 # matrix instead of becoming an invented level-3 "Watch".
                 continue
-            status_label = _LEVEL_LABELS.get(level, 'Watch')
+            level_int = int(level)
+            status_label = _LEVEL_LABELS.get(level_int, 'Watch')
 
             meta = _DIMENSION_META.get(dim_id, {})
-            meaning = meta.get(status_label, f'Level {level} — {status_label}')
+            legacy_alias = {
+                'Soft Block': 'Watch',
+                'Hard Block': 'Warning',
+                'Hard Stop': 'Blocked',
+            }.get(status_label, status_label)
+            meaning = (
+                dim_val.get('meaning_override')
+                or meta.get(status_label)
+                or meta.get(legacy_alias)
+                or f'Level {level_int} — {status_label}'
+            )
 
             impact = meta.get('impact', '')
-            if level <= 2:
+            if level_int == 0:
                 recommended_action = meta.get('action_strong', 'Maintain current approach.')
+            elif level_int == 1:
+                recommended_action = meta.get('action_adequate') or meta.get('action_strong', 'Maintain current approach.')
+            elif level_int == 2:
+                recommended_action = meta.get('action_watch', 'Monitor this area closely.')
             else:
-                recommended_action = meta.get('action_watch') if level == 3 else meta.get('action_warning', 'Prioritise improvement in this area.')
+                recommended_action = meta.get('action_warning', 'Prioritise improvement in this area.')
 
             entry = dict(dim_val)
+            entry.pop('meaning_override', None)
             entry.setdefault('status_label', status_label)
             entry['meaning'] = meaning
             entry['impact_on_route'] = impact

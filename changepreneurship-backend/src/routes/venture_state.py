@@ -10,13 +10,28 @@ Local state / static fallbacks are prohibited (Sprint E5 will enforce this).
 """
 import logging
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, request
 
 from src.services.venture_state_service import VentureStateService
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
+from src.utils.public_error import public_error_message
 
 logger = logging.getLogger(__name__)
+
+_VENTURE_TREE_CONTEXT_ERRORS = frozenset({
+    'Payload must be a JSON object.',
+    'business_types must be a list of valid identifiers.',
+    'node_pulses must be an object keyed by node_id.',
+    'step_checks must be an object keyed by checklist item ID.',
+    'Operational notes cannot store medical, religious, political, biometric, or other GDPR Art. 9 sensitive disclosures.',
+})
+
+_STEP0_FOUNDER_FIT_ERRORS = frozenset({
+    'Payload must be a JSON object.',
+    'answers object is required.',
+    'Operational notes cannot store medical, religious, political, biometric, or other GDPR Art. 9 sensitive disclosures.',
+})
 
 venture_state_bp = Blueprint('venture_state', __name__)
 _state_svc = VentureStateService()
@@ -323,7 +338,7 @@ def _derive_actions_from_state(state: dict) -> list:
 
     # 1. CRITICAL — hard blockers
     for b in blockers:
-        if b.get('type') == 'HARD_BLOCK':
+        if b.get('type') == 'HARD_BLOCK' or (b.get('level') or 0) >= 4:
             actions.append({
                 'id': f"hard-block-{b.get('dimension', 'unknown')}",
                 'type': 'RESOLVE_BLOCKER',
@@ -363,7 +378,7 @@ def _derive_actions_from_state(state: dict) -> list:
         for pid, gate in phase_gates.items():
             if gate.get('status') == 'DRAFT_COMPLETE':
                 order, label = _PHASE_LABELS.get(pid, (gate.get('order', 0), pid))
-                missing = gate.get('missing_for_validation', [])
+                missing = gate.get('validation_missing') or gate.get('missing_for_validation') or []
                 actions.append({
                     'id': f"validate-{pid}",
                     'type': 'VALIDATE_PHASE',
@@ -477,3 +492,363 @@ def _phase_order_to_gate_id(order) -> str:
         6: 'business_development', 7: 'business_prototype_testing',
     }
     return _MAP.get(order, f'phase_{order}')
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/journey/context  &  GET /api/v1/journey/prefill/<phase_id>
+# ---------------------------------------------------------------------------
+
+@venture_state_bp.route('/journey/context', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_journey_context():
+    """Return canonical Onboarding + Phases 1-7 dependency graph and context."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    from src.services.journey_dependency_graph_service import JourneyDependencyGraphService
+    payload = JourneyDependencyGraphService().build_user_context(user.id)
+    return jsonify(payload), 200
+
+
+@venture_state_bp.route('/journey/prefill/<string:phase_id>', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_journey_prefill(phase_id: str):
+    """Return targeted upstream links, prefill drafts, and checks for one phase."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    from src.services.journey_dependency_graph_service import (
+        CANONICAL_PHASE_IDS,
+        JourneyDependencyGraphService,
+    )
+    if phase_id not in CANONICAL_PHASE_IDS:
+        return jsonify({'error': f'Unsupported phase_id: {phase_id}'}), 400
+
+    payload = JourneyDependencyGraphService().build_phase_links(user.id, phase_id)
+    return jsonify(payload), 200
+
+
+@venture_state_bp.route('/venture/tree', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_venture_tree():
+    """Return the unified Dual-Axis Founder + Business Master Tree and active playbooks."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    venture_id = request.args.get('venture_id', type=int)
+    from src.services.venture_tree_engine import VentureTreeEngine
+
+    payload = VentureTreeEngine().evaluate(user.id, venture_id=venture_id)
+    return jsonify(payload), 200
+
+
+@venture_state_bp.route('/venture/tree/profile-context', methods=['POST'])
+@limiter.limit('60 per hour')
+def save_venture_tree_profile_context():
+    """Persist entry route, business types, and GDPR-safe operational node pulses."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'JSON object payload required'}), 400
+    venture_id = data.get('venture_id')
+    if venture_id is not None:
+        if isinstance(venture_id, bool):
+            return jsonify({'error': 'Invalid venture_id'}), 400
+        try:
+            venture_id = int(venture_id)
+        except (TypeError, ValueError):
+            return jsonify({'error': 'Invalid venture_id'}), 400
+
+    from src.services.venture_tree_engine import VentureTreeEngine
+
+    try:
+        payload = VentureTreeEngine().save_profile_context(
+            user.id, data, venture_id=venture_id
+        )
+        return jsonify(payload), 200
+    except ValueError as exc:
+        return jsonify({
+            'error': public_error_message(
+                exc,
+                _VENTURE_TREE_CONTEXT_ERRORS,
+                'Invalid profile context payload',
+            )
+        }), 400
+
+
+@venture_state_bp.route('/venture/playbook/<string:node_id>', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_venture_node_playbook(node_id: str):
+    """Return full EFMD + Entrepreneur.com playbook, formulas, checklists, and links for a node."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    from src.data.venture_tree_schema import find_node
+    from src.data.venture_playbook_kb import KNOWLEDGE_SOURCES, get_node_playbook
+
+    node = find_node(node_id)
+    if node is None:
+        return jsonify({'error': f'Unknown venture tree node: {node_id}'}), 404
+
+    playbook = get_node_playbook(node_id)
+    return jsonify({
+        'node': node,
+        'playbook': playbook,
+        'sources_catalog': KNOWLEDGE_SOURCES,
+    }), 200
+
+
+@venture_state_bp.route('/venture/blueprint/steps', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_online_blueprint_steps():
+    """Return the 10-step modernized Online Business Launch Blueprint & live progress."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    venture_id = request.args.get('venture_id', type=int)
+    from src.services.venture_tree_engine import VentureTreeEngine
+
+    payload = VentureTreeEngine().evaluate(user.id, venture_id=venture_id)
+    online_warnings = [
+        w for w in (payload.get('active_failure_warnings') or [])
+        if str(w.get('id', '')).startswith('FP_ONLINE_')
+    ]
+    return jsonify({
+        'online_launch_blueprint': payload.get('online_launch_blueprint', {}),
+        'profile_context': payload.get('profile_context', {}),
+        'active_online_warnings': online_warnings,
+    }), 200
+
+
+@venture_state_bp.route('/venture/blueprint/chapters', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_online_blueprint_chapters():
+    """Return the complete 19-chapter / 6-part Online Business Encyclopedia index."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    from src.data.online_business_chapters_kb import (
+        ONLINE_BOOK_PARTS,
+        ONLINE_CHAPTER_MODULES,
+        get_book_encyclopedia_stats,
+    )
+
+    chapters_index = [
+        {
+            'id': ch['id'],
+            'chapter_number': ch['chapter_number'],
+            'part_id': ch['part_id'],
+            'title_nl': ch['title_nl'],
+            'title_en': ch['title_en'],
+            'summary_nl': ch['summary_nl'],
+            'summary_en': ch['summary_en'],
+            'linked_steps': list(ch['linked_steps']),
+            'linked_tree_nodes': list(ch['linked_tree_nodes']),
+            'rules_count': len(ch['operational_rules_en']),
+            'matrices_count': len(ch['decision_matrices']),
+            'procedures_count': len(ch['step_by_step_procedures']),
+            'sections_count': len(ch['section_coverage_en']),
+            'formulas_count': len(ch['formulas_and_benchmarks']),
+            'cases_count': len(ch['case_lessons']),
+            'warnings_count': len(ch['warnings_en']),
+        }
+        for ch in ONLINE_CHAPTER_MODULES
+    ]
+    return jsonify({
+        'book_parts': list(ONLINE_BOOK_PARTS),
+        'chapters_index': chapters_index,
+        'encyclopedia_stats': get_book_encyclopedia_stats(),
+    }), 200
+
+
+@venture_state_bp.route('/venture/blueprint/chapters/<string:chapter_ref>', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_online_blueprint_chapter_detail(chapter_ref: str):
+    """Return full rules, decision matrices, formulas, cases & warnings for one chapter."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    from src.data.online_business_blueprint import get_online_blueprint_step
+    from src.data.online_business_chapters_kb import get_chapter_module, get_part_for_chapter
+
+    chapter = get_chapter_module(chapter_ref)
+    if chapter is None:
+        return jsonify({'error': f'Unknown online business blueprint chapter: {chapter_ref}'}), 404
+
+    part = get_part_for_chapter(chapter['part_id'])
+    linked_steps_detail = []
+    for sid in chapter['linked_steps']:
+        step_obj = get_online_blueprint_step(sid)
+        if step_obj:
+            linked_steps_detail.append({
+                'id': step_obj['id'],
+                'step_number': step_obj['step_number'],
+                'title_nl': step_obj['title_nl'],
+                'title_en': step_obj['title_en'],
+            })
+
+    return jsonify({
+        'chapter': chapter,
+        'part': part,
+        'linked_steps_detail': linked_steps_detail,
+    }), 200
+
+
+@venture_state_bp.route('/knowledge-graph/context', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_knowledge_graph_context():
+    """Return full Canonical Knowledge & Propagation Graph (CKPG v3.0)."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    venture_id = request.args.get('venture_id', type=int)
+    from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+    payload = KnowledgeGraphEngine().evaluate_graph(user.id, venture_id=venture_id)
+    return jsonify(payload), 200
+
+
+@venture_state_bp.route('/knowledge-graph/node/<path:node_id>', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_knowledge_graph_node(node_id: str):
+    """Return focused upstream/downstream/formula/knowledge packet for one node or fact."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    venture_id = request.args.get('venture_id', type=int)
+    from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+    packet = KnowledgeGraphEngine().get_node_context_packet(user.id, node_id, venture_id=venture_id)
+    if packet is None:
+        return jsonify({'error': f'Unknown knowledge graph node or fact: {node_id}'}), 404
+    return jsonify(packet), 200
+
+
+@venture_state_bp.route('/knowledge-graph/impact-preview', methods=['POST'])
+@limiter.limit('120 per hour')
+def preview_knowledge_graph_impact():
+    """Simulate hop-1 and hop-2+ downstream propagation before modifying Question X."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'JSON object payload required'}), 400
+    source_node_id = str(data.get('source_node_id') or '').strip()
+    if not source_node_id:
+        return jsonify({'error': 'source_node_id is required'}), 400
+
+    raw_vid = data.get('venture_id')
+    venture_id = raw_vid if isinstance(raw_vid, int) and not isinstance(raw_vid, bool) else None
+    from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+    preview = KnowledgeGraphEngine().preview_change_impact(
+        user_id=user.id,
+        source_node_id=source_node_id,
+        proposed_value=data.get('proposed_value'),
+        venture_id=venture_id,
+    )
+    return jsonify(preview), 200
+
+
+@venture_state_bp.route('/knowledge-graph/acknowledge-stale', methods=['POST'])
+@limiter.limit('120 per hour')
+def acknowledge_knowledge_graph_stale():
+    """Acknowledge a downstream stale drift alert after review (updates watermark cleanly)."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'JSON object payload required'}), 400
+    node_id = str(data.get('node_id') or '').strip()
+    if not node_id:
+        return jsonify({'error': 'node_id is required'}), 400
+
+    raw_vid = data.get('venture_id')
+    venture_id = raw_vid if isinstance(raw_vid, int) and not isinstance(raw_vid, bool) else None
+    from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+    result = KnowledgeGraphEngine().acknowledge_stale(
+        user_id=user.id,
+        node_id=node_id,
+        venture_id=venture_id,
+    )
+    return jsonify(result), 200
+
+
+@venture_state_bp.route('/assessment/answer-coach', methods=['POST'])
+@limiter.limit('120 per hour')
+def coach_assessment_answer():
+    """Active clarity diagnostic, micro-clarifiers, and grounded draft suggestions."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'JSON object payload required'}), 400
+
+    from src.services.answer_coach_service import answer_coach_service
+    payload = answer_coach_service.coach_answer(
+        user.id,
+        phase_id=str(data.get('phase_id') or 'self_discovery'),
+        question_id=str(data.get('question_id') or ''),
+        question_text=str(data.get('question_text') or ''),
+        draft_text=str(data.get('draft_text') or ''),
+        locale=str(data.get('locale') or 'en'),
+        mode=str(data.get('mode') or 'analyze'),
+        clarifier_answers=data.get('clarifier_answers') if isinstance(data.get('clarifier_answers'), dict) else None,
+    )
+    return jsonify(payload), 200
+
+
+@venture_state_bp.route('/step0/founder-fit', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_step0_founder_fit():
+    """Return Step 0 Entrepreneurial Readiness state honestly (unassessed if incomplete)."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    venture_id = request.args.get('venture_id', type=int)
+    from src.services.step0_founder_fit_service import step0_founder_fit_service
+    return jsonify(step0_founder_fit_service.get_founder_fit(user.id, venture_id=venture_id)), 200
+
+
+@venture_state_bp.route('/step0/founder-fit', methods=['POST'])
+@limiter.limit('60 per hour')
+def save_step0_founder_fit():
+    """Validate and save Step 0 Entrepreneurial Readiness check."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'JSON body is required'}), 400
+
+    raw_vid = data.get('venture_id')
+    venture_id = raw_vid if isinstance(raw_vid, int) and not isinstance(raw_vid, bool) else None
+    from src.services.step0_founder_fit_service import step0_founder_fit_service
+    try:
+        saved = step0_founder_fit_service.save_founder_fit(user.id, data, venture_id=venture_id)
+    except ValueError as exc:
+        return jsonify({
+            'error': public_error_message(
+                exc,
+                _STEP0_FOUNDER_FIT_ERRORS,
+                'Invalid Step 0 founder fit payload',
+            )
+        }), 400
+    return jsonify(saved), 200

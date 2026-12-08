@@ -743,9 +743,16 @@ def export_onboarding_snapshot():
 
     blockers, prevents_external_ready = _derive_export_blockers(raw_phase_gates)
 
-    evidence_count = evidence_summary.get('total', 0)
-    validated_count = evidence_summary.get('validated', 0)
-    direct_behavioral = evidence_summary.get('direct_behavioral', 0)
+    evidence_count = evidence_summary.get('total', evidence_summary.get('total_count', 0))
+    direct_behavioral = evidence_summary.get('direct_behavioral')
+    if direct_behavioral is None:
+        direct_behavioral = (
+            (evidence_summary.get('direct_count', 0) or 0)
+            + (evidence_summary.get('behavioral_count', 0) or 0)
+        )
+    validated_count = evidence_summary.get('validated')
+    if validated_count is None:
+        validated_count = evidence_summary.get('strong_count', direct_behavioral)
 
     # S6-1/S6-2 rule: cannot be EXTERNAL_READY while blockers or evidence gaps exist
     # The onboarding snapshot is external-ready when:

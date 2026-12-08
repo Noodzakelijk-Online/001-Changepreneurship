@@ -111,6 +111,7 @@ const BusinessPillarsPlanning = () => {
     processQuestionsWithAdaptiveLogic,
     saveStates,
     retryFailedSaves,
+    journeyContext,
   } = useAssessment()
 
   const profileType = getUserProfileType()
@@ -274,6 +275,8 @@ const BusinessPillarsPlanning = () => {
       currentSection={currentSection}
       onSectionChange={setCurrentSection}
       responses={responses}
+      allAssessmentData={assessmentData}
+      journeyContext={journeyContext}
       onResponse={handleResponse}
       saveState={saveState}
       onRetrySave={retrySave}

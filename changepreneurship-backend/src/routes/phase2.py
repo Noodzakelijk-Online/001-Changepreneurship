@@ -130,13 +130,35 @@ def submit_phase2():
     # Stage the VentureRecord and its normalized AssumptionRecord projection,
     # then commit both artifacts as one transaction.
     try:
+        prev_venture = VentureRecord.query.filter_by(user_id=user.id, is_active=True).order_by(VentureRecord.version.desc()).first()
+        prev_strategic = (
+            (prev_venture.problem_statement or ''),
+            (prev_venture.target_user_hypothesis or ''),
+            (prev_venture.value_proposition or ''),
+        ) if prev_venture else None
         artifact = _phase2_artifact_service.persist(
             user_id=user.id,
             responses=responses,
         )
-        db.session.commit()
         venture = artifact.venture
         result = artifact.phase_result
+        if prev_venture is not None and not artifact.venture_created:
+            next_strategic = (
+                (venture.problem_statement or ''),
+                (venture.target_user_hypothesis or ''),
+                (venture.value_proposition or ''),
+            )
+            if next_strategic != prev_strategic:
+                from src.services.change_impact_trigger import maybe_create_change_impact
+                maybe_create_change_impact(
+                    user_id=user.id,
+                    venture_id=venture.id,
+                    phase=2,
+                    old_score=0,
+                    new_score=max(20, int(result.clarity_score or 20)),
+                    change_description='Phase 2 core venture concept updated (problem, target user, or value proposition).',
+                )
+        db.session.commit()
         venture_id = venture.id
         venture_dict = venture.to_dict()
     except Exception as exc:
@@ -169,6 +191,12 @@ def submit_phase2():
 
     # TASK-22: Phase gate evaluation — warn-only, never block (CEO §3.3)
     gates_summary = _evaluate_phase_gates(user.id, venture_id, phase_num=2)
+
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception:
+        pass
 
     return jsonify({
         'venture_id': venture_id,
@@ -277,6 +305,12 @@ def update_venture(venture_id):
     append_idea_snapshot(venture, 'FOUNDER_EDIT')
     db.session.commit()
 
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception:
+        pass
+
     return jsonify({'venture': venture.to_dict()}), 200
 
 
@@ -383,6 +417,12 @@ def mark_assumption_tested():
             assumption_record.provenance = PROVENANCE_EVIDENCE
     db.session.commit()
 
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception:
+        pass
+
     summary = _assumption_tracker.compute_summary(assumptions, venture_id)
     return jsonify({
         'updated': True,
@@ -463,6 +503,12 @@ def submit_evidence():
     )
     db.session.add(entry)
     db.session.commit()
+
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception:
+        pass
 
     return jsonify({'evidence_id': entry.id, 'evidence': {'id': entry.id, 'evidence_type': entry.evidence_type, 'strength': entry.strength, 'description': entry.description}}), 201
 

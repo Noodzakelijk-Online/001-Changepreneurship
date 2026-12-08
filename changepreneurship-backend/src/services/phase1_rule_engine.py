@@ -12,6 +12,7 @@ CRITICAL INVARIANTS (CEO Section 4.2, 4.4, 7.1):
   - AI never overrides this layer's output.
 """
 from dataclasses import dataclass, field
+import re
 from typing import List, Optional
 from src.services.capacity_thresholds import (
     EARLY_STAGE_MAX_HOURS,
@@ -31,6 +32,262 @@ LEVEL_WARNING = 2
 LEVEL_SOFT_BLOCK = 3
 LEVEL_HARD_BLOCK = 4
 LEVEL_HARD_STOP = 5
+
+DEFAULT_REEMPLOYMENT_PARACHUTE_MONTHS = 3.0
+HIGH_CAPITAL_INTENSITY_MODES = frozenset({'HIGH', 'HARDWARE', 'REGULATED', 'INVENTORY'})
+
+IDEA_PROVENANCE_V0 = 'V0_RAW_THESIS'
+IDEA_PROVENANCE_V1 = 'V1_STRUCTURED_CONCEPT'
+IDEA_PROVENANCE_V2 = 'V2_DISCOVERY_CONTACTED'
+IDEA_PROVENANCE_V3 = 'V3_CUSTOMER_EVIDENCED'
+
+IDEA_PROVENANCE_LABELS = {
+    IDEA_PROVENANCE_V0: 'Raw thesis (V0)',
+    IDEA_PROVENANCE_V1: 'Structured concept (V1)',
+    IDEA_PROVENANCE_V2: 'Discovery-contacted (V2)',
+    IDEA_PROVENANCE_V3: 'Customer-evidenced (V3)',
+}
+
+_IDEA_PLACEHOLDER_MARKERS = (
+    '[target users]',
+    '[problem]',
+    '[outcome]',
+    '[approach]',
+    '[gap]',
+    'target user not yet defined',
+)
+
+_BROAD_TARGET_REGEX = re.compile(
+    r'\b(?:'
+    r'everyone(?:\s+who)?|anybody|everybody|anyone(?:\s+with|\s+who\s+wants)?|'
+    r'all\s+people|every\s+person|all\s+users|all\s+businesses|any\s+business|'
+    r'any\s+person|whole\s+world|universal|general\s+public|all\s+consumers|'
+    r'consumers\s+everywhere|people\s+everywhere|businesses\s+and\s+consumers|'
+    r'companies\s+and\s+consumers|companies\s+and\s+individuals|'
+    r'individuals\s+and\s+businesses|businesses\s+globally|companies\s+worldwide'
+    r')\b',
+    re.IGNORECASE,
+)
+
+_FEATURE_PITCH_REGEX = re.compile(
+    r'\b(?:'
+    r'dashboards?|app\s+(?:that|with)|platform\s+(?:that|with)|'
+    r'tool\s+(?:that|with)|software\s+(?:that|with)|website\s+(?:where|with)|'
+    r'system\s+that\s+tracks|ai\s+platform|ai\s+dashboard|ai\s+tool|'
+    r'automated\s+workflows|chat\s+and\s+analytics|analytics\s+widgets|features\s+include'
+    r')\b',
+    re.IGNORECASE,
+)
+
+_PROBLEM_OUTCOME_REGEX = re.compile(
+    r'\b(?:'
+    r'help|helps|helping|solve|solves|solving|reduce|reduces|reducing|'
+    r'save|saves|saving|struggle|struggles|struggling|pain|waste|wasting|'
+    r'lose|loses|losing|cost|costs|costing|prevent|prevents|fix|fixes|fixing|'
+    r'avoid|enable|enables|allow|allows|overcome|eliminate|eliminates|'
+    r'problem|problems|issue|issues|bottleneck|friction|manual|hours|'
+    r'delayed|missed|error|errors|reconcil\w*|without\s+needing|instead\s+of'
+    r')\b',
+    re.IGNORECASE,
+)
+
+
+def strip_idea_template_placeholder(value: Optional[str]) -> str:
+    """Return empty string when value is blank or contains unedited CVC template brackets."""
+    if not isinstance(value, str):
+        return ''
+    cleaned = value.strip()
+    if not cleaned:
+        return ''
+    lowered = cleaned.lower()
+    if any(marker in lowered for marker in _IDEA_PLACEHOLDER_MARKERS):
+        return ''
+    return cleaned
+
+
+def detect_broad_target_text(text: Optional[str]) -> bool:
+    """Detect unbounded target audience phrasing ('everyone', 'all businesses', etc.)."""
+    cleaned = strip_idea_template_placeholder(text)
+    if not cleaned:
+        return False
+    return bool(_BROAD_TARGET_REGEX.search(cleaned))
+
+
+def detect_feature_only_text(text: Optional[str], value_prop: Optional[str] = None) -> bool:
+    """Detect pure feature/solution descriptions lacking problem pain or outcome cues."""
+    cleaned_idea = strip_idea_template_placeholder(text)
+    cleaned_vp = strip_idea_template_placeholder(value_prop)
+    combined = ' '.join(part for part in (cleaned_idea, cleaned_vp) if part).strip()
+    if not combined:
+        return False
+    has_feature = bool(_FEATURE_PITCH_REGEX.search(combined))
+    has_outcome = bool(_PROBLEM_OUTCOME_REGEX.search(combined))
+    return has_feature and not has_outcome
+
+
+def reconcile_idea_clarity(
+    *,
+    problem_defined: Optional[bool] = None,
+    target_user_specific: Optional[bool] = None,
+    idea_description: Optional[str] = None,
+    problem_description: Optional[str] = None,
+    target_user_description: Optional[str] = None,
+    value_proposition: Optional[str] = None,
+    value_prop_clear: Optional[bool] = None,
+    idea_is_just_features: Optional[bool] = None,
+    user_customer_payer_same: Optional[bool] = None,
+    first_use_case: Optional[str] = None,
+    first_use_case_defined: Optional[bool] = None,
+    falsification_criteria: Optional[str] = None,
+    falsification_criteria_defined: Optional[bool] = None,
+    has_spoken_to_users: Optional[str] = None,
+    direct_evidence_count: int = 0,
+    falsifiable_assumption_count: int = 0,
+) -> dict:
+    """Reconcile client flags and free text into deterministic concept clarity provenance (V0-V3)."""
+    clean_idea = strip_idea_template_placeholder(idea_description)
+    clean_problem = strip_idea_template_placeholder(problem_description) or clean_idea
+    clean_target = strip_idea_template_placeholder(target_user_description)
+    clean_vp = strip_idea_template_placeholder(value_proposition)
+    clean_use_case = strip_idea_template_placeholder(first_use_case)
+    clean_falsification = strip_idea_template_placeholder(falsification_criteria)
+
+    broad_target_detected = detect_broad_target_text(clean_target)
+    if target_user_description is not None:
+        if broad_target_detected or len(clean_target) < 8:
+            resolved_target_specific = False
+        elif target_user_specific is False:
+            resolved_target_specific = False
+        else:
+            resolved_target_specific = True
+    else:
+        resolved_target_specific = bool(target_user_specific) if target_user_specific is not None else False
+
+    feature_only_detected = detect_feature_only_text(clean_problem or clean_idea, clean_vp)
+    if idea_is_just_features is True or feature_only_detected:
+        resolved_just_features: Optional[bool] = True
+    elif idea_is_just_features is False:
+        resolved_just_features = False
+    else:
+        resolved_just_features = None
+
+    if clean_problem or clean_idea:
+        if len(clean_problem or clean_idea) < 12 or resolved_just_features is True:
+            resolved_problem_defined = False if len(clean_problem or clean_idea) < 12 else bool(
+                problem_defined if problem_defined is not None else True
+            )
+        else:
+            resolved_problem_defined = True if problem_defined is None else bool(problem_defined)
+    else:
+        resolved_problem_defined = bool(problem_defined) if problem_defined is not None else False
+
+    if value_prop_clear is not None:
+        resolved_vp_clear: Optional[bool] = bool(value_prop_clear)
+    elif clean_vp:
+        resolved_vp_clear = not detect_feature_only_text(clean_vp) and len(clean_vp) >= 12
+    else:
+        resolved_vp_clear = None
+
+    if first_use_case_defined is not None:
+        resolved_use_case = bool(first_use_case_defined)
+    elif clean_use_case:
+        resolved_use_case = len(clean_use_case) >= 10
+    else:
+        resolved_use_case = False
+
+    if falsification_criteria_defined is not None:
+        resolved_falsifiable = bool(falsification_criteria_defined)
+    else:
+        resolved_falsifiable = len(clean_falsification) >= 10 or falsifiable_assumption_count >= 1
+
+    direct_count = max(0, int(direct_evidence_count or 0))
+    spoken = (has_spoken_to_users or '').strip().lower()
+    has_real_user_contact = direct_count >= 2 or spoken == 'yes_multiple'
+    has_some_contact = has_real_user_contact or direct_count >= 1 or spoken == 'yes_briefly'
+
+    structured_concept = bool(
+        resolved_problem_defined
+        and resolved_target_specific
+        and resolved_just_features is not True
+        and resolved_vp_clear is True
+        and resolved_falsifiable
+        and user_customer_payer_same is not False
+    )
+
+    if direct_count >= 2 and resolved_problem_defined and resolved_target_specific and resolved_vp_clear is True:
+        provenance = IDEA_PROVENANCE_V3
+    elif has_some_contact and resolved_problem_defined and resolved_target_specific:
+        provenance = IDEA_PROVENANCE_V2
+    elif resolved_problem_defined and resolved_target_specific and (resolved_vp_clear is True or resolved_use_case or resolved_falsifiable):
+        provenance = IDEA_PROVENANCE_V1
+    else:
+        provenance = IDEA_PROVENANCE_V0
+
+    return {
+        'problem_defined': resolved_problem_defined,
+        'target_user_specific': resolved_target_specific,
+        'idea_is_just_features': resolved_just_features,
+        'value_prop_clear': resolved_vp_clear,
+        'user_customer_payer_same': user_customer_payer_same,
+        'first_use_case_defined': resolved_use_case,
+        'falsification_criteria_defined': resolved_falsifiable,
+        'broad_target_detected': broad_target_detected,
+        'feature_only_detected': feature_only_detected,
+        'has_spoken_to_users': spoken or None,
+        'direct_evidence_count': direct_count,
+        'has_real_user_contact': has_real_user_contact,
+        'structured_concept_ready': structured_concept,
+        'provenance': provenance,
+        'provenance_label': IDEA_PROVENANCE_LABELS[provenance],
+    }
+
+
+def reconcile_financial_cashflow(
+    runway_months: Optional[float] = None,
+    liquid_savings: Optional[float] = None,
+    monthly_essential_burn: Optional[float] = None,
+    monthly_outside_income: Optional[float] = None,
+) -> dict:
+    """Reconcile self-reported runway months (V0) with cashflow inputs (V1)."""
+    declared = max(0.0, float(runway_months)) if runway_months is not None else None
+    savings = max(0.0, float(liquid_savings)) if liquid_savings is not None else None
+    burn = max(0.0, float(monthly_essential_burn)) if monthly_essential_burn is not None else None
+    outside = (
+        max(0.0, float(monthly_outside_income or 0.0))
+        if (monthly_outside_income is not None or (savings is not None and burn is not None))
+        else None
+    )
+
+    if savings is not None and burn is not None and burn > 0.0:
+        net_burn = burn - float(outside or 0.0)
+        income_covers_burn = net_burn <= 0.0
+        cashflow_months = 24.0 if income_covers_burn else round(savings / net_burn, 2)
+        mismatch_overclaimed = (
+            declared is not None
+            and declared > max(cashflow_months * 1.25, cashflow_months + 1.0)
+        )
+        resolved_months = (
+            min(declared, cashflow_months)
+            if (declared is not None and mismatch_overclaimed)
+            else cashflow_months
+        )
+        return {
+            'provenance': 'V1_CASHFLOW_CALCULATED',
+            'resolved_runway_months': round(max(0.0, resolved_months), 2),
+            'cashflow_runway_months': cashflow_months,
+            'net_monthly_burn': round(max(0.0, net_burn), 2),
+            'income_covers_burn': income_covers_burn,
+            'mismatch_overclaimed': mismatch_overclaimed,
+        }
+
+    return {
+        'provenance': 'V0_SELF_REPORTED',
+        'resolved_runway_months': round(declared, 2) if declared is not None else 0.0,
+        'cashflow_runway_months': None,
+        'net_monthly_burn': None,
+        'income_covers_burn': False,
+        'mismatch_overclaimed': False,
+    }
 
 # ---------------------------------------------------------------------------
 # Route constants
@@ -123,21 +380,203 @@ class Phase1RuleEngine:
     # ------------------------------------------------------------------
     def evaluate_financial_readiness(
         self,
-        runway_months: float,
+        runway_months: Optional[float],
         income_stable: bool,
         debt_pressure_level: Optional[int] = None,   # 0-5 when measured
         has_dependants: Optional[bool] = None,
         high_debt: Optional[bool] = None,
+        encumbered_runway_share: float = 0.0,
+        benefit_cliff_risk: bool = False,
+        healthcare_continuity_risk: bool = False,
+        reemployment_months: Optional[float] = None,
+        liquid_savings: Optional[float] = None,
+        monthly_essential_burn: Optional[float] = None,
+        monthly_outside_income: Optional[float] = None,
+        venture_experiment_budget: Optional[float] = None,
+        venture_capital_intensity: Optional[str] = None,
     ) -> DimensionResult:
         """
         Thresholds (CEO Section 4.2 / MASLOW_SCORING_DESIGN.md):
           Level 5: high_debt + no_income + has_dependants
           Level 4: runway < 1 month  OR  (high_debt AND no_income)
-          Level 3: runway 1-2 months
-          Level 2: runway 3-5 months
+          Level 3: runway 1-2 months (or benefit-cliff / unstable-healthcare / parachute / experiment-budget / capital-intensity guard)
+          Level 2: runway 3-5 months (or re-employment horizon exceeds runway)
           Level 1: runway 6-11 months  OR  income_stable + 6+ months
           Level 0: runway >= 12 AND income_stable
         """
+        cashflow = reconcile_financial_cashflow(
+            runway_months=runway_months,
+            liquid_savings=liquid_savings,
+            monthly_essential_burn=monthly_essential_burn,
+            monthly_outside_income=monthly_outside_income,
+        )
+        resolved_runway = float(cashflow['resolved_runway_months'])
+        haircut = max(0.0, min(0.95, float(encumbered_runway_share or 0.0)))
+        effective_runway = max(0.0, resolved_runway * (1.0 - haircut))
+        resolved_high_debt = high_debt
+        if resolved_high_debt is None and debt_pressure_level is not None and int(debt_pressure_level) >= 4:
+            resolved_high_debt = True
+        base = self._evaluate_financial_core(
+            effective_runway,
+            income_stable=income_stable,
+            debt_pressure_level=debt_pressure_level,
+            has_dependants=has_dependants,
+            high_debt=resolved_high_debt,
+        )
+        if base.level >= LEVEL_HARD_STOP:
+            return base
+
+        blockers = list(base.blockers)
+        warnings = list(base.warnings)
+        level = base.level
+        score = base.score
+
+        if haircut >= 0.25 and effective_runway < resolved_runway:
+            warnings.append(
+                f'Illiquid or penalized reserves discounted: effective unencumbered runway is {effective_runway:.1f} months.'
+            )
+
+        if benefit_cliff_risk:
+            level = max(level, LEVEL_SOFT_BLOCK)
+            score = min(score, 40)
+            blockers.append({
+                'type': 'BENEFIT_CLIFF_SOFT_BLOCK',
+                'dimension': 'financial_readiness',
+                'severity': LEVEL_SOFT_BLOCK,
+                'reason': 'Incorporating or billing revenue may trigger an unintended statutory benefit cliff.',
+                'what_is_blocked': ['incorporate', 'public_launch', 'quit_job'],
+                'what_is_allowed': _FREE_ACTIONS,
+                'unlock_condition':
+                    'Confirm permitted startup rules with a benefits advisor before forming an entity or invoicing.',
+            })
+
+        if healthcare_continuity_risk:
+            hc_sev = LEVEL_SOFT_BLOCK if not income_stable else LEVEL_WARNING
+            level = max(level, hc_sev)
+            score = min(score, 45 if hc_sev >= LEVEL_SOFT_BLOCK else 60)
+            if hc_sev >= LEVEL_SOFT_BLOCK:
+                blockers.append({
+                    'type': 'HEALTHCARE_CONTINUITY_WATCH',
+                    'dimension': 'financial_readiness',
+                    'severity': LEVEL_SOFT_BLOCK,
+                    'reason': 'Gap in healthcare or liability coverage detected without stable employment income.',
+                    'what_is_blocked': ['quit_job'],
+                    'what_is_allowed': _FREE_ACTIONS,
+                    'unlock_condition': 'Confirm continuous health and liability coverage before leaving employment.',
+                })
+            else:
+                warnings.append(
+                    'Verify healthcare and disability coverage continuity before transitioning out of current employment.'
+                )
+
+        if cashflow['mismatch_overclaimed']:
+            warnings.append(
+                f"Declared runway ({float(runway_months):.1f}m) exceeds cashflow-implied runway ({cashflow['cashflow_runway_months']:.1f}m); using conservative cashflow runway."
+            )
+
+        parachute_months = (
+            max(0.0, float(reemployment_months))
+            if reemployment_months is not None
+            else (
+                DEFAULT_REEMPLOYMENT_PARACHUTE_MONTHS
+                if liquid_savings is not None and monthly_essential_burn is not None
+                else None
+            )
+        )
+        if parachute_months is not None and not income_stable:
+            safe_window = max(0.0, effective_runway - parachute_months)
+            if parachute_months > effective_runway:
+                level = max(level, LEVEL_WARNING)
+                score = min(score, 55)
+                warnings.append(
+                    f'Estimated time to re-employ ({parachute_months:.0f}m) exceeds unencumbered runway ({effective_runway:.1f}m).'
+                )
+            if safe_window < 1.0:
+                level = max(level, LEVEL_SOFT_BLOCK)
+                score = min(score, 35)
+                blockers.append({
+                    'type': 'REEMPLOYMENT_PARACHUTE_SOFT_BLOCK',
+                    'dimension': 'financial_readiness',
+                    'severity': LEVEL_SOFT_BLOCK,
+                    'reason': (
+                        f'Safe experiment window ({safe_window:.1f}m) after reserving '
+                        f'{parachute_months:.0f}m re-employment parachute is below 1 month.'
+                    ),
+                    'what_is_blocked': list(dict.fromkeys(['quit_job', 'take_loan', 'sign_lease', *_PAID_ACTIONS])),
+                    'unlock_condition': 'Ensure unencumbered runway exceeds your re-employment parachute by at least 1 month or stabilize outside income.',
+                })
+
+        if (
+            not income_stable
+            and liquid_savings is not None
+            and venture_experiment_budget is not None
+            and float(liquid_savings) > 0.0
+            and float(venture_experiment_budget) > 0.5 * float(liquid_savings)
+        ):
+            level = max(level, LEVEL_SOFT_BLOCK)
+            score = min(score, 35)
+            blockers.append({
+                'type': 'UNRINGFENCED_EXPERIMENT_BUDGET',
+                'dimension': 'financial_readiness',
+                'severity': LEVEL_SOFT_BLOCK,
+                'reason': (
+                    f'Planned experiment budget ({float(venture_experiment_budget):,.0f}) exceeds 50% of liquid savings '
+                    f'({float(liquid_savings):,.0f}) without stable household income.'
+                ),
+                'what_is_blocked': list(dict.fromkeys(['quit_job', 'take_loan', 'sign_lease', *_PAID_ACTIONS])),
+                'unlock_condition': 'Ringfence household runway and cap unvalidated venture spend below 50% of liquid savings.',
+            })
+        elif (
+            not income_stable
+            and liquid_savings is not None
+            and venture_experiment_budget is not None
+            and float(liquid_savings) <= 0.0
+            and float(venture_experiment_budget) > 0.0
+        ):
+            level = max(level, LEVEL_SOFT_BLOCK)
+            score = min(score, 30)
+            blockers.append({
+                'type': 'UNRINGFENCED_EXPERIMENT_BUDGET',
+                'dimension': 'financial_readiness',
+                'severity': LEVEL_SOFT_BLOCK,
+                'reason': 'Planned venture experiment spend has zero backing liquid savings without stable income.',
+                'what_is_blocked': list(dict.fromkeys(['quit_job', 'take_loan', 'sign_lease', *_PAID_ACTIONS])),
+                'unlock_condition': 'Hold paid experiments until liquid household reserves or stable income are confirmed.',
+            })
+
+        cap_mode = str(venture_capital_intensity or '').strip().upper()
+        if cap_mode in HIGH_CAPITAL_INTENSITY_MODES and not income_stable:
+            if effective_runway < 6.0:
+                level = max(level, LEVEL_SOFT_BLOCK)
+                score = min(score, 35)
+                blockers.append({
+                    'type': 'VENTURE_CAPITAL_INTENSITY_MISMATCH',
+                    'dimension': 'financial_readiness',
+                    'severity': LEVEL_SOFT_BLOCK,
+                    'reason': (
+                        f'High capital-intensity or regulated venture ({cap_mode.lower()}) requires >= 6 months '
+                        f'unencumbered runway (currently {effective_runway:.1f}m).'
+                    ),
+                    'what_is_blocked': list(dict.fromkeys(['quit_job', 'take_loan', 'sign_lease', *_PAID_ACTIONS])),
+                    'unlock_condition': 'Extend unencumbered runway to 6+ months, stabilize outside income, or validate with a software/service wedge.',
+                })
+            elif effective_runway < 9.0:
+                level = max(level, LEVEL_WARNING)
+                score = min(score, 55)
+                warnings.append(
+                    f'High capital-intensity venture ({cap_mode.lower()}) carries elevated buffer risk below 9 months unencumbered runway ({effective_runway:.1f}m).'
+                )
+
+        return DimensionResult(score=score, level=level, blockers=blockers, warnings=warnings)
+
+    def _evaluate_financial_core(
+        self,
+        runway_months: float,
+        income_stable: bool,
+        debt_pressure_level: Optional[int] = None,
+        has_dependants: Optional[bool] = None,
+        high_debt: Optional[bool] = None,
+    ) -> DimensionResult:
         blockers = []
         warnings = []
 
@@ -353,6 +792,46 @@ class Phase1RuleEngine:
     # DIMENSION 3: Personal Stability
     # ------------------------------------------------------------------
     def evaluate_personal_stability(
+        self,
+        stress_level: int,                  # 0-5
+        burnout_signals: List[str],
+        life_chaos_signals: List[str],
+        acute_personal_crisis: Optional[bool] = None,
+        caregiving_without_backup: bool = False,
+    ) -> DimensionResult:
+        res = self._evaluate_personal_stability_core(
+            stress_level=stress_level,
+            burnout_signals=burnout_signals,
+            life_chaos_signals=life_chaos_signals,
+            acute_personal_crisis=acute_personal_crisis,
+        )
+        if not caregiving_without_backup or res.level >= LEVEL_HARD_BLOCK:
+            return res
+
+        warnings = list(res.warnings)
+        blockers = list(res.blockers)
+        level = res.level
+        score = res.score
+        if stress_level >= 3 or len(life_chaos_signals) >= 1:
+            level = max(level, LEVEL_SOFT_BLOCK)
+            score = min(score, 40)
+            blockers.append({
+                'type': 'CAREGIVING_BACKUP_GAP',
+                'dimension': 'personal_stability',
+                'severity': LEVEL_SOFT_BLOCK,
+                'reason': 'Primary caregiving duties without backup coverage elevate execution disruption risk.',
+                'what_is_blocked': ['rigid_sla_commitments', 'high_pressure_deadlines'],
+                'what_is_allowed': _FREE_ACTIONS,
+                'unlock_condition': 'Arrange backup caregiving coverage or switch to async micro-sprint pacing.',
+            })
+        else:
+            level = max(level, LEVEL_WARNING)
+            score = min(score, 55)
+            warnings.append('Primary caregiving lacks backup support — build slack into weekly milestones.')
+
+        return DimensionResult(score=score, level=level, blockers=blockers, warnings=warnings)
+
+    def _evaluate_personal_stability_core(
         self,
         stress_level: int,                  # 0-5
         burnout_signals: List[str],
@@ -585,10 +1064,13 @@ class Phase1RuleEngine:
         value_prop_clear: Optional[bool] = None,
         idea_is_just_features: Optional[bool] = None,
         user_customer_payer_same: Optional[bool] = None,
+        *,
+        first_use_case_defined: Optional[bool] = None,
+        falsification_criteria_defined: Optional[bool] = None,
+        has_spoken_to_users: Optional[str] = None,
+        direct_evidence_count: int = 0,
     ) -> DimensionResult:
-        """
-        "Everyone is my customer" ΓåÆ Level 4 Block (blocks market research).
-        """
+        """Evaluate whether concept anatomy is clear and grounded enough to test safely."""
         blockers = []
         warnings = []
 
@@ -629,21 +1111,73 @@ class Phase1RuleEngine:
                     'The idea is described as a set of features, not a solution to a problem. '
                     'Reframe around the problem first.'
                 )
+                blockers.append({
+                    'type': 'IDEA_FEATURES_WITHOUT_PROBLEM',
+                    'dimension': 'idea_clarity',
+                    'severity': LEVEL_SOFT_BLOCK,
+                    'reason': 'The concept reads like a feature list without naming a concrete user pain or measurable outcome.',
+                    'what_is_blocked': ['paid_development', 'go_to_market', 'investor_pitch'],
+                    'what_is_allowed': ['problem_interviews', 'pain_point_mapping', 'idea_clarification'],
+                    'unlock_condition': 'Reframe the concept around the specific customer problem, current workaround cost, and measurable outcome.',
+                })
             if value_prop_clear is False:
                 warnings.append('Value proposition (why this, why you) is not yet clear.')
+                if not blockers:
+                    blockers.append({
+                        'type': 'IDEA_VALUE_PROP_UNCLEAR',
+                        'dimension': 'idea_clarity',
+                        'severity': LEVEL_SOFT_BLOCK,
+                        'reason': 'Outcome-focused value proposition is not yet clear enough for customer testing.',
+                        'what_is_blocked': ['go_to_market', 'pricing_definition'],
+                        'what_is_allowed': ['problem_interviews', 'idea_clarification'],
+                        'unlock_condition': 'State the concrete outcome and why this beats the target user\'s current workaround.',
+                    })
             score = 40 if value_prop_clear else 30
-            return DimensionResult(score=score, level=level, warnings=warnings)
+            return DimensionResult(score=score, level=level, blockers=blockers, warnings=warnings)
 
         if user_customer_payer_same is False:
             warnings.append(
                 'The user, customer, and payer may be different people. '
-                'Clarify who pays and who benefits ΓÇö this affects your business model significantly.'
+                'Clarify who pays and who benefits — this affects your business model significantly.'
             )
             return DimensionResult(score=55, level=LEVEL_WARNING, warnings=warnings)
 
-        # --- Level 0-1: Clear idea ---
-        score = 70 + (10 if problem_defined else 0) + (10 if value_prop_clear else 0)
-        return DimensionResult(score=min(100, score), level=LEVEL_OK)
+        # --- Level 0 (Strong) vs Level 1 (Adequate) ---
+        spoken = (has_spoken_to_users or '').strip().lower()
+        direct_count = max(0, int(direct_evidence_count or 0))
+        real_contact = direct_count >= 2 or spoken == 'yes_multiple'
+        structured_ready = bool(
+            value_prop_clear is True
+            and falsification_criteria_defined is True
+            and user_customer_payer_same is not False
+        )
+        if real_contact and structured_ready:
+            score = min(
+                100,
+                88
+                + (4 if first_use_case_defined else 0)
+                + (4 if direct_count >= 2 else 0)
+                + (4 if user_customer_payer_same is True else 0),
+            )
+            return DimensionResult(score=score, level=LEVEL_HEALTHY)
+
+        if spoken in {'no', 'no_but_know_them'} and direct_count == 0:
+            warnings.append(
+                'Concept clarity rests on desk assumptions until tested in real target-user conversations.'
+            )
+        elif not structured_ready:
+            warnings.append(
+                'Add a measurable outcome value proposition and a falsifiable kill criterion to unlock Strong Idea Clarity.'
+            )
+
+        score = min(
+            84,
+            72
+            + (8 if problem_defined else 0)
+            + (2 if value_prop_clear else 0)
+            + (2 if (real_contact or spoken == 'yes_briefly' or direct_count >= 1) else 0),
+        )
+        return DimensionResult(score=score, level=LEVEL_OK, warnings=warnings)
 
     # ------------------------------------------------------------------
     # DIMENSION 7: Founder-Idea Fit
@@ -700,6 +1234,9 @@ class Phase1RuleEngine:
         employer_ip_risk: bool = False,
         immigration_restriction: bool = False,
         illegal_venture: bool = False,
+        non_solicitation_risk: bool = False,
+        university_or_grant_ip_risk: bool = False,
+        kyc_or_disqualification_bar: bool = False,
     ) -> DimensionResult:
         """
         Legal/Ethical is HIGHEST PRIORITY (Priority 1 in routing order).
@@ -723,21 +1260,37 @@ class Phase1RuleEngine:
                 }],
             )
 
+        blockers = []
+        warnings = []
+        min_score = 95
+        max_level = LEVEL_HEALTHY
+
         if immigration_restriction:
-            return DimensionResult(
-                score=0,
-                level=LEVEL_HARD_STOP,
-                blockers=[{
-                    'type': 'IMMIGRATION_LEGAL_STOP',
-                    'dimension': 'legal_employment',
-                    'severity': LEVEL_HARD_STOP,
-                    'reason': 'Immigration or visa restrictions prevent self-employment.',
-                    'what_is_blocked': ['all_active_activities'],
-                    'what_is_allowed': ['planning', 'legal_research'],
-                    'unlock_condition':
-                        'Consult an immigration lawyer to explore legal paths to entrepreneurship.',
-                }],
-            )
+            blockers.append({
+                'type': 'IMMIGRATION_LEGAL_STOP',
+                'dimension': 'legal_employment',
+                'severity': LEVEL_HARD_STOP,
+                'reason': 'Immigration or visa restrictions prevent self-employment.',
+                'what_is_blocked': ['all_active_activities'],
+                'what_is_allowed': ['planning', 'legal_research'],
+                'unlock_condition':
+                    'Consult an immigration lawyer to explore legal paths to entrepreneurship.',
+            })
+            min_score = min(min_score, 0)
+            max_level = max(max_level, LEVEL_HARD_STOP)
+
+        if kyc_or_disqualification_bar:
+            blockers.append({
+                'type': 'KYC_FIDUCIARY_HARD_BLOCK',
+                'dimension': 'legal_employment',
+                'severity': LEVEL_HARD_BLOCK,
+                'reason': 'Banking KYB or statutory director-disqualification restriction detected.',
+                'what_is_blocked': ['incorporate', 'accept_investment', 'take_loan'],
+                'what_is_allowed': ['planning', 'legal_research'],
+                'unlock_condition': 'Resolve KYB or director eligibility constraints with qualified legal counsel.',
+            })
+            min_score = min(min_score, 15)
+            max_level = max(max_level, LEVEL_HARD_BLOCK)
 
         if employer_ip_risk:
             blockers.append({
@@ -752,7 +1305,21 @@ class Phase1RuleEngine:
                     'Get written confirmation from your employer or consult an employment '
                     'lawyer to clarify IP ownership.',
             })
-            return DimensionResult(score=20, level=LEVEL_HARD_BLOCK, blockers=blockers)
+            min_score = min(min_score, 20)
+            max_level = max(max_level, LEVEL_HARD_BLOCK)
+
+        if university_or_grant_ip_risk:
+            blockers.append({
+                'type': 'BACKGROUND_IP_ENCUMBRANCE_BLOCK',
+                'dimension': 'legal_employment',
+                'severity': LEVEL_HARD_BLOCK,
+                'reason': 'Potential background IP encumbrance from university, grant, or prior institution.',
+                'what_is_blocked': ['incorporate', 'send_investor_materials', 'commercial_licensing'],
+                'what_is_allowed': ['planning', 'customer_conversations'],
+                'unlock_condition': 'Secure written IP release or technology-transfer clarification before commercializing.',
+            })
+            min_score = min(min_score, 20)
+            max_level = max(max_level, LEVEL_HARD_BLOCK)
 
         if has_non_compete and non_compete_in_same_area is True:
             blockers.append({
@@ -765,13 +1332,74 @@ class Phase1RuleEngine:
                 'unlock_condition':
                     'Consult an employment lawyer to understand the exact scope of your non-compete.',
             })
-            return DimensionResult(score=40, level=LEVEL_SOFT_BLOCK, blockers=blockers)
+            min_score = min(min_score, 40)
+            max_level = max(max_level, LEVEL_SOFT_BLOCK)
+        elif has_non_compete:
+            warnings.append('Non-compete exists — scope unclear. Verify before building in your industry.')
+            min_score = min(min_score, 70)
+            max_level = max(max_level, LEVEL_WARNING)
 
-        if has_non_compete:
+        if non_solicitation_risk:
+            blockers.append({
+                'type': 'NON_SOLICITATION_SOFT_BLOCK',
+                'dimension': 'legal_employment',
+                'severity': LEVEL_SOFT_BLOCK,
+                'reason': 'Active non-solicitation covenant may restrict approaching former clients or staff.',
+                'what_is_blocked': ['employer_account_outreach', 'colleague_poaching'],
+                'what_is_allowed': ['independent_prospect_discovery'],
+                'unlock_condition': 'Restrict customer outreach to unrelated accounts or verify covenant scope with counsel.',
+            })
+            min_score = min(min_score, 40)
+            max_level = max(max_level, LEVEL_SOFT_BLOCK)
+
+        return DimensionResult(score=min_score, level=max_level, blockers=blockers, warnings=warnings)
+
+    def evaluate_cofounder_governance(
+        self,
+        cofounder_count: int = 1,
+        vesting_cliff_agreed: bool = True,
+        ip_assigned_all_contributors: bool = True,
+        deadlock_mechanism_defined: bool = True,
+    ) -> DimensionResult:
+        """Evaluate relational/equity hygiene when more than one founder is involved."""
+        if int(cofounder_count or 1) <= 1:
+            return DimensionResult(score=95, level=LEVEL_HEALTHY)
+
+        if not ip_assigned_all_contributors:
             return DimensionResult(
-                score=70,
+                score=20,
+                level=LEVEL_HARD_BLOCK,
+                blockers=[{
+                    'type': 'COFOUNDER_IP_UNASSIGNED_BLOCK',
+                    'dimension': 'legal_employment',
+                    'severity': LEVEL_HARD_BLOCK,
+                    'reason': 'Multi-founder venture lacks signed IP assignment from every founder and contributor.',
+                    'what_is_blocked': ['send_investor_materials', 'accept_investment', 'public_launch'],
+                    'what_is_allowed': ['planning', 'customer_conversations'],
+                    'unlock_condition': 'Execute written IP assignments across all co-founders and contributors.',
+                }],
+            )
+
+        if not vesting_cliff_agreed:
+            return DimensionResult(
+                score=40,
+                level=LEVEL_SOFT_BLOCK,
+                blockers=[{
+                    'type': 'COFOUNDER_UNVESTED_SPLIT_BLOCK',
+                    'dimension': 'legal_employment',
+                    'severity': LEVEL_SOFT_BLOCK,
+                    'reason': 'Co-founder split lacks 4-year reverse vesting with a 1-year cliff.',
+                    'what_is_blocked': ['incorporate', 'accept_investment'],
+                    'what_is_allowed': ['equity_split_planning'],
+                    'unlock_condition': 'Adopt contribution-weighted equity with a 48-month vesting schedule and 12-month cliff.',
+                }],
+            )
+
+        if not deadlock_mechanism_defined:
+            return DimensionResult(
+                score=65,
                 level=LEVEL_WARNING,
-                warnings=['Non-compete exists ΓÇö scope unclear. Verify before building in your industry.'],
+                warnings=['Multi-founder venture has no documented deadlock tie-breaker or decision-rights split.'],
             )
 
         return DimensionResult(score=95, level=LEVEL_HEALTHY)
@@ -1135,9 +1763,33 @@ class Phase1RuleEngine:
         r = responses  # shorthand
 
         # --- Run each dimension ---
+        debt_pressure_raw = r.get('debt_pressure_level')
+        debt_pressure_level = int(debt_pressure_raw) if debt_pressure_raw is not None else None
+        has_dependants_raw = r.get('has_dependants')
+        has_dependants = bool(has_dependants_raw) if has_dependants_raw is not None else None
+        high_debt_raw = r.get('high_debt')
+        if high_debt_raw is not None:
+            high_debt = bool(high_debt_raw)
+        elif debt_pressure_level is not None and debt_pressure_level >= 4:
+            high_debt = True
+        else:
+            high_debt = None
+
         fin = self.evaluate_financial_readiness(
-            runway_months=float(r['financial_runway_months']),
+            runway_months=r.get('financial_runway_months'),
             income_stable=r['income_stable'],
+            debt_pressure_level=debt_pressure_level,
+            has_dependants=has_dependants,
+            high_debt=high_debt,
+            encumbered_runway_share=float(r.get('encumbered_runway_share', 0.0) or 0.0),
+            benefit_cliff_risk=bool(r.get('benefit_cliff_risk', False)),
+            healthcare_continuity_risk=bool(r.get('healthcare_continuity_risk', False)),
+            reemployment_months=r.get('reemployment_months'),
+            liquid_savings=r.get('liquid_savings'),
+            monthly_essential_burn=r.get('monthly_essential_burn'),
+            monthly_outside_income=r.get('monthly_outside_income'),
+            venture_experiment_budget=r.get('venture_experiment_budget'),
+            venture_capital_intensity=r.get('venture_capital_intensity'),
         )
 
         time = self.evaluate_time_capacity(
@@ -1149,6 +1801,7 @@ class Phase1RuleEngine:
             stress_level=r['stress_level'],
             burnout_signals=list(r['burnout_signals']),
             life_chaos_signals=list(r['life_chaos_signals']),
+            caregiving_without_backup=bool(r.get('caregiving_without_backup', False)),
         )
 
         motivation = self.evaluate_motivation_quality(
@@ -1171,19 +1824,62 @@ class Phase1RuleEngine:
         else:
             skills = None
 
+        reconciled_idea = reconcile_idea_clarity(
+            problem_defined=r.get('problem_defined'),
+            target_user_specific=r.get('target_user_specific'),
+            idea_description=r.get('idea_description'),
+            problem_description=r.get('problem_description'),
+            target_user_description=r.get('target_user_description'),
+            value_proposition=r.get('value_proposition'),
+            value_prop_clear=r.get('value_prop_clear'),
+            idea_is_just_features=r.get('idea_is_just_features'),
+            user_customer_payer_same=r.get('user_customer_payer_same'),
+            first_use_case=r.get('first_use_case'),
+            first_use_case_defined=r.get('first_use_case_defined'),
+            falsification_criteria=r.get('falsification_criteria'),
+            falsification_criteria_defined=r.get('falsification_criteria_defined'),
+            has_spoken_to_users=r.get('has_spoken_to_users'),
+            direct_evidence_count=int(r.get('direct_evidence_count') or 0),
+        )
         idea = self.evaluate_idea_clarity(
-            problem_defined=r['problem_defined'],
-            target_user_specific=r['target_user_specific'],
+            problem_defined=reconciled_idea['problem_defined'],
+            target_user_specific=reconciled_idea['target_user_specific'],
+            value_prop_clear=reconciled_idea['value_prop_clear'],
+            idea_is_just_features=reconciled_idea['idea_is_just_features'],
+            user_customer_payer_same=reconciled_idea['user_customer_payer_same'],
+            first_use_case_defined=reconciled_idea['first_use_case_defined'],
+            falsification_criteria_defined=reconciled_idea['falsification_criteria_defined'],
+            has_spoken_to_users=reconciled_idea['has_spoken_to_users'],
+            direct_evidence_count=reconciled_idea['direct_evidence_count'],
         )
 
         fit = None
 
         legal = self.evaluate_legal_employment(
             has_non_compete=r['has_non_compete'],
+            non_compete_in_same_area=r.get('non_compete_in_same_area'),
             employer_ip_risk=r['employer_ip_risk'],
             immigration_restriction=r['immigration_restriction'],
             illegal_venture=r['illegal_venture'],
+            non_solicitation_risk=bool(r.get('non_solicitation_risk', False)),
+            university_or_grant_ip_risk=bool(r.get('university_or_grant_ip_risk', False)),
+            kyc_or_disqualification_bar=bool(r.get('kyc_or_disqualification_bar', False)),
         )
+
+        cofounder_count = int(r.get('cofounder_count', 1) or 1)
+        if cofounder_count > 1:
+            cofounder_gov = self.evaluate_cofounder_governance(
+                cofounder_count=cofounder_count,
+                vesting_cliff_agreed=bool(r.get('vesting_cliff_agreed', True)),
+                ip_assigned_all_contributors=bool(r.get('ip_assigned_all_contributors', True)),
+                deadlock_mechanism_defined=bool(r.get('deadlock_mechanism_defined', True)),
+            )
+            legal = DimensionResult(
+                score=min(legal.score, cofounder_gov.score),
+                level=max(legal.level, cofounder_gov.level),
+                blockers=[*legal.blockers, *cofounder_gov.blockers],
+                warnings=[*legal.warnings, *cofounder_gov.warnings],
+            )
 
         health = self.evaluate_health_energy(
             energy_level=r['energy_level'],

@@ -2,8 +2,8 @@ export const landingCopy = {
   en: {
     brandSubtitle: 'Venture-building simplified', projectResources: 'Project documents', pricingLink: 'Pricing', termsLink: 'Terms', languageLabel: 'Switch language',
     dashboard: 'Dashboard', login: 'Log in', start: 'Start', readiness: 'Start your readiness check',
-    eyebrow: 'From idea to a clear next step', heroDescription: 'Changepreneurship helps you turn an idea into a venture. It brings your plans, decisions, and next steps together, so you can see the bigger picture and focus on what matters now.',
-    honesty: 'If your idea needs more work, the tool helps you see what to explore next—before you overcommit.',
+    eyebrow: 'AI executes · You steer direction', heroDescription: 'Changepreneurship is built so AI does the heavy lifting — synthesizing research, drafting plans, connecting venture facts, and modeling numbers — while keeping you in charge of top-level direction because the business is built for you.',
+    honesty: 'If something lacks evidence, AI flags it as an assumption and prepares what to verify next—before you overcommit.',
     startFree: 'Start with your idea', founderLogin: 'Sign in', actionCenter: 'See your next step', ventureState: 'View your venture',
     signalLabels: ['Your venture', 'Your next step', 'Your progress', 'Support when needed'], signalValues: ['One clear overview', 'A focused place to begin', 'See what is taking shape', 'Guidance when you need it'],
     connectedEyebrow: 'Keep the bigger picture in view', connectedTitle: 'A clearer picture of your venture.', connectedDescription: 'Your idea, customers, offer, and plans affect one another. Changepreneurship helps you see those connections without asking you to manage the frameworks behind them.',
@@ -26,8 +26,8 @@ export const landingCopy = {
   nl: {
     brandSubtitle: 'Venture-building simplified', projectResources: 'Projectdocumenten', pricingLink: 'Prijzen', termsLink: 'Voorwaarden', languageLabel: 'Taal wijzigen',
     dashboard: 'Overzicht', login: 'Inloggen', start: 'Aan de slag', readiness: 'Doe de gereedheidscheck',
-    eyebrow: 'Van idee naar een duidelijke volgende stap', heroDescription: 'Changepreneurship helpt je een idee om te zetten in een venture. Het brengt je plannen, keuzes en volgende stappen bij elkaar, zodat je het grotere plaatje ziet en je kunt richten op wat nu belangrijk is.',
-    honesty: 'Heeft je idee nog werk nodig? Dan helpt de tool je ontdekken wat je eerst kunt uitzoeken—voordat je te veel vastlegt.',
+    eyebrow: 'AI voert uit · Jij bepaalt de koers', heroDescription: 'Changepreneurship is gebouwd zodat AI het zware werk uitvoert — onderzoek structureren, plannen uitwerken, venture-feiten verbinden en cijfers doorrekenen — terwijl jij de koers op hoofdlijnen bepaalt omdat het bedrijf voor jou wordt gebouwd.',
+    honesty: 'Ontbreekt er bewijs? Dan markeert AI dat als aanname en zet klaar wat eerst getoetst moet worden—voordat je te veel vastlegt.',
     startFree: 'Begin met jouw idee', founderLogin: 'Inloggen', actionCenter: 'Bekijk je volgende stap', ventureState: 'Bekijk je venture',
     signalLabels: ['Jouw venture', 'Jouw volgende stap', 'Jouw voortgang', 'Hulp wanneer nodig'], signalValues: ['Eén helder overzicht', 'Een gerichte plek om te beginnen', 'Zie wat vorm krijgt', 'Begeleiding wanneer jij die nodig hebt'],
     connectedEyebrow: 'Houd het grotere plaatje in zicht', connectedTitle: 'Een helder beeld van je venture.', connectedDescription: 'Je idee, klanten, aanbod en plannen beïnvloeden elkaar. Changepreneurship laat die samenhang zien zonder dat jij de achterliggende frameworks hoeft te beheren.',

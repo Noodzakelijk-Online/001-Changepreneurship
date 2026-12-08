@@ -324,6 +324,10 @@ class PhaseGateEvaluator:
         """
         missing: List[str] = []
         try:
+            sustainment_block = self._check_sustainment_gate(user_id, venture_id, 4)
+            if sustainment_block is not None:
+                return sustainment_block
+
             from src.services.evidence_analysis_service import EvidenceAnalysisService
             dist = EvidenceAnalysisService().strength_distribution(user_id)
             if not dist['has_direct']:
@@ -372,6 +376,10 @@ class PhaseGateEvaluator:
         test but the Phase 6 gate still prevents proceeding without adoption.
         """
         try:
+            sustainment_block = self._check_sustainment_gate(user_id, venture_id, 5)
+            if sustainment_block is not None:
+                return sustainment_block
+
             from src.models.concept_testing import ConceptTestResult
             result = None
             if venture_id is not None:
@@ -405,6 +413,10 @@ class PhaseGateEvaluator:
         reviewed environment with an explicit decision.
         """
         try:
+            sustainment_block = self._check_sustainment_gate(user_id, venture_id, 6)
+            if sustainment_block is not None:
+                return sustainment_block
+
             concept = None
             env = None
             if venture_id is not None:
@@ -455,6 +467,10 @@ class PhaseGateEvaluator:
         environment and a prototype report with scale readiness and a recognized decision.
         """
         try:
+            sustainment_block = self._check_sustainment_gate(user_id, venture_id, 7)
+            if sustainment_block is not None:
+                return sustainment_block
+
             env = result = None
             if venture_id is not None:
                 from src.models.business_development import VentureEnvironment
@@ -490,3 +506,24 @@ class PhaseGateEvaluator:
             return _error('Phase 7 gate check error — verify your Business Prototype Test Report')
 
         return _draft(['Approve the current venture environment and complete a prototype test report'])
+
+    def _check_sustainment_gate(
+        self,
+        user_id: int,
+        venture_id: Optional[int],
+        phase_order: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Enforce longitudinal enablement blockers on Phase 4-7 gates."""
+        from src.services.human_enablement_service import HumanEnablementService
+
+        blocker = HumanEnablementService().evaluate_gate_sustainment_blockers(
+            user_id=user_id,
+            venture_id=venture_id,
+            phase_order=phase_order,
+        )
+        if blocker:
+            return _hard_block(
+                reason=blocker['reason'],
+                unlock_conditions=blocker['unlock_conditions'],
+            )
+        return None

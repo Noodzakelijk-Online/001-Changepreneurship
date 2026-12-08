@@ -28,7 +28,7 @@ export function getPhaseGate(phaseGates, phaseId) {
  * This prevents Phase 4 from opening while the frontend is still loading.
  */
 export function isPhaseAccessible(phaseGates, phaseId, gatesLoaded = true) {
-  if (phaseId === 'self_discovery') return true
+  if (phaseId === 'founder_readiness_check' || phaseId === 'self_discovery') return true
 
   if (!gatesLoaded) return false
 

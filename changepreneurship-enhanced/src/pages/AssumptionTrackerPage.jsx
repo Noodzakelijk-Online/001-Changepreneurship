@@ -568,6 +568,7 @@ export default function AssumptionTrackerPage() {
             <ArrowLeft aria-hidden="true" className="h-5 w-5" />
           </Link>
           <div className="flex-1">
+            <p className="text-[11px] font-mono uppercase tracking-wider text-primary">ASSUMPTION MATRIX</p>
             <h1 className="text-xl font-bold text-foreground">Assumption Tracker</h1>
             <p className="text-sm text-muted-foreground">
               Track and test the beliefs your venture is built on

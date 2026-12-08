@@ -1,6 +1,33 @@
 import { isPhaseAccessible } from './phaseAccess.js'
 import { displayText } from './experienceNavigation.js'
 
+export const STEP_ZERO_STAGE = {
+  id: 'founder_readiness_check',
+  stepNumber: 0,
+  slug: 'founder-readiness-check',
+  nl: 'Ondernemerscheck',
+  en: 'Founder readiness',
+  outcomeNl: 'Ontdek eerlijk of ondernemen nu bij jou past en waar je draagkracht zit.',
+  outcomeEn: 'Honestly check whether entrepreneurship fits you right now and where to strengthen your base.',
+}
+
+export function presentStepZeroStage(step0Data = null, locale = 'en') {
+  const completed = Boolean(step0Data?.completed)
+  const state = completed ? 'validated' : 'not_started'
+  const statusLabel = completed
+    ? displayText(locale, `Ingevuld · ${step0Data?.score ?? 0}%`, `Completed · ${step0Data?.score ?? 0}%`)
+    : displayText(locale, 'Aanbevolen als eerste', 'Recommended first check')
+  return {
+    ...STEP_ZERO_STAGE,
+    title: displayText(locale, STEP_ZERO_STAGE.nl, STEP_ZERO_STAGE.en),
+    outcome: displayText(locale, STEP_ZERO_STAGE.outcomeNl, STEP_ZERO_STAGE.outcomeEn),
+    accessible: true,
+    state,
+    statusLabel,
+    reason: '',
+  }
+}
+
 export const journeyStages = [
   { id: 'self_discovery', nl: 'Jouw vertrekpunt', en: 'Your starting point', outcomeNl: 'Je ervaring, ambities en beschikbare ruimte.', outcomeEn: 'Your experience, ambitions and room to begin.' },
   { id: 'idea_discovery', nl: 'Je idee', en: 'Your idea', outcomeNl: 'Een probleem en een richting die bij je passen.', outcomeEn: 'A problem and a direction that fit you.' },
