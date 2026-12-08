@@ -25,13 +25,16 @@ stateDiagram-v2
 
 These 25 capabilities are implemented across the Flask backend, PostgreSQL schema, and React SPA and verified in local unit/E2E suites (`dev/FEATURES.md`):
 
-- **Public Discovery & Intake (`ONB-01`–`ONB-04`)**:
-  - Bilingual (`EN`/`NL`) landing and pricing showcase (`LandingPage.jsx`, `PricingPage.jsx`) explaining the `2.5x` pay-per-use wallet with zero subscriptions.
-  - Account-free 60-second pre-signup stress test (`PreSignupSnapshotWidget.jsx`, `onboarding_v1.py`) and interactive sample deliverables (`SampleDeliverablesShowcase.jsx`).
-  - Guided 7-question intake (`OnboardingPage.jsx`, `first_snapshot_service.py`) generating a deterministic `FounderReadinessProfile` and initial risk items.
-- **7-Phase Venture Journey & Gates (`JRN-01`–`JRN-04`)**:
+- **Public Discovery, Step 0 & Intake (`ONB-01`–`ONB-04`)**:
+  - Bilingual (`EN`/`NL`) landing and pricing showcase (`LandingPage.jsx`, `PricingPage.jsx`, plus GitHub Pages `/docs`) explaining that **AI executes the heavy lifting** while the founder steers top-level direction under `2.5×` prepaid credits with zero subscriptions.
+  - Account-free 60-second pre-signup stress test (`PreSignupSnapshotWidget.jsx`, `onboarding_v1.py`) emitting risk, phase route, `ai_execution_plan`, and `founder_direction_needed`, paired with interactive deliverables (`SampleDeliverablesShowcase.jsx`).
+  - **Step 0 Entrepreneurial Readiness** (`FounderReadinessStep0.jsx`, `step0_founder_fit_service.py`, `GET/POST /api/v1/step0/founder-fit`) assessing whether the founder has capacity/runway to undertake entrepreneurship before Phase 1 (`FACT_STEP0_FOUNDER_FIT`).
+  - Guided intake (`OnboardingPage.jsx`, `first_snapshot_service.py`) generating a deterministic `FounderReadinessProfile` and initial risk items.
+- **7-Phase Venture Journey, Answer Coach & CKPG v3.0 (`JRN-01`–`JRN-04`)**:
   - Resumable, owner-scoped workflows for **Self-Discovery**, **Idea Discovery**, **Market Research**, **Business Pillars**, **Product Concept Testing**, **Business Development**, and **Business Prototype Testing** (`App.jsx`, `assessment.py`, `phase1.py`–`phase7.py`).
-  - Strict `PhaseGateEvaluator` (`src/services/phase_gate_evaluator.py`, `src/utils/phase_access.py`) separating `DRAFT_COMPLETE` from `VALIDATED_COMPLETE` and marking downstream deliverables `STALE` via `VentureStateService` when core assumptions change.
+  - **Active Answer Coach (`AnswerCoachPanel.jsx`, `answer_coach_service.py`, `POST /api/v1/assessment/answer-coach`)** + **Smart Question Navigator (`SmartQuestionNavigator.jsx`)** so founders who get stuck get structured clarity coaching and 1-click question navigation (internal `Feeds:` cross-phase tags stay hidden from end-user question cards).
+  - **CKPG v3.0 Knowledge Propagation (`knowledge_graph_engine.py`, `derived_formula_engine.py`)** linking `35` canonical facts and `9` executable calculators across Step 0, Phases 1–7, the Dual-Axis Venture Master Tree (`VentureTreeExplorer.jsx`), and the 19-chapter Online Launch Blueprint (`VentureBlueprintPage.jsx`). Changing upstream fact `X` triggers non-overwriting `STALE` ripple warnings downstream.
+  - Strict `PhaseGateEvaluator` (`src/services/phase_gate_evaluator.py`, `src/utils/phase_access.py`) separating `DRAFT_COMPLETE` from `VALIDATED_COMPLETE`.
   - Post-journey decision compass (`PostJourneyCockpitPage.jsx`, `post_journey.py`) recommending `operations`, `growth`, `funding`, or `stabilization` modes.
 - **Venture Brain, Runway & Evidence (`BRN-01`, `BRN-05`, `EVD-01`–`EVD-04`)**:
   - Owner-scoped persistence and dependency graph across **44 venture components** (`VentureBuilderPage.jsx`, `venture_architecture_service.py`).

@@ -13,11 +13,14 @@ $env:FLASK_SKIP_DOTENV = "1"
 # Full SQLite-backed backend test suite
 python -m pytest -p no:black -p no:flake8 -p no:mypy tests -q
 
+# Targeted feature suites (CKPG v3.0, Step 0, Answer Coach, Venture Tree, Guardrails, First Snapshot)
+python -m pytest tests/test_knowledge_propagation_graph.py tests/test_answer_coach_and_step0.py tests/test_venture_tree_engine.py tests/test_ai_guardrails_wired.py tests/test_ai_context_consent.py tests/test_first_snapshot_contract.py -q
+
 # Onboarding taxonomy parity (must match frontend & backend catalogs)
 python ../scripts/check_onboarding_taxonomy_parity.py
 ```
 
-Key PostgreSQL-specific test modules exercised in CI (`tests/`):
+Key PostgreSQL & subsystem test modules in CI (`tests/`):
 - `tests/test_postgres_migration_path.py` — Exercises full Alembic upgrade chain across all `67` migrations.
 - `tests/test_current_record_invariants.py` — Verifies serialized `FounderReadinessProfile` creation on PostgreSQL.
 - `tests/test_postgres_billing_action_boundaries.py`, `tests/test_postgres_ai_boundaries.py`, `tests/test_postgres_smtp_boundaries.py` — Enforces transactional credit, AI execution, and SMTP boundary invariants.
@@ -30,12 +33,15 @@ Key PostgreSQL-specific test modules exercised in CI (`tests/`):
 Set-Location changepreneurship-enhanced
 pnpm install --frozen-lockfile
 pnpm audit --prod
-pnpm run test     # runs node --test
+pnpm run test     # runs node --test (includes landing-pricing, founder-ux-upgrade, journey-dependency-graph, telemetry-matrix, etc.)
 pnpm run lint     # runs eslint .
 pnpm run build    # runs vite build
+
+# Direct targeted unit suites via node --test (works without rebuilding Vite)
+node --test src/components/assessment/founder-ux-upgrade.test.js src/components/assessment/journey-dependency-graph.test.js src/components/landing-pricing.test.js src/components/landing-responsive-navigation.test.js
 ```
 
-CI also validates the compiled Builder recovery graph (`CP_BUILDER_GRAPH=1 pnpm exec vite build --manifest ...` + `node scripts/check-builder-modules.mjs`) and checks that committed `changepreneurship-enhanced/dist/` matches the clean Alpine Docker builder output (`docker build --target build`).
+Note: Frontend dependency management uses **`pnpm`** (`pnpm-lock.yaml`, `pnpm-workspace.yaml`), not `npm ci`. CI also validates the compiled Builder recovery graph (`CP_BUILDER_GRAPH=1 pnpm exec vite build --manifest ...` + `node scripts/check-builder-modules.mjs`) and checks that committed `changepreneurship-enhanced/dist/` matches the clean Alpine Docker builder output (`docker build --target build`).
 
 ### 3. Isolated Playwright E2E Suites (`run-e2e.ps1` & `playwright/package.json`)
 

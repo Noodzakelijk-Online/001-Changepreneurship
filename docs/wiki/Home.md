@@ -1,16 +1,18 @@
 # Changepreneurship (`001-Changepreneurship`)
 
-> **"Making venture building successful."** — Commercial Flagship **ERP for the Venture-Building Phase** (`Noodzakelijk-Online/001-Changepreneurship`).
+> **"Venture-building simplified."** — Commercial Flagship **ERP for the Venture-Building Phase** (`Noodzakelijk-Online/001-Changepreneurship`).
+>
+> Live GitHub Pages Landing Site: https://noodzakelijk-online.github.io/001-Changepreneurship/
 
-Changepreneurship helps aspiring founders and Dutch foundation (*stichting*) initiators turn an uncertain idea into evidence-backed decisions, real-world validation actions, and concrete launch artifacts—without forcing them to master dozens of management frameworks manually.
+Changepreneurship helps founders and Dutch foundation (*stichting*) initiators turn an uncertain idea into evidence-backed decisions, real-world validation actions, and concrete launch artifacts. By design, **AI executes the heavy lifting** (research synthesis, drafting plans, connecting facts across **Step 0 → Phase 7**, modeling unit economics, and preparing launch deliverables) while **keeping the founder in charge of top-level direction, boundaries, and key approvals** — because the venture is built for the founder.
 
 ## Problem Solved & Locked Product Direction
 
-Per `PROJECT_DIRECTION.md` (locked `2026-11-20` and aligned `2026-11-25`) and `docs/MASTER_PLAN.md`, the platform directly targets three failure modes in early venture creation:
+Per `PROJECT_DIRECTION.md`, `docs/MASTER_PLAN.md`, and `docs/VENTURE_BUILDING_DEPENDENCY_GRAPH.md`, the platform targets three core failure modes in early venture creation:
 
-1. **Overwhelming Complexity (*"door de bomen het bos niet meer zien"*)**: Frameworks live inside the background **Venture Brain** (`44` persisted components and `44` evaluation paths) while users see clear next decisions, evidence gaps, and practical actions.
-2. **Manual Planning Time-Sinks**: Rather than leaving users in passive Q&A coaching, the roadmap expands into **Agentic Build Mode** to draft concrete launch deliverables (business plan / *beleidsplan*, financial model, GTM plan, entity/stichting legal checklists, and pitch/grant decks) grounded in validated inputs.
-3. **Pre-Launch Financial & Assumption Blind Spots (*"de cijfers moeten kloppen"*)**: Deterministic gates, runway checks, and cross-component consistency checks prevent questionnaire completion from being confused with market readiness.
+1. **Overwhelming Complexity (*"door de bomen het bos niet meer zien"*)**: Complex management frameworks live inside the background **44-component Venture Brain**, **Dual-Axis Venture Master Tree**, and **CKPG v3.0** (`35` canonical facts), while founders see clear next decisions, evidence gaps, and practical actions.
+2. **Manual Planning Time-Sinks**: Rather than making the founder write everything manually, AI drafts structured briefs, business plans / *beleidsplannen*, financial models, GTM outreach, entity/stichting legal checklists, and Answer Coach rewrites grounded in validated inputs — leaving top-level strategic decisions with the founder.
+3. **Pre-Launch Financial & Assumption Blind Spots (*"de cijfers moeten kloppen"*)**: Deterministic phase gates (`PhaseGateEvaluator`), Step 0 personal readiness checks (`Step0FounderFitService`), `9` executable formula calculators (`DerivedFormulaEngine`), and reactive stale-ripple watermarks prevent form completion from being confused with market readiness.
 
 ### Non-Negotiable Scope, Pricing, and Governance Locks
 
@@ -27,15 +29,17 @@ Per `PROJECT_DIRECTION.md` (locked `2026-11-20` and aligned `2026-11-25`) and `d
 
 ```mermaid
 flowchart LR
-    User["Founder or Stichting Initiator (Browser)"] --> Edge["Caddy Edge Proxy (HTTPS / H1-H3)"]
-    Edge --> SPA["React 19 + Vite 8 SPA (nginx:80)"]
-    Edge --> API["Flask 3 API Server (Port 5000)"]
-    API --> Brain["Venture Brain and PhaseGateEvaluator (44 Components)"]
-    API --> DB["PostgreSQL 18.6 (67 Alembic Migrations)"]
-    API --> Cache["Redis 8.10.2 (Rate Limits and Worker Heartbeats)"]
-    API --> AV["ClamAV Daemon (Port 3310 Malware Scan)"]
-    API --> Workers["Action and Notification Workers (Async Queue)"]
-    Workers --> External["User SMTP / Stripe Checkout / Metered LLM"]
+    User["Founder (Browser)"] -->|"Public Landing"| Pages["GitHub Pages (/docs)"]
+    User -->|"App Session"| Edge["Caddy Edge Proxy (HTTPS / H1-H3)"]
+    Edge --> SPA["React 19 + Vite 8 SPA (44 Pages)"]
+    Edge --> API["Flask 3 API Server (60 Blueprints)"]
+    API --> State["VentureState + PhaseGateEvaluator (44 Components)"]
+    API --> CKPG["CKPG v3.0 (35 Facts + 9 Formulas + 19 Chapters)"]
+    API --> AI["AIContextBuilder + Guardrails (A-J) + 2.5x Metered LLM"]
+    API --> DB["PostgreSQL 18.6 (35 Models / 67 Migrations)"]
+    API --> Cache["Redis 8.10.2"]
+    API --> AV["ClamAV Daemon (Port 3310)"]
+    API --> Workers["Action and Notification Workers"]
 ```
 
 ## Technology Stack Summary
@@ -52,9 +56,12 @@ Changepreneurship is an advanced **local software candidate** with extensive bac
 ## Guided Wiki Tour
 
 1. Set up your environment and run the stack locally in **[Getting Started](./Getting-Started.md)**.
-2. Explore modules, routes, and database design in **[Architecture and Codebase Map](./Architecture-and-Codebase-Map.md)**.
-3. Review implemented vs. planned capabilities in **[Core Features and Workflows](./Core-Features-and-Workflows.md)**.
-4. Inspect environment variables, billing metering, and AI/SMTP guards in **[Configuration and Integrations](./Configuration-and-Integrations.md)**.
-5. Prepare Hetzner deployments and run drills via **[Deployment and Operations](./Deployment-and-Operations.md)**.
-6. Run unit, migration, compliance, and Playwright suites in **[Testing, CI, and Quality Gates](./Testing-CI-and-Quality-Gates.md)**.
-7. Track open Epics and direction boundaries in **[Roadmap and Backlog](./Roadmap-and-Backlog.md)**.
+2. Explore modules, routes, and database design in **[Architecture and Codebase Map](./Architecture-and-Codebase-Map.md)** and **[API Reference and Request Lifecycle](./API-Reference-and-Request-Lifecycle.md)**.
+3. Dive into the **44-component Venture Brain**, **CKPG v3.0**, and **9 calculators** in **[Data Model and Knowledge Graph](./Data-Model-and-Knowledge-Graph.md)**.
+4. Inspect the **AI Execution Model**, **10 Guardrails (`A`–`J`)**, and **`2.5×` credit metering** in **[AI Engine, Guardrails, and Credits](./AI-Engine-Guardrails-and-Credits.md)**.
+5. Understand the **React 19 SPA**, **Obsidian theme**, **Step 0 / Answer Coach**, and **GitHub Pages landing page** in **[Frontend Architecture and UI System](./Frontend-Architecture-and-UI-System.md)**.
+6. Review implemented vs. planned capabilities in **[Core Features and Workflows](./Core-Features-and-Workflows.md)**.
+7. Inspect environment variables and integrations in **[Configuration and Integrations](./Configuration-and-Integrations.md)**.
+8. Prepare Hetzner deployments and GitHub Pages builds via **[Deployment and Operations](./Deployment-and-Operations.md)**.
+9. Run unit, migration, compliance, and Playwright suites in **[Testing, CI, and Quality Gates](./Testing-CI-and-Quality-Gates.md)**.
+10. Track open Epics and direction boundaries in **[Roadmap and Backlog](./Roadmap-and-Backlog.md)**.

@@ -6,21 +6,21 @@ Changepreneurship is organized as a multi-service monorepo separating an **API-o
 
 | Directory / File | Responsibility |
 | --- | --- |
-| `changepreneurship-backend/src/` | Core Flask 3 application (`main.py`), SQLAlchemy models (`src/models/`), HTTP blueprints (`src/routes/`), domain services (`src/services/`), policies/guards (`src/utils/`), and venture knowledge data (`src/data/`). |
+| `changepreneurship-backend/src/` | Core Flask 3 application (`main.py` — `60` blueprints), SQLAlchemy models (`src/models/` — `35` modules), HTTP blueprints (`src/routes/`), domain services (`src/services/` — `156` modules), policies/guards (`src/utils/`), and venture/CKPG knowledge data (`src/data/`). |
 | `changepreneurship-backend/migrations/` | Alembic environment (`env.py`, `alembic.ini`) and `67` versioned schema migrations (`migrations/versions/`). |
-| `changepreneurship-backend/tests/` | Pytest unit, concurrency, retention, Alembic migration-path, and PostgreSQL boundary suites. |
-| `changepreneurship-enhanced/src/` | React 19 + Vite 8 + Tailwind CSS 4 + Radix UI SPA: contexts (`AuthContext`, `VentureStateContext`, `AssessmentContext`, `I18nContext`), layout, phase forms, and 40+ lazy-loaded pages. |
+| `changepreneurship-backend/tests/` | Pytest unit, concurrency, retention, CKPG v3.0, Step 0, Alembic migration-path, and PostgreSQL boundary suites. |
+| `changepreneurship-enhanced/src/` | React 19 + Vite 8 + Tailwind CSS 4 + Radix UI SPA: `6` contexts (`AuthContext`, `VentureStateContext`, `AssessmentContext`, `I18nContext`, `ThemeContext`, `NavigationContext`), Step 0 + Answer Coach, Venture Tree & Blueprint explorers, `44` page components across `60` routes. |
 | `caddy/` | Custom Go Caddy build (`caddy/go.mod`, `caddy/main.go`, `caddy/Dockerfile`) paired with root `Caddyfile` for TLS, security headers, compression, and SSE proxy streaming. |
 | `clamav/` | Hardened ClamAV container (`clamav/Dockerfile`) providing `clamd` on port `3310` for fail-closed file upload malware scanning. |
 | `postgres/` | Custom PostgreSQL `18.6` image definition used by both production and isolated E2E Compose profiles. |
 | `playwright/` | Isolated browser acceptance suite (`playwright/package.json`) with `@smoke`, `@phase116`, `@queue`, `@critical`, `@first-value`, `@builder-modules`, `@contract`, `@guard`, and `@visual` tags. |
 | `compliance/` | Dependency license policy definitions consumed by `.github/workflows/compliance.yml` and `scripts/generate_compliance_artifacts.py`. |
 | `scripts/` | Operational and verification scripts including `postgres_backup_restore_drill.py`, `postgres18-volume-preflight.sh`, `check_onboarding_taxonomy_parity.py`, `verify_container_evidence.py`, and `verify_github_governance.py`. |
-| `docs/` & `dev/` | Canonical `docs/MASTER_PLAN.md`, operator/launch/Stripe/provider runbooks, `dev/FEATURES.md`, and `dev/TEST-RESULTS.md`. |
+| `docs/` & `dev/` | Canonical `docs/MASTER_PLAN.md`, GitHub Pages bilingual static landing site (`docs/index.html`, `styles.css`, `app.js`), this **Developer Wiki (`docs/wiki/`)**, dependency graph specs (`docs/VENTURE_BUILDING_DEPENDENCY_GRAPH.md`), operator runbooks, `dev/FEATURES.md`, and `dev/TEST-RESULTS.md`. |
 
 ## Runtime Entry Points
 
-- **HTTP API (`changepreneurship-backend/src/main.py`)**: Creates the Flask app with `static_folder=None` (Flask never serves SPA static files), wraps `wsgi_app` in `ProxyFix(x_for=1, x_proto=1, x_host=1)` to trust Caddy headers, registers 45+ blueprints, attaches CORS/ETag/auth policy (`src/utils/api_policy.py`), and exposes `/api/health`, `/api/readiness`, and Flask CLI maintenance commands.
+- **HTTP API (`changepreneurship-backend/src/main.py`)**: Creates the Flask app with `static_folder=None` (Flask never serves SPA static files), wraps `wsgi_app` in `ProxyFix(x_for=1, x_proto=1, x_host=1)` to trust Caddy headers, registers `60` blueprints (see [API Reference and Request Lifecycle](./API-Reference-and-Request-Lifecycle.md)), attaches CORS/ETag/auth policy (`src/utils/api_policy.py`), and exposes `/api/health`, `/api/readiness`, and Flask CLI maintenance commands.
 - **WSGI & Startup (`changepreneurship-backend/wsgi.py`, `entrypoint.sh`, `run_production.py`)**: Container startup runs `wait_for_db.py`, executes `migrate_upgrade.py`, and launches Gunicorn (`gunicorn.conf.py`); `run_production.py` provides a Waitress WSGI server for Windows hosts.
 - **Action Queue Worker (`changepreneurship-backend/src/services/action_queue_worker.py`)**: Polls approved queued `UserAction` records outside the web process, enforces `OPERATOR_SAFETY_STOP`, records Redis heartbeats (`changepreneurship:action_worker_heartbeat`), and executes via `EmailSmtpExecutor` or sandbox endpoints.
 - **Notification Reminder Worker (`changepreneurship-backend/src/services/notification_reminder_worker.py`)**: Runs scheduled durable reminders from PostgreSQL and updates `changepreneurship:notification_reminder_worker_heartbeat` in Redis.
@@ -56,11 +56,14 @@ flowchart TD
 2. **44-Component Venture Brain & Knowledge Layer**:
    - `changepreneurship-backend/src/data/venture_component_specs.py` defines **44 persisted venture components** across all 7 phases, orchestrated by `src/services/venture_architecture_service.py` and `src/routes/venture_builder.py`.
    - `changepreneurship-backend/src/data/venture_knowledge_catalog.py` and `mba_master_concepts.json` index **2,454** business concepts, with **230 documented concepts across 250 indexed rows** and **2,204 index-only rows** (`#190` and `#207` track full activation).
-3. **Contradiction & Reality Checks**:
+3. **CKPG v3.0, Contradiction & Reality Checks**:
+   - `src/services/knowledge_graph_engine.py`, `src/data/knowledge_graph_schema.py` (`35` canonical `FACT_*` facts), `src/services/derived_formula_engine.py` (`9` executable calculators), and `src/services/venture_tree_engine.py` (`Track A` + `Track B` + 19-chapter blueprint) propagate cross-stage insights and flag stale downstream assumptions without overwriting user text.
    - `src/services/contradiction_detector.py`, `src/services/change_impact_analyzer.py`, `src/services/reentry_service.py`, and `src/services/runway_unit_economics_service.py` detect stale assumptions, personal runway risks, and cross-phase invalidations.
 4. **Documents, Toolkit & Governance**:
    - `src/services/audience_document_service.py` and `src/services/pdf_renderer.py` (WeasyPrint) render stakeholder blueprints; `src/routes/startup_tools.py` exposes entity formation (`startup_formation_service.py`), equity vesting (`equity_vesting_service.py`), and runway simulation.
-   - `src/services/ai_cost_manager.py`, `src/services/token_pricing.py`, `src/services/stripe_checkout_service.py`, and `src/services/data_retention_service.py` enforce metered credits, idempotent billing, and GDPR erasure/retention.
+   - `src/services/ai_context_builder.py`, `src/services/ai_guardrails.py`, `src/services/ai_cost_manager.py`, `src/services/token_pricing.py`, `src/services/stripe_checkout_service.py`, and `src/services/data_retention_service.py` enforce metered credits, AI execution guardrails (`A`–`J`), idempotent billing, and GDPR erasure/retention.
+
+For detailed schemas and service internals, read **[Data Model and Knowledge Graph](./Data-Model-and-Knowledge-Graph.md)**, **[AI Engine, Guardrails, and Credits](./AI-Engine-Guardrails-and-Credits.md)**, and **[Frontend Architecture and UI System](./Frontend-Architecture-and-UI-System.md)**.
 
 ## Database & Migration Architecture
 

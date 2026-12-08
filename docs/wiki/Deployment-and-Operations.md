@@ -64,3 +64,12 @@ docker compose exec backend python -m flask --app src.main operator-safety-stop-
 - `docs/OPERATOR_RUNBOOK.md` — Migrations, Stripe identity backfill, and PostgreSQL backup/restore procedures.
 - `docs/RELEASE_CANARY_ROLLBACK.md` — Canary validation and rollback procedures.
 - `docs/DEPLOYMENT_VERIFICATION_RUNBOOK.md`, `docs/PROVIDER_VERIFICATION_RUNBOOK.md`, and `docs/STRIPE_VERIFICATION_RUNBOOK.md` — External verification evidence checklists.
+
+## Public GitHub Pages Landing Site (`main` → `/docs`)
+
+While the full application targets **Hetzner EU**, the repository also publishes its standalone bilingual (`EN` / `NL`) landing page via **GitHub Pages** directly from `Noodzakelijk-Online/001-Changepreneurship`:
+
+- **Live URL**: `https://noodzakelijk-online.github.io/001-Changepreneurship/`
+- **Pages Source**: Branch `main`, folder `/docs` (`legacy` Jekyll disabled via `docs/.nojekyll`).
+- **Static Assets**: `docs/index.html`, `docs/styles.css`, `docs/app.js`, `docs/favicon.ico`, `docs/favicon-32.png`, `docs/logo-192.png` (no backend `/api/*` calls or secrets).
+- **Cache Busting**: GitHub Pages enforces `Cache-Control: max-age=600` on static files; increment query suffixes (`./styles.css?v=N`, `./app.js?v=N`) in `docs/index.html` whenever pushing visual or behavioral changes.
