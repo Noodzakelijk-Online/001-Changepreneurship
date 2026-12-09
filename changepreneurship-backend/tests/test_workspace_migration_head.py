@@ -56,6 +56,7 @@ MIGRATIONS = (
     "20261023_03_owner_http_operation.py",
     "20261023_04_insights_approval_consumption.py",
     "20261113_01_startup_readiness_foundations.py",
+    "20261209_01_stichting_anbi_entity_track.py",
 )
 
 
@@ -81,7 +82,7 @@ def test_reviewed_workspace_upgrade_chain_covers_the_current_alembic_head():
     )
     for previous, current in zip(reviewed, reviewed[1:]):
         assert current.down_revision == previous.revision
-    assert reviewed[-1].revision == 'startup_readiness_foundations'
+    assert reviewed[-1].revision == 'stichting_anbi_entity_track'
 
 
 def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
@@ -252,7 +253,7 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
             migrations.append(migration)
 
         inspector = sa.inspect(connection)
-        assert migrations[-1].revision == get_head_revision() == "startup_readiness_foundations"
+        assert migrations[-1].revision == get_head_revision() == "stichting_anbi_entity_track"
         assert connection.exec_driver_sql('PRAGMA foreign_key_check').all() == []
         assert connection.exec_driver_sql(
             'SELECT balance, monthly_cap, monthly_spend FROM credit_account WHERE id=1'
@@ -516,6 +517,13 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
             for column in inspector.get_columns("assumption_record")
         }["provenance"]["nullable"] is False
         assert inspector.get_columns("document_record")[-1]["name"] == "document_content"
+        venture_columns = {
+            column["name"]: column
+            for column in inspector.get_columns("venture_record")
+        }
+        assert {"entity_track", "legal_form"}.issubset(venture_columns)
+        assert venture_columns["entity_track"]["nullable"] is True
+        assert venture_columns["legal_form"]["nullable"] is True
 
         for migration in reversed(migrations):
             migration.downgrade()
@@ -554,6 +562,9 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
         }.isdisjoint(inspector.get_table_names())
         assert "idea_record" not in inspector.get_table_names()
         assert "automation_job_record" not in inspector.get_table_names()
+        assert {"entity_track", "legal_form"}.isdisjoint(
+            column["name"] for column in inspector.get_columns("venture_record")
+        )
         assert "uq_founder_readiness_profile_user_version" not in {
             index["name"]
             for index in inspector.get_indexes("founder_readiness_profile")

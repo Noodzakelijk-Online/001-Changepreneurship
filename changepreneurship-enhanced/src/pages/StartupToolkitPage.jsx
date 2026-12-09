@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import apiService from '../services/api'
 import { useI18n } from '../contexts/I18nContext'
+import StichtingAnbiPanel from '../components/venture/StichtingAnbiPanel.jsx'
 
 const TABS = [
   { id: 'entity', labelEn: 'Legal Entity & KvK', labelNl: 'Rechtsvorm & KvK', icon: Building2 },
@@ -50,33 +51,156 @@ export default function StartupToolkitPage() {
   }, [])
 
   // --------------------------------------------------------------------------
-  // Tab 1: Legal Entity Selection State
+  // Tab 1: Legal Entity Selection State (Commercial & Dutch Stichting/ANBI)
   // --------------------------------------------------------------------------
+  const [entityTrack, setEntityTrack] = useState('COMMERCIAL')
+  const [legalForm, setLegalForm] = useState('bv')
+  const [commercialSnapshot, setCommercialSnapshot] = useState({
+    legal_form: 'bv',
+    seeking_equity_funding: false,
+    social_impact_priority: false,
+  })
+  const [stichtingFormState, setStichtingFormState] = useState({
+    legal_form: 'stichting_anbi',
+    board_members: [
+      { role: 'voorzitter', name: '', independent: true, is_family_related: false, receives_salary: false },
+      { role: 'secretaris', name: '', independent: true, is_family_related: false, receives_salary: false },
+      { role: 'penningmeester', name: '', independent: true, is_family_related: false, receives_salary: false },
+    ],
+    single_person_majority_control: false,
+    uitkeringsverbod_confirmed: true,
+    has_liquidation_anbi_clause: true,
+    has_beleidsplan: true,
+    has_publication_url: false,
+    integrity_declaration_confirmed: true,
+    publication_url: '',
+    rsin: '',
+  })
+  const [stichtingBudgetForm, setStichtingBudgetForm] = useState({
+    municipal_subsidy_eur: 25000,
+    oranje_fonds_eur: 15000,
+    vsbfonds_eur: 10000,
+    rvo_grant_eur: 0,
+    philanthropic_grants_eur: 5000,
+    private_donations_eur: 5000,
+    algemeen_nut_program_eur: 55000,
+    fundraising_cost_eur: 2500,
+    governance_overhead_eur: 2500,
+    cash_reserve_eur: 12000,
+    target_beneficiaries_count: 250,
+    estimated_social_value_eur: 150000,
+  })
+  const [stichtingExportState, setStichtingExportState] = useState({
+    branding: 'NO_BRANDING',
+    brandName: '',
+    beleidsplanDoc: null,
+    beleidsplanMarkdown: '',
+  })
   const [entityForm, setEntityForm] = useState({
     founder_count: 1,
     projected_annual_profit_eur: 65000,
     liability_risk: 'MEDIUM',
     seeking_equity_funding: false,
     social_impact_priority: false,
+    entity_track: 'COMMERCIAL',
+    legal_form: 'bv',
   })
   const [entityResult, setEntityResult] = useState(null)
   const [completedSteps, setCompletedSteps] = useState({})
 
+  useEffect(() => {
+    let active = true
+    apiService.get('/v1/venture/formation-checklist')
+      .then((res) => {
+        if (!active) return
+        const payload = res?.data ?? res
+        if (payload?.persisted_entity_track === 'STICHTING') {
+          setEntityTrack('STICHTING')
+          const nextForm = payload.persisted_legal_form || 'stichting_anbi'
+          setLegalForm(nextForm)
+          setStichtingFormState((prev) => ({ ...prev, legal_form: nextForm }))
+          setEntityForm((prev) => ({
+            ...prev,
+            entity_track: 'STICHTING',
+            legal_form: nextForm,
+            social_impact_priority: true,
+            seeking_equity_funding: false,
+          }))
+        } else if (payload?.persisted_legal_form) {
+          setLegalForm(payload.persisted_legal_form)
+          setCommercialSnapshot((prev) => ({ ...prev, legal_form: payload.persisted_legal_form }))
+        }
+      })
+      .catch(() => null)
+    return () => { active = false }
+  }, [])
+
+  const handleTrackSwitch = (nextTrack, explicitLegalForm = null) => {
+    if (entityTrack === 'COMMERCIAL' && nextTrack === 'STICHTING') {
+      setCommercialSnapshot({
+        legal_form: legalForm === 'stichting' || legalForm === 'stichting_anbi' ? 'bv' : legalForm,
+        seeking_equity_funding: entityForm.seeking_equity_funding,
+        social_impact_priority: entityForm.social_impact_priority,
+      })
+    }
+
+    const resolvedForm = explicitLegalForm || (
+      nextTrack === 'STICHTING'
+        ? (stichtingFormState.legal_form || 'stichting_anbi')
+        : (commercialSnapshot.legal_form || 'bv')
+    )
+
+    setEntityTrack(nextTrack)
+    setLegalForm(resolvedForm)
+    if (nextTrack === 'STICHTING') {
+      setStichtingFormState((prev) => ({ ...prev, legal_form: resolvedForm }))
+    } else {
+      setCommercialSnapshot((prev) => ({ ...prev, legal_form: resolvedForm }))
+    }
+
+    setEntityForm((prev) => ({
+      ...prev,
+      entity_track: nextTrack,
+      legal_form: resolvedForm,
+      social_impact_priority: nextTrack === 'STICHTING' ? true : commercialSnapshot.social_impact_priority,
+      seeking_equity_funding: nextTrack === 'STICHTING' ? false : commercialSnapshot.seeking_equity_funding,
+      for_profit: nextTrack !== 'STICHTING',
+      persist_track: true,
+    }))
+  }
+
+  const handleLegalFormChange = (nextForm) => {
+    const nextTrack = (nextForm === 'stichting' || nextForm === 'stichting_anbi') ? 'STICHTING' : 'COMMERCIAL'
+    handleTrackSwitch(nextTrack, nextForm)
+  }
+
   const evaluateEntity = useCallback(async () => {
     try {
       setLoading(true)
+      const checklistQuery = entityTrack === 'STICHTING'
+        ? `/v1/venture/formation-checklist?entity=${encodeURIComponent(legalForm.toUpperCase())}`
+        : '/v1/venture/formation-checklist'
       const [res, checklistRes] = await Promise.all([
         apiService.post('/v1/venture/legal-entity-recommendation', entityForm),
-        apiService.get('/v1/venture/formation-checklist').catch(() => null),
-        apiService.post('/v1/export/audience', { target: 'BANK_BUSINESS_PLAN', format: 'json' }).catch(() => null),
+        apiService.get(checklistQuery).catch(() => null),
+        apiService.post('/v1/export/audience', {
+          target: entityTrack === 'STICHTING' ? 'GRANT_PROPOSAL' : 'BANK_BUSINESS_PLAN',
+          format: 'json',
+        }).catch(() => null),
       ])
-      setEntityResult(checklistRes?.checklist && !res?.formation_checklist ? { ...res, formation_checklist: checklistRes.checklist } : res)
+      const resPayload = res?.data ?? res
+      const checklistPayload = checklistRes?.data ?? checklistRes
+      setEntityResult(
+        checklistPayload?.checklist && !resPayload?.formation_checklist
+          ? { ...resPayload, formation_checklist: checklistPayload.checklist }
+          : resPayload
+      )
     } catch (err) {
       console.error('Failed to evaluate legal entity', err)
     } finally {
       setLoading(false)
     }
-  }, [entityForm])
+  }, [entityForm, entityTrack, legalForm])
 
   useEffect(() => {
     evaluateEntity()
@@ -427,11 +551,69 @@ export default function StartupToolkitPage() {
         </div>
       </div>
 
+      {/* Entity Track Switcher: Commercial Venture vs Dutch Stichting & ANBI */}
+      <div className="rounded-2xl border border-border bg-card p-4 flex flex-wrap items-center justify-between gap-4" data-testid="entity-track-switcher">
+        <div className="space-y-0.5">
+          <p className="text-xs font-bold uppercase tracking-wider text-teal-700">
+            {isNl ? 'Ondernemingsspoor (Entity Track)' : 'Venture Entity Track'}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {isNl
+              ? 'Kies tussen commerciële rechtsvorm (Eenmanszaak / BV / VOF) of Nederlandse Stichting & ANBI (subsidies, bestuur, beleidsplan).'
+              : 'Switch between Commercial Venture (Eenmanszaak / BV / VOF) and Dutch Stichting & ANBI (grants, 3-role bestuur, beleidsplan).'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="track-btn-commercial"
+            onClick={() => handleTrackSwitch('COMMERCIAL')}
+            className={`rounded-xl px-3.5 py-2 text-xs font-semibold border transition-colors ${
+              entityTrack === 'COMMERCIAL'
+                ? 'bg-teal-700 text-white border-teal-700'
+                : 'bg-background text-foreground border-border hover:bg-muted'
+            }`}
+          >
+            {isNl ? 'Commercieel (BV / EZ / VOF)' : 'Commercial (BV / EZ / VOF)'}
+          </button>
+          <button
+            type="button"
+            data-testid="track-btn-stichting"
+            onClick={() => handleTrackSwitch('STICHTING')}
+            className={`rounded-xl px-3.5 py-2 text-xs font-semibold border transition-colors ${
+              entityTrack === 'STICHTING'
+                ? 'bg-teal-700 text-white border-teal-700'
+                : 'bg-background text-foreground border-border hover:bg-muted'
+            }`}
+          >
+            {isNl ? 'Stichting & ANBI' : 'Dutch Stichting & ANBI'}
+          </button>
+          <select
+            aria-label={isNl ? 'Rechtsvorm' : 'Legal form'}
+            value={legalForm}
+            onChange={(e) => handleLegalFormChange(e.target.value)}
+            className="rounded-xl border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground"
+          >
+            <option value="eenmanszaak">Eenmanszaak</option>
+            <option value="bv">BV (Besloten Vennootschap)</option>
+            <option value="vof">VOF (Vennootschap onder Firma)</option>
+            <option value="stichting">Stichting (Art. 2:285 BW)</option>
+            <option value="stichting_anbi">Stichting + ANBI (Art. 5b AWR)</option>
+          </select>
+        </div>
+      </div>
+
       {/* Tab Navigation */}
       <div className="flex border-b border-border overflow-x-auto space-x-2">
         {TABS.map((tab) => {
           const Icon = tab.icon
           const isActive = activeTab === tab.id
+          let label = isNl ? tab.labelNl : tab.labelEn
+          if (entityTrack === 'STICHTING' && tab.id === 'equity') {
+            label = isNl ? 'Bestuur & ANBI Beleidsplan' : 'Bestuur & ANBI Beleidsplan'
+          } else if (entityTrack === 'STICHTING' && tab.id === 'runway') {
+            label = isNl ? 'Subsidies & Algemeen Nut (90%)' : 'Subsidies & Public Benefit (90%)'
+          }
           return (
             <button
               key={tab.id}
@@ -444,7 +626,7 @@ export default function StartupToolkitPage() {
               }`}
             >
               <Icon className="h-4 w-4" />
-              <span>{isNl ? tab.labelNl : tab.labelEn}</span>
+              <span>{label}</span>
             </button>
           )
         })}
@@ -517,7 +699,13 @@ export default function StartupToolkitPage() {
                     <input
                       type="checkbox"
                       checked={entityForm.seeking_equity_funding}
-                      onChange={e => setEntityForm({ ...entityForm, seeking_equity_funding: e.target.checked })}
+                      onChange={(e) => {
+                        const checked = e.target.checked
+                        setEntityForm((prev) => ({ ...prev, seeking_equity_funding: checked }))
+                        if (entityTrack === 'COMMERCIAL') {
+                          setCommercialSnapshot((prev) => ({ ...prev, seeking_equity_funding: checked }))
+                        }
+                      }}
                       className="rounded border-border accent-teal-600"
                     />
                     <span className="text-foreground">{isNl ? 'Externe investeerders / aandelenfinanciering gewenst' : 'Planning to raise external angel / VC equity'}</span>
@@ -527,7 +715,13 @@ export default function StartupToolkitPage() {
                     <input
                       type="checkbox"
                       checked={entityForm.social_impact_priority}
-                      onChange={e => setEntityForm({ ...entityForm, social_impact_priority: e.target.checked })}
+                      onChange={(e) => {
+                        const checked = e.target.checked
+                        setEntityForm((prev) => ({ ...prev, social_impact_priority: checked }))
+                        if (entityTrack === 'COMMERCIAL') {
+                          setCommercialSnapshot((prev) => ({ ...prev, social_impact_priority: checked }))
+                        }
+                      }}
                       className="rounded border-border accent-teal-600"
                     />
                     <span className="text-foreground">{isNl ? 'Maatschappelijke impact / non-profit prioriteit' : 'Social impact / non-profit priority (Stichting)'}</span>
@@ -629,11 +823,48 @@ export default function StartupToolkitPage() {
               )}
             </div>
           </div>
+          {entityTrack === 'STICHTING' && (
+            <StichtingAnbiPanel
+              legalForm={legalForm}
+              onLegalFormChange={handleLegalFormChange}
+              sectionFilter="governance"
+              formState={stichtingFormState}
+              onFormStateChange={setStichtingFormState}
+              budgetForm={stichtingBudgetForm}
+              onBudgetFormChange={setStichtingBudgetForm}
+              exportState={stichtingExportState}
+              onExportStateChange={setStichtingExportState}
+            />
+          )}
         </div>
       )}
 
-      {/* TAB 2: Co-Founder Equity Split & 4-Year Vesting */}
-      {activeTab === 'equity' && (
+      {/* TAB 2: Co-Founder Equity Split & 4-Year Vesting (or Stichting Bestuur & Beleidsplan) */}
+      {activeTab === 'equity' && entityTrack === 'STICHTING' && (
+        <div className="space-y-6">
+          <div className="rounded-xl border border-teal-500/30 bg-teal-500/[0.04] p-4 text-xs text-teal-700 flex items-center gap-3">
+            <Scale className="h-5 w-5 text-teal-700 shrink-0" />
+            <span>
+              {isNl
+                ? 'Een Nederlandse stichting heeft geen aandelen of winstuitkering (uitkeringsverbod Art. 2:285 lid 3 BW). Gebruik dit werkblad voor het driekoppige bestuur en uw ANBI Beleidsplan.'
+                : 'A Dutch stichting has no equity shares, vesting, or dividend distribution (Art. 2:285(3) BW). Configure your 3-role bestuur and export your ANBI Beleidsplan below.'}
+            </span>
+          </div>
+          <StichtingAnbiPanel
+            legalForm={legalForm}
+            onLegalFormChange={handleLegalFormChange}
+            sectionFilter="all"
+            formState={stichtingFormState}
+            onFormStateChange={setStichtingFormState}
+            budgetForm={stichtingBudgetForm}
+            onBudgetFormChange={setStichtingBudgetForm}
+            exportState={stichtingExportState}
+            onExportStateChange={setStichtingExportState}
+          />
+        </div>
+      )}
+
+      {activeTab === 'equity' && entityTrack !== 'STICHTING' && (
         <div className="space-y-6">
           <div className="rounded-xl border border-teal-500/30 bg-teal-500/[0.04] p-4 text-xs text-teal-700 flex items-center gap-3">
             <Scale className="h-5 w-5 text-teal-700 shrink-0" />
@@ -788,8 +1019,22 @@ export default function StartupToolkitPage() {
         </div>
       )}
 
-      {/* TAB 3: Runway, Burn Rate & Unit Economics */}
-      {activeTab === 'runway' && (
+      {/* TAB 3: Runway, Burn Rate & Unit Economics (or Stichting Subsidy & SROI Budget) */}
+      {activeTab === 'runway' && entityTrack === 'STICHTING' && (
+        <StichtingAnbiPanel
+          legalForm={legalForm}
+          onLegalFormChange={handleLegalFormChange}
+          sectionFilter="budget"
+          formState={stichtingFormState}
+          onFormStateChange={setStichtingFormState}
+          budgetForm={stichtingBudgetForm}
+          onBudgetFormChange={setStichtingBudgetForm}
+          exportState={stichtingExportState}
+          onExportStateChange={setStichtingExportState}
+        />
+      )}
+
+      {activeTab === 'runway' && entityTrack !== 'STICHTING' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Input Sliders */}

@@ -16,6 +16,7 @@ import VersionHistoryDrawer from '../components/VersionHistoryDrawer.jsx' // TAS
 import EnablementPulseCard from '../components/venture/EnablementPulseCard.jsx'
 import TelemetryOverviewStrip from '../components/venture/TelemetryOverviewStrip.jsx'
 import ReadinessSankeyPanel from '../components/venture/ReadinessSankeyPanel.jsx'
+import StichtingAnbiPanel from '../components/venture/StichtingAnbiPanel.jsx'
 import { STATUS_ACCENT_HEX, buildThirteenDimensionStrip } from '../components/venture/telemetryMatrixState.js'
 import {
   Loader2, RefreshCw, ArrowLeft, Brain, Lightbulb, Search,
@@ -503,18 +504,29 @@ function PhaseDataPreview({ phase, data }) {
   }
 }
 
-function AudienceBlueprintExportCard() {
-  const [target, setTarget] = useState('INVESTOR_PITCH_DECK')
+function AudienceBlueprintExportCard({ entityTrack = 'COMMERCIAL' }) {
+  const [target, setTarget] = useState(entityTrack === 'STICHTING' ? 'GRANT_PROPOSAL' : 'INVESTOR_PITCH_DECK')
   const [branding, setBranding] = useState('NO_BRANDING')
   const [brandName, setBrandName] = useState('')
   const [exportingFormat, setExportingFormat] = useState(null)
   const [exportError, setExportError] = useState(null)
 
+  useEffect(() => {
+    if (entityTrack === 'STICHTING') {
+      setTarget('GRANT_PROPOSAL')
+    }
+  }, [entityTrack])
+
   const TARGETS = [
     { value: 'INVESTOR_PITCH_DECK', label: 'Investor Pitch Deck & Brief' },
     { value: 'BANK_BUSINESS_PLAN', label: 'Bank Business Plan' },
     { value: 'MENTOR_BRIEF', label: 'Mentor Brief' },
-    { value: 'GRANT_PROPOSAL', label: 'Grant & Subsidy Proposal' },
+    {
+      value: 'GRANT_PROPOSAL',
+      label: entityTrack === 'STICHTING'
+        ? 'Grant Proposal & Stichting ANBI Beleidsplan'
+        : 'Grant & Subsidy Proposal',
+    },
     { value: 'COFOUNDER_BRIEF', label: 'Co-Founder Alignment Brief' },
     { value: 'PARTNER_PROPOSAL', label: 'Strategic Partner Proposal' },
   ]
@@ -726,6 +738,7 @@ export default function VentureProfilePage() {
   const [selectedMatrixLevel, setSelectedMatrixLevel] = useState(null)
   const [inspectedDimKey, setInspectedDimKey] = useState(null)
   const [ventureTree, setVentureTree] = useState(null)
+  const [persistedTrackInfo, setPersistedTrackInfo] = useState({ entity_track: null, legal_form: null })
   const { ventureState, deliverables: ventureDeliverables, phaseGates, refresh: refreshVentureState } = useVentureState()
 
   const [refreshing, setRefreshing]       = useState(false)
@@ -735,9 +748,10 @@ export default function VentureProfilePage() {
     if (refresh) setRefreshing(true)
     else if (!hasLoadedRef.current) setLoading(true)
 
-    const [profileRes, ventureRes] = await Promise.allSettled([
+    const [profileRes, ventureRes, formationRes] = await Promise.allSettled([
       apiService.request('/v1/ventures/profile'),
       apiService.request('/v1/ventures/active'),
+      apiService.get('/v1/venture/formation-checklist'),
     ])
 
     if (profileRes.status === 'fulfilled' && profileRes.value.success) {
@@ -748,6 +762,13 @@ export default function VentureProfilePage() {
     }
     if (ventureRes.status === 'fulfilled' && ventureRes.value.success) {
       setVenture(ventureRes.value.data?.venture || null)
+    }
+    if (formationRes.status === 'fulfilled' && formationRes.value.success) {
+      const fData = formationRes.value.data || {}
+      setPersistedTrackInfo({
+        entity_track: fData.persisted_entity_track || null,
+        legal_form: fData.persisted_legal_form || null,
+      })
     }
     apiService.getVentureTree().then(treeRes => {
       if (treeRes?.success && treeRes.data) setVentureTree(treeRes.data)
@@ -784,6 +805,15 @@ export default function VentureProfilePage() {
   ;(matrix.active_blockers || []).forEach(b => {
     if (b.dimension) blockersByDim[b.dimension] = b
   })
+
+  const resolvedLegalForm = venture?.legal_form || persistedTrackInfo.legal_form || null
+  const resolvedEntityTrack =
+    venture?.entity_track
+    || persistedTrackInfo.entity_track
+    || ((resolvedLegalForm === 'stichting' || resolvedLegalForm === 'stichting_anbi' || venture?.venture_type === 'NONPROFIT')
+      ? 'STICHTING'
+      : 'COMMERCIAL')
+  const isStichtingVenture = resolvedEntityTrack === 'STICHTING'
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -1137,8 +1167,32 @@ export default function VentureProfilePage() {
           </div>
         )}
 
+        {/* Stichting ANBI Beleidsplan & Social-Impact KPI Scorecard */}
+        {isStichtingVenture && (
+          <div className="mb-8 space-y-3" data-testid="stichting-profile-card">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <Building2 className="h-4 w-4 text-teal-700" />
+                Stichting ANBI Beleidsplan & Social-Impact KPI Scorecard
+              </h2>
+              <Link
+                to="/startup-toolkit"
+                className="text-xs font-semibold text-teal-700 hover:underline underline-offset-2"
+              >
+                Open Stichting & ANBI Toolkit →
+              </Link>
+            </div>
+            <StichtingAnbiPanel
+              legalForm={resolvedLegalForm === 'stichting' ? 'stichting' : 'stichting_anbi'}
+              sectionFilter="all"
+              compact
+              ventureName={venture?.idea_clarified || venture?.idea_raw || ''}
+            />
+          </div>
+        )}
+
         {/* Audience-Tailored Startup Blueprint Suite */}
-        <AudienceBlueprintExportCard />
+        <AudienceBlueprintExportCard entityTrack={resolvedEntityTrack} />
 
         {/* Read-only share links */}
         <DeliverableShareLinksCard refreshToken={shareRefreshToken} />

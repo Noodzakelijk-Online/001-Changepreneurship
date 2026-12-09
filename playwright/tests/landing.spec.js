@@ -82,11 +82,11 @@ test('@smoke @landing public language switch persists and carries into authentic
   await expect(dutch).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('html')).toHaveAttribute('lang', 'nl')
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Venture-building simplified.')
-  await expect(page.getByText(/Changepreneurship helpt je een idee om te zetten in een venture/)).toBeVisible()
+  await expect(page.getByText(/Changepreneurship is gebouwd zodat AI het zware werk uitvoert/)).toBeVisible()
   await expect.poll(() => page.evaluate(() => localStorage.getItem('cp_locale'))).toBe('nl')
 
   await page.reload()
-  await expect(page.getByText(/Changepreneurship helpt je een idee om te zetten in een venture/)).toBeVisible()
+  await expect(page.getByText(/Changepreneurship is gebouwd zodat AI het zware werk uitvoert/)).toBeVisible()
   await page.getByRole('button', { name: 'Begin met jouw idee', exact: true }).first().click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
@@ -97,7 +97,7 @@ test('@smoke @landing public language switch persists and carries into authentic
   // The same visible language control remains available in the modal and
   // updates the page and auth copy without closing or resetting the form.
   await dialog.locator('#auth-language').selectOption('en')
-  await expect(page.getByText(/Changepreneurship helps you turn an idea into a venture/)).toBeVisible()
+  await expect(page.getByText(/Changepreneurship is built so AI does the heavy lifting/)).toBeVisible()
   await expect(page.locator('.auth-overlay')).toHaveAttribute('lang', 'en')
   await expect(dialog.getByRole('heading', { name: 'Create your account' })).toBeVisible()
   await dialog.locator('#auth-language').selectOption('nl')

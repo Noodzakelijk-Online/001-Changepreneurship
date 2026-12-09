@@ -51,6 +51,12 @@ METRIC_BLOCKER_RESOLVED = 'BLOCKER_RESOLVED'
 METRIC_PHASE_VALIDATED = 'PHASE_VALIDATED'
 METRIC_DELIVERABLE_APPROVED = 'DELIVERABLE_APPROVED'
 METRIC_EXPORT_CREATED = 'EXPORT_CREATED'
+METRIC_WEDGE_TIME_TO_CREDIBLE_ROUTE = 'WEDGE_TIME_TO_CREDIBLE_ROUTE'
+METRIC_WEDGE_FIRST_VALUE_CLARITY = 'WEDGE_FIRST_VALUE_CLARITY'
+
+_WEDGE_TARGET_ROUTE_SECONDS = 900.0
+_WEDGE_TARGET_CLARITY_PERCENT = 80.0
+_MAX_WEDGE_SECONDS = 86400.0
 
 
 class MeaningfulActivityService:
@@ -255,6 +261,134 @@ class MeaningfulActivityService:
             return {
                 'available': False,
                 'error': 'benchmark computation failed',
+                'computed_at': datetime.now(timezone.utc).isoformat(),
+            }
+
+    @staticmethod
+    def _anonymized_wedge_cohort_key(
+        *,
+        entity_track: Optional[str] = None,
+        sector_family: Optional[str] = None,
+        pacing_mode: Optional[str] = None,
+    ) -> str:
+        """Build a bounded, PII-free categorical cohort tag for MetricRecord."""
+        def _slug(val: Optional[str], fallback: str) -> str:
+            if not isinstance(val, str):
+                return fallback
+            cleaned = ''.join(ch for ch in val.strip().lower() if ch.isalnum() or ch in ('_', '-'))
+            return cleaned[:30] or fallback
+
+        tag = f"wedge:{_slug(entity_track, 'commercial')}:{_slug(sector_family, 'unknown')}:{_slug(pacing_mode, 'standard')}"
+        return tag[:100]
+
+    def record_wedge_telemetry(
+        self,
+        user_id: int,
+        *,
+        venture_id: Optional[int] = None,
+        time_to_credible_route_seconds: Optional[float] = None,
+        first_value_clarity_percent: Optional[float] = None,
+        entity_track: Optional[str] = None,
+        sector_family: Optional[str] = None,
+        pacing_mode: Optional[str] = None,
+        source_version: Optional[str] = None,
+    ) -> dict:
+        """Record anonymized Phase 081 onboarding wedge timing & clarity metrics."""
+        cohort_key = self._anonymized_wedge_cohort_key(
+            entity_track=entity_track,
+            sector_family=sector_family,
+            pacing_mode=pacing_mode,
+        )
+        recorded = []
+        if time_to_credible_route_seconds is not None and not isinstance(time_to_credible_route_seconds, bool):
+            bounded_seconds = max(0.0, min(float(time_to_credible_route_seconds), _MAX_WEDGE_SECONDS))
+            self.record_event(
+                user_id=user_id,
+                event_type=METRIC_WEDGE_TIME_TO_CREDIBLE_ROUTE,
+                venture_id=venture_id,
+                phase=1,
+                metric_value=round(bounded_seconds, 2),
+                cohort_key=cohort_key,
+                source_version=source_version,
+            )
+            recorded.append(METRIC_WEDGE_TIME_TO_CREDIBLE_ROUTE)
+
+        if first_value_clarity_percent is not None and not isinstance(first_value_clarity_percent, bool):
+            bounded_clarity = max(0.0, min(float(first_value_clarity_percent), 100.0))
+            self.record_event(
+                user_id=user_id,
+                event_type=METRIC_WEDGE_FIRST_VALUE_CLARITY,
+                venture_id=venture_id,
+                phase=1,
+                metric_value=round(bounded_clarity, 1),
+                cohort_key=cohort_key,
+                source_version=source_version,
+            )
+            recorded.append(METRIC_WEDGE_FIRST_VALUE_CLARITY)
+
+        return {
+            'recorded_metrics': recorded,
+            'cohort_key': cohort_key,
+            'anonymized': True,
+        }
+
+    def get_wedge_telemetry_summary(self, user_id: Optional[int] = None) -> dict:
+        """Return privacy-safe Phase 081 wedge timing & clarity summary."""
+        try:
+            from src.models.vos_records import MetricRecord
+
+            if user_id is not None:
+                timing_row = (
+                    MetricRecord.query
+                    .filter_by(user_id=user_id, metric_type=METRIC_WEDGE_TIME_TO_CREDIBLE_ROUTE)
+                    .order_by(MetricRecord.recorded_at.desc(), MetricRecord.id.desc())
+                    .first()
+                )
+                clarity_row = (
+                    MetricRecord.query
+                    .filter_by(user_id=user_id, metric_type=METRIC_WEDGE_FIRST_VALUE_CLARITY)
+                    .order_by(MetricRecord.recorded_at.desc(), MetricRecord.id.desc())
+                    .first()
+                )
+                seconds = timing_row.metric_value if timing_row else None
+                clarity = clarity_row.metric_value if clarity_row else None
+                return {
+                    'time_to_credible_route_seconds': seconds,
+                    'within_15_min_target': (seconds <= _WEDGE_TARGET_ROUTE_SECONDS) if seconds is not None else None,
+                    'first_value_clarity_percent': clarity,
+                    'meets_80_pct_clarity_target': (clarity >= _WEDGE_TARGET_CLARITY_PERCENT) if clarity is not None else None,
+                    'computed_at': datetime.now(timezone.utc).isoformat(),
+                }
+
+            timing_rows = MetricRecord.query.filter_by(metric_type=METRIC_WEDGE_TIME_TO_CREDIBLE_ROUTE).all()
+            clarity_rows = MetricRecord.query.filter_by(metric_type=METRIC_WEDGE_FIRST_VALUE_CLARITY).all()
+            distinct_users = {r.user_id for r in timing_rows} | {r.user_id for r in clarity_rows}
+            if len(distinct_users) < _BENCHMARK_MIN_SAMPLE:
+                return {
+                    'available': False,
+                    'reason': f'Benchmark requires >={_BENCHMARK_MIN_SAMPLE} users',
+                    'min_sample': _BENCHMARK_MIN_SAMPLE,
+                    'computed_at': datetime.now(timezone.utc).isoformat(),
+                }
+            avg_seconds = round(sum(r.metric_value for r in timing_rows) / len(timing_rows), 1) if timing_rows else None
+            avg_clarity = round(sum(r.metric_value for r in clarity_rows) / len(clarity_rows), 1) if clarity_rows else None
+            return {
+                'available': True,
+                'contributing_users': len(distinct_users),
+                'avg_time_to_credible_route_seconds': avg_seconds,
+                'avg_first_value_clarity_percent': avg_clarity,
+                'target_route_seconds': _WEDGE_TARGET_ROUTE_SECONDS,
+                'target_clarity_percent': _WEDGE_TARGET_CLARITY_PERCENT,
+                'computed_at': datetime.now(timezone.utc).isoformat(),
+            }
+        except Exception as exc:
+            logger.error(
+                '[MeaningfulActivity] get_wedge_telemetry_summary failed error_type=%s',
+                type(exc).__name__,
+            )
+            return {
+                'available': False,
+                'error': 'wedge telemetry computation failed',
                 'computed_at': datetime.now(timezone.utc).isoformat(),
             }
 

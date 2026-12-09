@@ -20,6 +20,8 @@ Rules:
   - No-evidence user must get evidence/validation next action, not build/launch advice.
 """
 import logging
+import math
+import re
 from datetime import datetime, timezone
 from html import escape
 
@@ -27,6 +29,12 @@ from flask import Blueprint, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
+from src.services.sector_taxonomy import (
+    BASE_LAUNCH_TIERS,
+    SECTOR_BY_ID,
+    SECTOR_IDS,
+    resolve_launch_support_tier,
+)
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
 
@@ -315,6 +323,423 @@ _VALID_STARTING_POINTS = frozenset({
     'no_idea', 'impact', 'returning',
     'team_venture', 'regulated_high_risk', 'restart_after_failure',
 })
+_VALID_ENTITY_TRACKS = frozenset({'COMMERCIAL', 'STICHTING'})
+_VALID_PERSONA_CONSTRAINTS = frozenset({
+    'side_hustle',
+    'low_resource',
+    'non_technical',
+    'repeat_or_restart',
+    'cross_cultural',
+    'isolated',
+    'team_venture',
+    'caregiving_time_boxed',
+    'career_switcher',
+})
+_MAX_PERSONA_CONTEXT_KEYS = 15
+_MAX_PERSONA_STRING_LEN = 200
+_MAX_WEDGE_SECONDS = 86400.0
+_EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+_WEDGE_OUTREACH_TYPES = frozenset({
+    'SEND_VALIDATION_OUTREACH',
+    'VALIDATION_OUTREACH',
+    'SEND_OUTREACH',
+    'SEND_MESSAGE',
+    'DRAFT_OUTREACH',
+})
+_WEDGE_PREPARED_STATUSES = frozenset({'PROPOSED', 'REVIEWED', 'DRAFT_ONLY', 'CONNECTION_REQUIRED'})
+_WEDGE_SENT_OR_APPROVED_STATUSES = frozenset({
+    'APPROVED', 'QUEUED', 'EXECUTING', 'MANUAL_SEND_REQUIRED', 'EXECUTED', 'OUTCOME_RECORDED',
+})
+
+
+def _normalize_sector_family(raw_value):
+    if raw_value is None or raw_value == '':
+        return None, None
+    if not isinstance(raw_value, str):
+        return None, 'sector_family must be a string'
+    sector_id = raw_value.strip()
+    if not sector_id:
+        return None, None
+    if sector_id not in SECTOR_IDS:
+        return None, f'Invalid sector_family: {sector_id}'
+    return sector_id, None
+
+
+def _normalize_entity_track(raw_value):
+    if raw_value is None or raw_value == '':
+        return 'COMMERCIAL', False, None
+    if not isinstance(raw_value, str):
+        return None, False, 'entity_track must be a string'
+    track = raw_value.strip().upper()
+    if not track:
+        return 'COMMERCIAL', False, None
+    if track not in _VALID_ENTITY_TRACKS:
+        return None, False, 'entity_track must be COMMERCIAL or STICHTING'
+    return track, True, None
+
+
+def _normalize_persona_context(raw_value):
+    if raw_value is None:
+        return {}, None
+    if not isinstance(raw_value, dict):
+        return None, 'persona_context must be an object'
+    if len(raw_value) > _MAX_PERSONA_CONTEXT_KEYS:
+        return None, f'persona_context must contain at most {_MAX_PERSONA_CONTEXT_KEYS} keys'
+
+    normalized = {}
+    for key, val in raw_value.items():
+        if not isinstance(key, str):
+            return None, 'persona_context keys must be strings'
+        clean_key = key.strip()
+        if not clean_key or len(clean_key) > 60:
+            return None, 'persona_context keys must be 1..60 characters'
+        if isinstance(val, bool):
+            normalized[clean_key] = val
+        elif isinstance(val, str):
+            trimmed = val.strip()
+            if len(trimmed) > _MAX_PERSONA_STRING_LEN:
+                return None, f'persona_context.{clean_key} must be at most {_MAX_PERSONA_STRING_LEN} characters'
+            normalized[clean_key] = trimmed
+        elif isinstance(val, list):
+            if len(val) > 10:
+                return None, f'persona_context.{clean_key} must contain at most 10 items'
+            cleaned_list = []
+            for item in val:
+                if not isinstance(item, str):
+                    return None, f'persona_context.{clean_key} items must be strings'
+                item_clean = item.strip()
+                if clean_key == 'constraints' and item_clean and item_clean not in _VALID_PERSONA_CONSTRAINTS:
+                    return None, f'Invalid persona constraint: {item_clean}'
+                if item_clean:
+                    if len(item_clean) > 100:
+                        return None, f'persona_context.{clean_key} items must be at most 100 characters'
+                    cleaned_list.append(item_clean)
+            normalized[clean_key] = cleaned_list
+        else:
+            return None, f'persona_context.{clean_key} has unsupported type'
+    return normalized, None
+
+
+def _normalize_wedge_telemetry(data):
+    raw_seconds = data.get('time_to_credible_route_seconds')
+    seconds = None
+    if raw_seconds is not None:
+        if isinstance(raw_seconds, bool) or not isinstance(raw_seconds, (int, float)):
+            return None, None, 'time_to_credible_route_seconds must be a number'
+        if not math.isfinite(float(raw_seconds)) or float(raw_seconds) < 0 or float(raw_seconds) > _MAX_WEDGE_SECONDS:
+            return None, None, f'time_to_credible_route_seconds must be between 0 and {int(_MAX_WEDGE_SECONDS)}'
+        seconds = round(float(raw_seconds), 2)
+
+    raw_clarity = data.get('first_value_clarity')
+    clarity = None
+    if raw_clarity is not None:
+        if isinstance(raw_clarity, bool):
+            percent = 100.0 if raw_clarity else 20.0
+            clarity = {'raw': raw_clarity, 'clarity_percent': percent, 'meets_target': percent >= 80.0}
+        elif isinstance(raw_clarity, (int, float)):
+            val = float(raw_clarity)
+            if not math.isfinite(val) or val < 0 or val > 100:
+                return None, None, 'first_value_clarity must be 1..5 or 0..100'
+            percent = round(val * 20.0, 1) if 1.0 <= val <= 5.0 else round(val, 1)
+            clarity = {'raw': raw_clarity, 'clarity_percent': percent, 'meets_target': percent >= 80.0}
+        elif isinstance(raw_clarity, str):
+            token = raw_clarity.strip().lower()
+            clarity_map = {'clear': 90.0, 'yes': 90.0, 'high': 90.0, 'partial': 60.0, 'medium': 60.0, 'unclear': 25.0, 'no': 25.0, 'low': 25.0}
+            if token not in clarity_map:
+                return None, None, 'first_value_clarity string must be clear, partial, or unclear'
+            percent = clarity_map[token]
+            clarity = {'raw': token, 'clarity_percent': percent, 'meets_target': percent >= 80.0}
+        else:
+            return None, None, 'first_value_clarity has invalid type'
+
+    return seconds, clarity, None
+
+
+def _build_sector_triage(
+    sector_family: str | None,
+    *,
+    is_regulated: bool = False,
+    entity_track: str = 'COMMERCIAL',
+):
+    effective_sector = sector_family or (
+        'social_impact_nonprofit_civic' if entity_track == 'STICHTING' else 'other_hybrid_unknown'
+    )
+    sector_entry = SECTOR_BY_ID.get(effective_sector, SECTOR_BY_ID['other_hybrid_unknown'])
+    base_tier = BASE_LAUNCH_TIERS.get(effective_sector, 2)
+    specialist_complexity = base_tier >= 4 or effective_sector in {
+        'deeptech_science_research_ip',
+        'cybersecurity_privacy_trust',
+        'legal_compliance_governance',
+        'government_public_institutional',
+    }
+    requires_professional_review = bool(is_regulated or base_tier >= 3)
+    resolved_tier = resolve_launch_support_tier(
+        effective_sector,
+        requires_professional_review=requires_professional_review,
+        specialist_complexity=specialist_complexity,
+        unsafe_or_disallowed=False,
+    ) or base_tier
+
+    risk_level = (
+        'SPECIALIST' if resolved_tier >= 4
+        else 'HIGH' if resolved_tier == 3
+        else 'MODERATE' if resolved_tier == 2
+        else 'LOW'
+    )
+    triage_gates = []
+    if resolved_tier >= 3:
+        triage_gates.append('PROFESSIONAL_REVIEW_BEFORE_PUBLIC_CLAIMS')
+    if resolved_tier >= 4:
+        triage_gates.append('SPECIALIST_DOMAIN_CHECKLIST_REQUIRED')
+    if entity_track == 'STICHTING':
+        triage_gates.append('STICHTING_BESTUUR_AND_ANBI_BELEIDSPLAN')
+    if not triage_gates:
+        triage_gates.append('DIRECT_CUSTOMER_DISCOVERY_OPEN')
+
+    return {
+        'sector_family': effective_sector,
+        'sector_selected': sector_family is not None,
+        'sector_label': sector_entry['label'],
+        'support_summary': sector_entry['support'],
+        'base_tier': base_tier,
+        'resolved_tier': resolved_tier,
+        'risk_level': risk_level,
+        'requires_professional_review': resolved_tier >= 3,
+        'specialist_review_required': resolved_tier >= 4,
+        'entity_track': entity_track,
+        'triage_gates': triage_gates,
+    }
+
+
+def _build_persona_triage(
+    starting_point: str,
+    answers: dict,
+    *,
+    entity_track: str,
+    persona_context: dict,
+    is_regulated: bool,
+    sector_triage: dict,
+):
+    constraints = set(persona_context.get('constraints') or [])
+    for flag in _VALID_PERSONA_CONSTRAINTS:
+        if persona_context.get(flag) is True:
+            constraints.add(flag)
+
+    runway = (answers.get('q_runway') or '').strip().lower()
+    time_pw = (answers.get('q_time') or '').strip().lower()
+    evidence = (answers.get('q_evidence') or '').strip().lower()
+
+    if starting_point == 'side_hustle' or time_pw in {'none', 'underfivehours', 'fivetofifteenhours'}:
+        constraints.add('side_hustle')
+    if runway in {'none', 'underthreemonths'}:
+        constraints.add('low_resource')
+    if starting_point in {'returning', 'restart_after_failure'}:
+        constraints.add('repeat_or_restart')
+    if starting_point == 'team_venture':
+        constraints.add('team_venture')
+
+    detected_personas = sorted(constraints)
+    if entity_track == 'STICHTING' and 'stichting_initiator' not in detected_personas:
+        detected_personas.append('stichting_initiator')
+    if is_regulated or sector_triage.get('resolved_tier', 1) >= 3:
+        detected_personas.append('regulated_domain')
+
+    if is_regulated or sector_triage.get('resolved_tier', 1) >= 3:
+        pacing_mode = 'GATED_COMPLIANCE'
+        rationale_en = (
+            f"Tier {sector_triage['resolved_tier']} ({sector_triage['sector_label']}) triggers compliance-first pacing: "
+            'verify regulatory boundaries and hold 1 discovery conversation before building or making public claims.'
+        )
+        rationale_nl = (
+            f"Tier {sector_triage['resolved_tier']} ({sector_triage['sector_label']}) activeert naleving-eerst tempo: "
+            'toets eerst de wettelijke grenzen en voer 1 verkennend gesprek voordat je bouwt of publieke claims doet.'
+        )
+    elif 'low_resource' in constraints:
+        pacing_mode = 'ZERO_COST_VALIDATION'
+        rationale_en = (
+            'Runway is tight, so your 15-minute wedge prioritizes zero-cost validation: '
+            'send 1 real customer or beneficiary email before spending money or committing fixed costs.'
+        )
+        rationale_nl = (
+            'Je financiële speelruimte is beperkt; daarom kiest je 15-minuten wedge voor nul-kostenvalidatie: '
+            'stuur eerst 1 echte validatie-e-mail voordat je geld uitgeeft of vaste lasten aangaat.'
+        )
+    elif 'side_hustle' in constraints or 'caregiving_time_boxed' in constraints:
+        pacing_mode = 'MICRO_SPRINT'
+        rationale_en = (
+            'With time-boxed weekly hours, only the 5 core Venture Brain modules open first so you can complete '
+            '1 concrete validation email in 15 minutes without quitting existing commitments.'
+        )
+        rationale_nl = (
+            'Met beperkte weekuren openen eerst alleen de 5 kernmodules, zodat je in 15 minuten '
+            '1 concrete validatie-e-mail kunt voorbereiden naast je huidige verplichtingen.'
+        )
+    elif 'repeat_or_restart' in constraints:
+        pacing_mode = 'REORIENTATION'
+        rationale_en = (
+            'As a returning builder, skip generic theory: test your sharpest assumption with 1 real-world outreach '
+            'and unlock deeper modules as fresh direct evidence lands.'
+        )
+        rationale_nl = (
+            'Als herstartende bouwer sla je algemene theorie over: toets je scherpste aanname met 1 echt contactmoment '
+            'en ontgrendel vervolgmodules zodra vers direct bewijs binnenkomt.'
+        )
+    elif entity_track == 'STICHTING':
+        pacing_mode = 'STICHTING_WEDGE'
+        rationale_en = (
+            'Foundation (stichting) track active: validate beneficiary need or funder alignment first with 1 outreach '
+            'before drafting notary statuten or an ANBI beleidsplan.'
+        )
+        rationale_nl = (
+            'Stichtingstraject actief: valideer eerst de maatschappelijke behoefte of subsidiefit met 1 gericht gesprek '
+            'vóór notariële statuten of een ANBI-beleidsplan.'
+        )
+    else:
+        pacing_mode = 'STRUCTURED_WEDGE'
+        rationale_en = (
+            'Start focused: complete your 15-minute checkup, review and approve 1 validation email, and log direct '
+            'evidence to unlock the remaining Venture Brain modules.'
+        )
+        rationale_nl = (
+            'Start gericht: rond je 15-minuten check-up af, keur 1 validatie-e-mail goed en leg direct bewijs vast '
+            'om de overige Venture Brain-modules te ontgrendelen.'
+        )
+
+    if evidence in {'validated', 'customerconversations'}:
+        evidence_note_en = 'Existing conversation signals detected — confirm them in your Evidence Ledger to unlock Tier 2.'
+        evidence_note_nl = 'Eerdere gesprekssignalen gemeld — leg ze vast in het Bewijsregister om Tier 2 te ontgrendelen.'
+    else:
+        evidence_note_en = 'Zero direct evidence yet — 5 core modules are active until your first direct signal is logged.'
+        evidence_note_nl = 'Nog geen direct bewijs — 5 kernmodules zijn actief totdat je eerste directe signaal is vastgelegd.'
+
+    return {
+        'detected_personas': detected_personas,
+        'pacing_mode': pacing_mode,
+        'pacing_rationale_en': f'{rationale_en} {evidence_note_en}',
+        'pacing_rationale_nl': f'{rationale_nl} {evidence_note_nl}',
+        'constraints': sorted(constraints),
+    }
+
+
+def _build_wedge_outreach_draft(
+    *,
+    problem_statement: str | None,
+    target_user: str | None,
+    entity_track: str,
+    sector_triage: dict,
+    is_regulated: bool,
+):
+    problem = (problem_statement or 'a recurring workflow bottleneck').strip()
+    audience = (target_user or ('community partners or beneficiaries' if entity_track == 'STICHTING' else 'prospective customers')).strip()
+    sector_label = sector_triage.get('sector_label') or 'your domain'
+
+    if is_regulated or sector_triage.get('resolved_tier', 1) >= 3:
+        subject = f'Quick compliance & problem-discovery question ({sector_label})'
+        message_body = (
+            f'Hi [Name],\n\n'
+            f'I am researching {problem} for {audience} in {sector_label}. '
+            f'Before building anything or making any public claims, I want to understand how people currently handle this '
+            f'and which compliance or practical constraints matter most.\n\n'
+            f'Would you be open to a brief 15-minute conversation next week? I am only listening and learning — not pitching.\n\n'
+            f'Best regards,\n[Your Name]'
+        )
+        rationale = 'Tier 3+ compliance-aware discovery outreach: listen for real workflow friction and regulatory constraints before building.'
+    elif entity_track == 'STICHTING':
+        subject = '15-minute discovery question on community need'
+        message_body = (
+            f'Hi [Name],\n\n'
+            f'I am exploring a non-profit stichting initiative addressing {problem} for {audience}. '
+            f'Before drafting statuten or applying for grants, I want to hear first-hand how this issue affects your community today.\n\n'
+            f'Could we speak for 15 minutes this week so I can learn from your experience?\n\n'
+            f'Warm regards,\n[Your Name]'
+        )
+        rationale = 'Stichting first validation wedge: confirm beneficiary/partner need before formalizing statuten or ANBI plans.'
+    else:
+        subject = 'Quick 15-min question about how you handle this today'
+        message_body = (
+            f'Hi [Name],\n\n'
+            f'I am speaking with {audience} to understand how they currently deal with {problem}. '
+            f'I am not selling anything — I want to learn whether this problem is actually urgent and what workarounds exist today.\n\n'
+            f'Would you have 15 minutes this week for a short chat?\n\n'
+            f'Best regards,\n[Your Name]'
+        )
+        rationale = '15-minute onboarding wedge: validate problem urgency with 1 real-world human conversation before building.'
+
+    return {
+        'action_type': 'SEND_VALIDATION_OUTREACH',
+        'recipient_placeholder': 'contact@example.org',
+        'subject': subject,
+        'message_body': message_body,
+        'rationale': rationale,
+        'requires_human_approval': True,
+        'entity_track': entity_track,
+        'sector_family': sector_triage.get('sector_family'),
+    }
+
+
+def _compute_wedge_state(user_id: int, snapshot) -> dict:
+    from src.models.user_action import UserAction
+    from src.services.venture_architecture_service import VentureArchitectureService
+
+    unlock_status = VentureArchitectureService.progressive_unlock_status(user_id)
+    direct_count = unlock_status['direct_behavioral_evidence_count']
+    unlocked_tiers = unlock_status['unlocked_tiers']
+
+    if not snapshot or not snapshot.completed:
+        return {
+            'wedge_stage': 'not_started',
+            'wedge_steps': {
+                'checkup_completed': False,
+                'first_outreach_prepared': False,
+                'first_outreach_approved_and_sent': False,
+                'first_evidence_logged': False,
+                'unlocked_tiers': False,
+            },
+            'unlocked_component_tiers': unlocked_tiers,
+            'unlocked_component_count': len(unlock_status['unlocked_component_ids']),
+            'total_component_count': len(VentureArchitectureService.SPECS),
+            'direct_behavioral_evidence_count': direct_count,
+            'founder_preview_override': unlock_status['founder_preview_override'],
+        }
+
+    actions = (
+        UserAction.query
+        .filter(
+            UserAction.user_id == user_id,
+            UserAction.action_type.in_(tuple(_WEDGE_OUTREACH_TYPES)),
+        )
+        .order_by(UserAction.id.desc())
+        .all()
+    )
+    has_sent_or_approved = any(a.approval_status in _WEDGE_SENT_OR_APPROVED_STATUSES for a in actions)
+    has_prepared = has_sent_or_approved or any(a.approval_status in _WEDGE_PREPARED_STATUSES for a in actions)
+
+    if VentureArchitectureService.TIER_FULL_ARCHITECTURE in unlocked_tiers or direct_count >= 2:
+        wedge_stage = 'unlocked_tiers'
+    elif direct_count >= 1:
+        wedge_stage = 'first_evidence_logged'
+    elif has_sent_or_approved:
+        wedge_stage = 'first_outreach_approved_and_sent'
+    elif has_prepared:
+        wedge_stage = 'first_outreach_prepared'
+    else:
+        wedge_stage = 'checkup_completed'
+
+    return {
+        'wedge_stage': wedge_stage,
+        'wedge_steps': {
+            'checkup_completed': True,
+            'first_outreach_prepared': has_prepared,
+            'first_outreach_approved_and_sent': has_sent_or_approved,
+            'first_evidence_logged': direct_count >= 1,
+            'unlocked_tiers': VentureArchitectureService.TIER_FULL_ARCHITECTURE in unlocked_tiers,
+        },
+        'unlocked_component_tiers': unlocked_tiers,
+        'unlocked_component_count': len(unlock_status['unlocked_component_ids']),
+        'total_component_count': len(VentureArchitectureService.SPECS),
+        'direct_behavioral_evidence_count': direct_count,
+        'founder_preview_override': unlock_status['founder_preview_override'],
+    }
 
 
 @onboarding_v1_bp.route('/public/onboarding-preview', methods=['POST'])
@@ -421,17 +846,73 @@ def onboarding_intake():
     }
     if starting_point and starting_point not in VALID_STARTING_POINTS:
         return jsonify({'error': f'Invalid starting_point: {starting_point}'}), 400
-    data = {
+
+    sector_family, sector_error = _normalize_sector_family(data.get('sector_family'))
+    if sector_error:
+        return jsonify({'error': sector_error, 'error_code': 'INVALID_SECTOR_FAMILY'}), 400
+
+    entity_track, entity_track_explicit, track_error = _normalize_entity_track(data.get('entity_track'))
+    if track_error:
+        return jsonify({'error': track_error, 'error_code': 'INVALID_ENTITY_TRACK'}), 400
+
+    persona_context, persona_error = _normalize_persona_context(data.get('persona_context'))
+    if persona_error:
+        return jsonify({'error': persona_error, 'error_code': 'INVALID_PERSONA_CONTEXT'}), 400
+
+    time_to_route_seconds, first_value_clarity, telemetry_error = _normalize_wedge_telemetry(data)
+    if telemetry_error:
+        return jsonify({'error': telemetry_error, 'error_code': 'INVALID_WEDGE_TELEMETRY'}), 400
+
+    founder_preview_override = data.get('founder_preview_override')
+    if founder_preview_override is not None and not isinstance(founder_preview_override, bool):
+        return jsonify({'error': 'founder_preview_override must be a boolean'}), 400
+
+    normalized_intake = {
         'starting_point': starting_point,
         'answers': answers,
     }
+    if sector_family is not None:
+        normalized_intake['sector_family'] = sector_family
+    if entity_track_explicit:
+        normalized_intake['entity_track'] = entity_track
+    if persona_context:
+        normalized_intake['persona_context'] = persona_context
+    if time_to_route_seconds is not None or first_value_clarity is not None:
+        normalized_intake['wedge_telemetry'] = {
+            'time_to_credible_route_seconds': time_to_route_seconds,
+            'first_value_clarity': first_value_clarity,
+        }
+    if founder_preview_override is not None:
+        normalized_intake['founder_preview_override'] = founder_preview_override
 
     computed = _compute_snapshot(starting_point, answers)
+    sector_triage = _build_sector_triage(
+        sector_family,
+        is_regulated=bool(computed.get('is_regulated', False)),
+        entity_track=entity_track,
+    )
+    persona_triage = _build_persona_triage(
+        starting_point,
+        answers,
+        entity_track=entity_track,
+        persona_context=persona_context,
+        is_regulated=bool(computed.get('is_regulated', False)),
+        sector_triage=sector_triage,
+    )
+    recommended_outreach_draft = _build_wedge_outreach_draft(
+        problem_statement=(answers.get('q_problem') or '').strip() or None,
+        target_user=(answers.get('q_who') or '').strip() or None,
+        entity_track=entity_track,
+        sector_triage=sector_triage,
+        is_regulated=bool(computed.get('is_regulated', False)),
+    )
 
     recommended_phase = (
         computed.get('initial_phase_route')
         or _STARTING_POINT_PHASE.get(starting_point, 1)
     )
+    if sector_triage['requires_professional_review']:
+        recommended_phase = 1
 
     from src.models.onboarding import OnboardingSnapshot
     from src.models.assessment import User, db
@@ -448,6 +929,13 @@ def onboarding_intake():
         .first()
     )
     venture_id = venture.id if venture else None
+    if venture is not None:
+        if entity_track_explicit:
+            venture.entity_track = entity_track
+            if entity_track == 'STICHTING' and not venture.venture_type:
+                venture.venture_type = 'NONPROFIT'
+        if sector_family is not None:
+            venture.sector = sector_family
 
     # Upsert: one canonical record per user
     snapshot = OnboardingSnapshot.query.filter_by(user_id=user.id).first()
@@ -468,19 +956,21 @@ def onboarding_intake():
     snapshot.first_next_action = computed['next_step']
     snapshot.do_not_do_yet = computed['do_not_do_yet']
     snapshot.all_risks = computed['all_risks']
-    # P5-2: store enhanced fields in raw_intake alongside raw answers
+    # P5-2 + M1-5: store enhanced fields in raw_intake alongside raw answers
     snapshot.raw_intake = {
-        **data,
+        **normalized_intake,
         '_snapshot': {
             'founder_readiness': computed.get('founder_readiness'),
             'idea_clarity': computed.get('idea_clarity'),
             'evidence_signal': computed.get('evidence_signal'),
-            'initial_phase_route': computed.get('initial_phase_route'),
+            'initial_phase_route': recommended_phase,
             'confidence': computed.get('confidence'),
             'confidence_reason': computed.get('confidence_reason'),
-            'is_regulated': computed.get('is_regulated', False),
+            'is_regulated': bool(computed.get('is_regulated', False) or sector_triage['requires_professional_review']),
             'regulatory_caution': computed.get('regulatory_caution'),
         },
+        '_sector_triage': sector_triage,
+        '_persona_triage': persona_triage,
     }
     snapshot.completed = True
     snapshot.completed_at = datetime.utcnow()
@@ -551,6 +1041,30 @@ def onboarding_intake():
             'error_code': 'ONBOARDING_PERSISTENCE_FAILED',
         }), 500
 
+    # Trigger Phase 081 anonymized wedge telemetry (non-blocking)
+    if time_to_route_seconds is not None or first_value_clarity is not None:
+        try:
+            from src.services.meaningful_activity_service import meaningful_activity_service
+            meaningful_activity_service.record_wedge_telemetry(
+                user.id,
+                venture_id=venture_id,
+                time_to_credible_route_seconds=time_to_route_seconds,
+                first_value_clarity_percent=(
+                    first_value_clarity.get('clarity_percent')
+                    if isinstance(first_value_clarity, dict)
+                    else None
+                ),
+                entity_track=entity_track,
+                sector_family=sector_triage['sector_family'],
+                pacing_mode=persona_triage['pacing_mode'],
+            )
+        except Exception as exc:
+            logger.warning(
+                '[Onboarding] wedge telemetry recording failed user_id=%d error_type=%s',
+                user.id,
+                type(exc).__name__,
+            )
+
     # Trigger venture state refresh (non-blocking)
     state_refreshed = False
     try:
@@ -564,6 +1078,8 @@ def onboarding_intake():
             user.id,
             type(exc).__name__,
         )
+
+    wedge_state = _compute_wedge_state(user.id, snapshot)
 
     # Build a concrete first_action_path URL from initial_phase_route
     _PHASE_ROUTE_SLUGS = {
@@ -592,8 +1108,15 @@ def onboarding_intake():
         'initial_phase_route': computed.get('initial_phase_route'),
         'confidence': computed.get('confidence'),
         'confidence_reason': computed.get('confidence_reason'),
-        'is_regulated': computed.get('is_regulated', False),
+        'is_regulated': bool(computed.get('is_regulated', False) or sector_triage['requires_professional_review']),
         'regulatory_caution': computed.get('regulatory_caution'),
+        # M1-5: 15-minute onboarding wedge + 25-sector risk triage
+        'entity_track': entity_track,
+        'sector_family': sector_triage['sector_family'],
+        'sector_triage': sector_triage,
+        'persona_triage': persona_triage,
+        'recommended_outreach_draft': recommended_outreach_draft,
+        **wedge_state,
     }), 201
 
 
@@ -679,13 +1202,8 @@ def get_onboarding_snapshot():
 @limiter.limit('60 per hour')
 def onboarding_state():
     """
-    Return the current onboarding state for the authenticated user.
-
-    Returns:
-      {
-        completed: bool,
-        snapshot: {...} | null,
-      }
+    Return the current onboarding state, 15-minute wedge stage,
+    unlocked Venture Brain component tiers, and 25-sector triage profile.
     """
     user, session, error, code = verify_session_token()
     if error:
@@ -694,11 +1212,189 @@ def onboarding_state():
     from src.models.onboarding import OnboardingSnapshot
 
     snapshot = OnboardingSnapshot.query.filter_by(user_id=user.id).first()
+    wedge_state = _compute_wedge_state(user.id, snapshot)
+
+    raw = (snapshot.raw_intake if snapshot and isinstance(snapshot.raw_intake, dict) else {})
+    entity_track = raw.get('entity_track') or 'COMMERCIAL'
+    sector_family = raw.get('sector_family')
+    stored_snap = raw.get('_snapshot') if isinstance(raw.get('_snapshot'), dict) else {}
+    is_regulated = bool(stored_snap.get('is_regulated', False))
+    sector_triage = raw.get('_sector_triage')
+    if not isinstance(sector_triage, dict):
+        sector_triage = _build_sector_triage(
+            sector_family,
+            is_regulated=is_regulated,
+            entity_track=entity_track,
+        )
+    persona_triage = raw.get('_persona_triage')
+    if not isinstance(persona_triage, dict) and snapshot and snapshot.completed:
+        persona_triage = _build_persona_triage(
+            snapshot.starting_point or '',
+            raw.get('answers') if isinstance(raw.get('answers'), dict) else {},
+            entity_track=entity_track,
+            persona_context=raw.get('persona_context') if isinstance(raw.get('persona_context'), dict) else {},
+            is_regulated=is_regulated,
+            sector_triage=sector_triage,
+        )
+    recommended_outreach_draft = (
+        _build_wedge_outreach_draft(
+            problem_statement=snapshot.problem_statement,
+            target_user=snapshot.target_user,
+            entity_track=entity_track,
+            sector_triage=sector_triage,
+            is_regulated=is_regulated,
+        )
+        if snapshot and snapshot.completed
+        else None
+    )
 
     return jsonify({
         'completed': snapshot.completed if snapshot else False,
         'snapshot': snapshot.to_dict() if snapshot else None,
+        'entity_track': entity_track,
+        'sector_family': sector_triage.get('sector_family'),
+        'sector_triage': sector_triage,
+        'persona_triage': persona_triage,
+        'recommended_outreach_draft': recommended_outreach_draft,
+        **wedge_state,
     }), 200
+
+
+@onboarding_v1_bp.route('/onboarding/wedge-outreach', methods=['POST'])
+@limiter.limit('30 per hour')
+def create_wedge_outreach_proposal():
+    """
+    Create a pre-populated first validation email UserAction (PROPOSED)
+    from the 15-minute onboarding wedge. Requires explicit human payload-hash
+    acknowledgement before approval/execution in Action Center.
+    """
+    user, _session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    data, error_response = _json_object()
+    if error_response:
+        return error_response
+
+    recipient_email = data.get('recipient_email')
+    subject = data.get('subject')
+    message_body = data.get('message_body')
+    rationale = data.get('rationale')
+
+    if not isinstance(recipient_email, str) or not _EMAIL_RE.match(recipient_email.strip()) or len(recipient_email.strip()) > 254:
+        return jsonify({'error': 'Valid recipient_email is required', 'error_code': 'INVALID_RECIPIENT_EMAIL'}), 400
+    if not isinstance(subject, str) or not subject.strip() or len(subject.strip()) > 200:
+        return jsonify({'error': 'subject must be 1..200 characters', 'error_code': 'INVALID_OUTREACH_SUBJECT'}), 400
+    if not isinstance(message_body, str) or not message_body.strip() or len(message_body.strip()) > 5000:
+        return jsonify({'error': 'message_body must be 1..5000 characters', 'error_code': 'INVALID_OUTREACH_BODY'}), 400
+    if rationale is not None and (not isinstance(rationale, str) or len(rationale.strip()) > 1000):
+        return jsonify({'error': 'rationale must be a string up to 1000 characters'}), 400
+
+    clean_recipient = recipient_email.strip()
+    clean_subject = subject.strip()
+    clean_body = message_body.strip()
+    clean_rationale = (rationale or '15-minute onboarding wedge: validate your core problem with 1 real person.').strip()
+
+    from src.services.user_action_service import UserActionService, UserFitActionBlocked
+    from src.services.action_venture_binding import ActionVentureBinding, ActionVentureBindingError
+
+    action_data = {
+        'recipient_email': clean_recipient,
+        'subject': clean_subject,
+        'message_body': clean_body,
+        'wedge_step': 'first_validation_outreach',
+    }
+    svc = UserActionService()
+    created = True
+    try:
+        action = svc.propose_action(
+            user_id=user.id,
+            action_type='SEND_VALIDATION_OUTREACH',
+            action_data=action_data,
+            rationale=clean_rationale,
+            external_platform='EMAIL',
+            title='First 15-Minute Validation Outreach',
+            phase_id='market_research',
+            source='onboarding_wedge',
+        )
+    except ActionVentureBindingError:
+        from src.models.assessment import db
+        db.session.rollback()
+        return jsonify({
+            'error': 'The venture linked to this action needs review before creating outreach.',
+            'error_code': 'ACTION_VENTURE_BINDING_INVALID',
+        }), 409
+    except UserFitActionBlocked:
+        return jsonify({
+            'error': 'This action is paused by your current venture guidance.',
+            'error_code': 'USER_FIT_ACTION_BLOCKED',
+        }), 409
+    except ValueError as exc:
+        action = svc.find_retry_action(user.id, 'SEND_VALIDATION_OUTREACH', action_data)
+        if not action:
+            logger.warning(
+                '[Onboarding] wedge outreach proposal conflict user_id=%d error_type=%s',
+                user.id,
+                type(exc).__name__,
+            )
+            return jsonify({
+                'error': 'Validation outreach could not be queued',
+                'error_code': 'WEDGE_OUTREACH_CONFLICT',
+            }), 409
+        created = False
+
+    if created:
+        try:
+            from src.services.vos_record_service import VentureOperatingRecordService
+            venture_id = ActionVentureBinding.for_action(action, user.id).venture_id
+            VentureOperatingRecordService().record_action_proposed(user.id, venture_id, action)
+        except Exception as exc:
+            logger.warning(
+                '[Onboarding] VOS propose wiring failed user_id=%d error_type=%s',
+                user.id,
+                type(exc).__name__,
+            )
+
+    from src.models.onboarding import OnboardingSnapshot
+    snapshot = OnboardingSnapshot.query.filter_by(user_id=user.id).first()
+    wedge_state = _compute_wedge_state(user.id, snapshot)
+    return jsonify({
+        'action': action.to_dict(),
+        'duplicate': not created,
+        **wedge_state,
+    }), (201 if created else 200)
+
+
+@onboarding_v1_bp.route('/onboarding/wedge-preview', methods=['POST'])
+@limiter.limit('60 per hour')
+def set_wedge_preview_override():
+    """Toggle explicit founder preview override to inspect all 44 Venture Brain modules."""
+    user, _session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    data, error_response = _json_object()
+    if error_response:
+        return error_response
+
+    override = data.get('founder_preview_override')
+    if not isinstance(override, bool):
+        return jsonify({'error': 'founder_preview_override must be a boolean'}), 400
+
+    from src.models.assessment import db
+    from src.models.onboarding import OnboardingSnapshot
+
+    snapshot = OnboardingSnapshot.query.filter_by(user_id=user.id).first()
+    if not snapshot:
+        return jsonify({'error': 'Complete onboarding checkup first', 'error_code': 'ONBOARDING_NOT_COMPLETED'}), 404
+
+    raw = dict(snapshot.raw_intake or {})
+    raw['founder_preview_override'] = override
+    snapshot.raw_intake = raw
+    snapshot.updated_at = datetime.utcnow()
+    db.session.commit()
+
+    return jsonify(_compute_wedge_state(user.id, snapshot)), 200
 
 
 # ---------------------------------------------------------------------------

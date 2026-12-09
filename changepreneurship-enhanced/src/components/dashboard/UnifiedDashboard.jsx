@@ -630,6 +630,122 @@ function EvidenceFreshnessPanel({ missingEvidence }) {
   )
 }
 
+function First15MinuteWedgeBanner({ onboardingState, onTogglePreview, togglingPreview }) {
+  const { t, locale } = useI18n()
+  if (!onboardingState?.completed) return null
+  const steps = onboardingState.wedge_steps || {}
+  const stage = onboardingState.wedge_stage || 'checkup_completed'
+  if (stage === 'unlocked_tiers' && !onboardingState.founder_preview_override) return null
+
+  const unlockedCount = onboardingState.unlocked_component_count ?? 5
+  const totalCount = onboardingState.total_component_count ?? 44
+  const tier = onboardingState.sector_triage?.resolved_tier
+  const sectorLabel = onboardingState.sector_triage?.sector_label
+  const track = onboardingState.entity_track === 'STICHTING' ? 'Stichting' : 'Commercial'
+  const draftState = onboardingState.recommended_outreach_draft
+    ? { wedgeDraft: onboardingState.recommended_outreach_draft }
+    : undefined
+
+  return (
+    <section
+      className="rounded-xl border border-primary/25 bg-primary/5 p-4 mb-3"
+      data-testid="first-15-minute-wedge-banner"
+      aria-labelledby="wedge-banner-title"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Zap className="h-4 w-4 text-primary" aria-hidden="true" />
+          <span className="text-xs font-bold uppercase tracking-wide text-primary">
+            {t('dashboard.wedge.badge')}
+          </span>
+          <span className="text-xs px-2 py-0.5 rounded-full border border-border bg-background text-foreground">
+            {track}
+          </span>
+          {tier && sectorLabel && (
+            <span className="text-xs px-2 py-0.5 rounded-full border border-border bg-background text-muted-foreground">
+              Tier {tier} · {sectorLabel}
+            </span>
+          )}
+        </div>
+        {onTogglePreview && (
+          <button
+            type="button"
+            disabled={togglingPreview}
+            onClick={onTogglePreview}
+            className="text-xs font-medium text-primary hover:underline disabled:opacity-50"
+          >
+            {onboardingState.founder_preview_override
+              ? t('dashboard.wedge.previewDisable')
+              : t('dashboard.wedge.previewEnable')}
+          </button>
+        )}
+      </div>
+
+      <h2 id="wedge-banner-title" className="text-sm font-semibold text-foreground">
+        {t('dashboard.wedge.title')}
+      </h2>
+      <p className="text-xs text-muted-foreground mt-0.5 mb-3">
+        {t('dashboard.wedge.subtitle', { unlocked: unlockedCount, total: totalCount })}
+      </p>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+        <div className="rounded-lg border border-emerald-500/25 bg-background p-3 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-foreground">{t('dashboard.wedge.step1')}</p>
+            <p className="text-[11px] text-emerald-700 mt-0.5">{t('dashboard.wedge.done')}</p>
+          </div>
+          <CheckCircle className="h-4 w-4 text-emerald-700 shrink-0" aria-hidden="true" />
+        </div>
+
+        <div className="rounded-lg border border-border bg-background p-3 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-foreground">{t('dashboard.wedge.step2')}</p>
+            <p className={`text-[11px] mt-0.5 ${steps.first_outreach_approved_and_sent ? 'text-emerald-700' : 'text-amber-800'}`}>
+              {steps.first_outreach_approved_and_sent
+                ? t('dashboard.wedge.done')
+                : steps.first_outreach_prepared
+                  ? t('dashboard.wedge.prepared')
+                  : t('dashboard.wedge.next')}
+            </p>
+          </div>
+          <Link
+            to="/action-center?wedge=1"
+            state={draftState}
+            className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/20"
+          >
+            {steps.first_outreach_prepared ? t('dashboard.wedge.reviewEmailCta') : t('dashboard.wedge.prepareEmailCta')}
+            <ArrowRight className="h-3 w-3" aria-hidden="true" />
+          </Link>
+        </div>
+
+        <div className="rounded-lg border border-border bg-background p-3 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-foreground">{t('dashboard.wedge.step3')}</p>
+            <p className={`text-[11px] mt-0.5 ${steps.first_evidence_logged ? 'text-emerald-700' : 'text-muted-foreground'}`}>
+              {steps.first_evidence_logged ? t('dashboard.wedge.done') : t('dashboard.wedge.locked')}
+            </p>
+          </div>
+          <Link
+            to="/evidence-ledger"
+            className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-border bg-muted px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted/80"
+          >
+            {t('dashboard.wedge.logEvidenceCta')}
+            <ArrowRight className="h-3 w-3" aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
+
+      {onboardingState.persona_triage && (
+        <p className="text-[11px] text-muted-foreground mt-2.5">
+          {locale === 'nl'
+            ? onboardingState.persona_triage.pacing_rationale_nl
+            : onboardingState.persona_triage.pacing_rationale_en}
+        </p>
+      )}
+    </section>
+  )
+}
+
 function dashboardFailureReason(failure) {
   if (failure.kind === 'network') return 'network unavailable'
   if (failure.kind === 'invalid_response') return 'invalid response'
@@ -725,19 +841,46 @@ const UnifiedDashboard = () => {
     const cached = apiService.peekCache?.('/v1/ventures/enablement-health')
     return cached?.success ? (cached.data?.enablement_health ?? cached.data ?? null) : null
   })
+  const [onboardingState, setOnboardingState] = useState(() => {
+    const cached = apiService.peekCache?.('/v1/onboarding/state')
+    return cached?.success ? cached.data : null
+  })
+  const [togglingPreview, setTogglingPreview] = useState(false)
 
   useEffect(() => {
     let active = true
     Promise.all([
       apiService.request('/v1/user/runway').catch(() => null),
       apiService.request('/v1/ventures/enablement-health').catch(() => null),
-    ]).then(([runwayRes, healthRes]) => {
+      apiService.request('/v1/onboarding/state').catch(() => null),
+    ]).then(([runwayRes, healthRes, onboardingRes]) => {
       if (!active) return
       if (runwayRes?.success) setRunwaySummary(runwayRes.data)
       if (healthRes?.success) setEnablementSummary(healthRes.data?.enablement_health ?? healthRes.data ?? null)
+      if (onboardingRes?.success) setOnboardingState(onboardingRes.data)
     })
     return () => { active = false }
   }, [])
+
+  const handleToggleWedgePreview = useCallback(async () => {
+    if (!onboardingState || togglingPreview) return
+    setTogglingPreview(true)
+    try {
+      const res = await apiService.request('/v1/onboarding/wedge-preview', {
+        method: 'POST',
+        body: JSON.stringify({
+          founder_preview_override: !onboardingState.founder_preview_override,
+        }),
+      })
+      if (res?.success && res.data) {
+        setOnboardingState(prev => ({ ...(prev || {}), ...res.data }))
+      }
+    } catch {
+      // Ignore transient toggle errors; server state stays authoritative.
+    } finally {
+      setTogglingPreview(false)
+    }
+  }, [onboardingState, togglingPreview])
 
   const handlePendingActionsChange = useCallback((actions) => {
     setPendingActions(Array.isArray(actions) ? actions : [])
@@ -808,6 +951,11 @@ const UnifiedDashboard = () => {
     />
     {hasFailedSources && <div className="mb-6"><DashboardDataFailureNotice error={error} failedSources={failedSources} fullFailure={!hasData} loading={loading} onRetry={refreshDashboard} /></div>}
     <div className="cp-dashboard-alerts">
+      <First15MinuteWedgeBanner
+        onboardingState={onboardingState}
+        onTogglePreview={handleToggleWedgePreview}
+        togglingPreview={togglingPreview}
+      />
       <SafetyWarningsCard warnings={ventureState?.not_ready_for} />
       {blockers.length > 0 && <BlockersCockpitPanel blockers={blockers} />}
       <ContradictionBanner /><ChangeImpactBanner /><StaleDataBanner />
@@ -941,6 +1089,11 @@ const UnifiedDashboard = () => {
         )}
 
         {/* SAFETY: always-visible HIGH severity warnings */}
+        <First15MinuteWedgeBanner
+          onboardingState={onboardingState}
+          onTogglePreview={handleToggleWedgePreview}
+          togglingPreview={togglingPreview}
+        />
         <SafetyWarningsCard warnings={ventureState?.not_ready_for} />
 
         {/* A presentation-only task summary from the existing venture and action state. */}

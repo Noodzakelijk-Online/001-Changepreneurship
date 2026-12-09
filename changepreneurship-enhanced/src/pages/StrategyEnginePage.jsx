@@ -10,8 +10,9 @@ import { Link } from 'react-router'
 import apiService from '../services/api'
 import {
   BarChart3, Loader2, RefreshCw, ArrowRight, AlertTriangle,
-  CheckCircle2, XCircle, Zap, GitCompare, ChevronDown, ChevronRight,
+  CheckCircle2, XCircle, Zap, GitCompare, ChevronDown, ChevronRight, Scale,
 } from 'lucide-react'
+import RealityCheckDrawer from '../components/venture/RealityCheckDrawer.jsx'
 
 // ── Status/mode style maps ─────────────────────────────────────────────────
 const DIAGNOSIS_STATUS_STYLE = {
@@ -270,6 +271,7 @@ export default function StrategyEnginePage() {
   const [data, setData]       = useState(() => initialData)
   const [loading, setLoading] = useState(() => !initialData)
   const [error, setError]     = useState(null)
+  const [realityDrawerOpen, setRealityDrawerOpen] = useState(false)
   const hasLoadedRef          = useRef(Boolean(initialData))
 
   const load = async () => {
@@ -307,13 +309,24 @@ export default function StrategyEnginePage() {
               <p className="text-sm text-muted-foreground">Decision cockpit — mode, evidence, options, action</p>
             </div>
           </div>
-          <button
-            type="button" aria-label="Refresh direction and decisions" disabled={loading}
-            onClick={load}
-            className="cp-icon-button"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setRealityDrawerOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors"
+              data-testid="strategy-open-reality-check"
+            >
+              <Scale className="h-3.5 w-3.5" />
+              Math Reality-Check
+            </button>
+            <button
+              type="button" aria-label="Refresh direction and decisions" disabled={loading}
+              onClick={load}
+              className="cp-icon-button"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
         </div>
 
         {loading && (
@@ -356,7 +369,12 @@ export default function StrategyEnginePage() {
               </div>
             </div>
 
-            {/* Row 4: Sensitivity — collapsible at bottom */}
+            {/* Row 4: Live Math & Assumption Reality-Check + Sensitivity */}
+            <RealityCheckDrawer
+              embedded
+              realityChecks={data.reality_checks || null}
+            />
+
             {data.sensitivity && (
               <details className="group rounded-xl border border-primary/20 bg-primary/5 overflow-hidden">
                 <summary className="flex items-center justify-between px-5 py-3 cursor-pointer list-none hover:bg-muted transition-colors">
@@ -373,6 +391,12 @@ export default function StrategyEnginePage() {
             )}
           </div>
         )}
+
+        <RealityCheckDrawer
+          open={realityDrawerOpen}
+          onClose={() => setRealityDrawerOpen(false)}
+          realityChecks={data?.reality_checks || null}
+        />
       </div>
     </div>
   )

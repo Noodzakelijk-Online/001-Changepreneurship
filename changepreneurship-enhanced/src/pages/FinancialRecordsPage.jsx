@@ -8,6 +8,27 @@ import RunwayBurndownChart from '../components/venture/RunwayBurndownChart.jsx'
 const KINDS = ['COST', 'REVENUE', 'RUNWAY', 'BUDGET', 'FUNDING_NEED', 'SPENDING_LIMIT', 'CASH_OBSERVATION']
 const BASES = ['ACTUAL', 'OBSERVED', 'FORECAST', 'BUDGET', 'TARGET']
 
+const SCOPE_BOUNDARY_COPY = {
+  en: {
+    title: 'Pre-Launch Scope Boundary — Day-1 Handover to 019-FAB',
+    body: 'This ledger records pre-launch cash observations, runway, and Day-1 opening budgets up to launch readiness. Ongoing post-launch daily bookkeeping, BTW/VAT return filings, payroll, and operational invoicing are out of scope here and belong in 019-FAB.',
+    linkLabel: 'Open Day-1 Handover Bundle (019-FAB)',
+    blockedError: 'Ongoing post-launch daily bookkeeping, VAT/BTW return filing, payroll, and operational invoicing belong in 019-FAB rather than this pre-launch ledger. Export your 0-credit Day-1 Handover Bundle from Post-Journey Cockpit.',
+  },
+  nl: {
+    title: 'Pre-Launch Afbakening — Dag-1 Overdracht naar 019-FAB',
+    body: 'Dit grootboek registreert alleen pre-launch kasobservaties, runway en Dag-1 startbudgetten tot lanceergereedheid. Doorlopende dagelijkse boekhouding, btw-aangiftes, loonadministratie en operationele facturatie horen thuis in 019-FAB.',
+    linkLabel: 'Open Dag-1 Overdrachtspakket (019-FAB)',
+    blockedError: 'Doorlopende dagelijkse boekhouding, btw-aangifte, loonadministratie en operationele facturatie horen thuis in 019-FAB. Exporteer je 0-credit Dag-1 Overdrachtspakket via Post-Journey Cockpit.',
+  },
+}
+
+const POST_LAUNCH_SCOPE_REGEX = /\b(vat[-_\s]+returns?|vat[-_\s]+filings?|btw[-_\s]?aangiftes?|daily[-_\s]+bookkeeping|post[-_\s]+launch[-_\s]+bookkeeping|dag(?:elijkse)?\s*boekhouding|payroll|loonadministratie|salarisadministratie|operational[-_\s]+invoicing|operational[-_\s]+invoices?|issue[-_\s]+invoices?|verkoopfactu(?:ur|ren)|facturatie|bank[-_\s]+reconciliation|bankmutaties|general[-_\s]+ledger|grootboek|journaalposten|accounts[-_\s]+payable|accounts[-_\s]+receivable)\b/i
+
+function detectPostLaunchOperationalScope(label, note) {
+  return POST_LAUNCH_SCOPE_REGEX.test(`${label || ''} ${note || ''}`)
+}
+
 function localToday() {
   const now = new Date()
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
@@ -20,7 +41,8 @@ const initialForm = () => ({
 })
 
 export default function FinancialRecordsPage() {
-  const { formatDate, t } = useI18n()
+  const { formatDate, locale, t } = useI18n()
+  const boundaryCopy = locale === 'nl' ? SCOPE_BOUNDARY_COPY.nl : SCOPE_BOUNDARY_COPY.en
   const [records, setRecords] = useState([])
   const [hasMore, setHasMore] = useState(false)
   const [ventures, setVentures] = useState([])
@@ -98,9 +120,13 @@ export default function FinancialRecordsPage() {
   async function submit(event) {
     event.preventDefault()
     if (saving) return
-    setSaving(true)
     setError('')
     setNotice('')
+    if (detectPostLaunchOperationalScope(form.source_label, form.source_note)) {
+      setError(boundaryCopy.blockedError)
+      return
+    }
+    setSaving(true)
     const payload = {
       record_kind: form.record_kind,
       record_basis: form.record_basis,
@@ -134,6 +160,13 @@ export default function FinancialRecordsPage() {
           <h1 className="text-2xl font-semibold text-foreground">{t('finance.title')}</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">{t('finance.description')}</p>
           <p className="mt-3 rounded-lg border border-border bg-muted/60 p-3 text-xs leading-5 text-muted-foreground">{t('finance.provenanceNotice')}</p>
+          <div data-testid="fab-boundary-notice" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs leading-5 text-foreground">
+            <p className="font-semibold text-amber-800">{boundaryCopy.title}</p>
+            <p className="mt-1 text-muted-foreground">{boundaryCopy.body}</p>
+            <Link to="/post-journey" className="mt-1.5 inline-flex items-center font-semibold text-primary hover:underline">
+              {boundaryCopy.linkLabel} →
+            </Link>
+          </div>
         </div></div>
         {(latestCash || latestCost || latestRevenue) && (
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">

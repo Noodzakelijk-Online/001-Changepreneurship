@@ -18,12 +18,61 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router'
 import apiService from '../services/api'
+import { useI18n } from '../contexts/I18nContext.jsx'
 import {
   Trophy, Map, Zap, AlertTriangle, CheckCircle2, Clock,
   ChevronDown, ChevronUp, RefreshCw, ArrowRight, FileDown,
   Loader2, Target, TrendingUp, Shield, ExternalLink,
   Rocket, BarChart2, Settings, Users, Compass, BookOpen,
+  Landmark, Lock,
 } from 'lucide-react'
+
+const HANDOVER_COPY = {
+  en: {
+    gateTitle: 'Launch-Readiness Certification Gate (0 Credits)',
+    gateSubtitle: 'Deterministic graduation boundary for commercial companies and Dutch stichtingen before Day-1 handover to 019-FAB.',
+    statusReady: 'LAUNCH READY',
+    statusBlocked: 'BLOCKED',
+    trackCommercial: 'Commercial Company Track',
+    trackStichting: 'Dutch Stichting / ANBI Track',
+    phasesLabel: 'Phases 1–7 VALIDATED_COMPLETE (DRAFT_COMPLETE excluded)',
+    statutoryLabel: 'Statutory Commercial / Stichting ANBI Checklist',
+    evidenceLabel: 'Direct / Behavioral Evidence Verified (no AI_RESEARCH)',
+    realityLabel: 'Reality Checks (0 Critical Blockers)',
+    missingTitle: 'Missing Requirements to Unlock Launch Readiness',
+    bundleTitle: 'Day-1 Handover Bundle for 019-FAB (0 Credits)',
+    bundleSubtitle: 'Includes opening cash & runway budgets, unit-economics / ANBI baselines, KvK/ANBI compliance pack, co-founder/board commitments, and open risk register.',
+    downloadJson: 'Download JSON (019-FAB)',
+    downloadCsv: 'Download CSV',
+    downloadPdf: 'Download PDF',
+    boundaryTitle: 'Pre-Launch Scope Boundary (019-FAB)',
+    boundaryBody: '001-Changepreneurship guides companies and Dutch stichtingen from Step 0 through validated launch readiness. Ongoing post-launch daily bookkeeping, BTW/VAT return filing, payroll, and operational invoicing are out of scope here and hand over cleanly to 019-FAB.',
+    bundleError: 'Could not export Day-1 Handover Bundle.',
+    bundlePreviewReady: 'Day-1 Handover Bundle ready for 019-FAB import',
+  },
+  nl: {
+    gateTitle: 'Lanceergereedheids-certificeringspoort (0 Credits)',
+    gateSubtitle: 'Deterministische grens voor commerciële bedrijven en Nederlandse stichtingen vóór Dag-1 overdracht aan 019-FAB.',
+    statusReady: 'KLAAR VOOR LANCERING',
+    statusBlocked: 'GEBLOKKEERD',
+    trackCommercial: 'Commerciële Onderneming',
+    trackStichting: 'Nederlandse Stichting / ANBI',
+    phasesLabel: 'Fasen 1–7 VALIDATED_COMPLETE (DRAFT_COMPLETE telt nooit)',
+    statutoryLabel: 'Wettelijke KvK / Stichting ANBI-checklist',
+    evidenceLabel: 'Direct / Gedragsbewijs geverifieerd (geen AI_RESEARCH)',
+    realityLabel: 'Realiteitschecks (0 kritieke blokkades)',
+    missingTitle: 'Ontbrekende vereisten voor lanceergereedheid',
+    bundleTitle: 'Dag-1 Overdrachtspakket voor 019-FAB (0 Credits)',
+    bundleSubtitle: 'Bevat startkas & runwaybudgetten, unit-economics / ANBI-baselines, KvK/ANBI-compliancepakket, oprichters-/bestuursafspraken en open risicoregister.',
+    downloadJson: 'Download JSON (019-FAB)',
+    downloadCsv: 'Download CSV',
+    downloadPdf: 'Download PDF',
+    boundaryTitle: 'Pre-launch afbakening (019-FAB)',
+    boundaryBody: '001-Changepreneurship begeleidt bedrijven en stichtingen van Stap 0 tot gevalideerde lanceergereedheid. Doorlopende dagelijkse boekhouding, btw-aangifte, loonadministratie en operationele facturatie horen thuis in 019-FAB.',
+    bundleError: 'Kon Dag-1 Overdrachtspakket niet exporteren.',
+    bundlePreviewReady: 'Dag-1 Overdrachtspakket gereed voor import in 019-FAB',
+  },
+}
 
 // ── Mode metadata ────────────────────────────────────────────────────────────
 const MODE_META = {
@@ -536,9 +585,184 @@ function PrototypeReport({ report }) {
   )
 }
 
+function LaunchReadinessGateCard({ launchReadiness, copy }) {
+  if (!launchReadiness) return null
+  const isReady = launchReadiness.status === 'LAUNCH_READY'
+  const summary = launchReadiness.checklist_summary || {}
+  const missing = launchReadiness.missing_requirements || []
+  const isStichting = launchReadiness.entity_track === 'STICHTING'
+
+  return (
+    <div
+      data-testid="launch-readiness-gate"
+      className={`rounded-2xl border p-6 space-y-4 ${
+        isReady ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-amber-500/30 bg-amber-500/5'
+      }`}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="rounded-xl border border-border bg-background p-2.5">
+            {isReady ? (
+              <Shield className="h-5 w-5 text-emerald-700" />
+            ) : (
+              <Lock className="h-5 w-5 text-amber-800" />
+            )}
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-bold text-foreground">{copy.gateTitle}</h2>
+              <span
+                className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                  isReady
+                    ? 'bg-emerald-500/20 text-emerald-700'
+                    : 'bg-amber-500/20 text-amber-800'
+                }`}
+              >
+                {isReady ? copy.statusReady : copy.statusBlocked}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">{copy.gateSubtitle}</p>
+            <p className="text-xs font-medium text-foreground mt-1">
+              {isStichting ? copy.trackStichting : copy.trackCommercial}
+              {launchReadiness.legal_form ? ` · ${String(launchReadiness.legal_form).toUpperCase()}` : ''}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-xl border border-border bg-background px-3 py-2.5">
+          <p className="text-xs text-muted-foreground">{copy.phasesLabel}</p>
+          <p className="text-sm font-bold text-foreground mt-1">
+            {summary.phases_validated ?? 0} / {summary.total_phases ?? 7}
+          </p>
+        </div>
+        <div className="rounded-xl border border-border bg-background px-3 py-2.5">
+          <p className="text-xs text-muted-foreground">{copy.statutoryLabel}</p>
+          <p className="text-sm font-bold text-foreground mt-1">
+            {summary.statutory_completed ?? 0} / {summary.statutory_total ?? 0}
+          </p>
+        </div>
+        <div className="rounded-xl border border-border bg-background px-3 py-2.5">
+          <p className="text-xs text-muted-foreground">{copy.evidenceLabel}</p>
+          <p className="text-sm font-bold text-foreground mt-1">
+            {summary.direct_behavioral_evidence_count ?? 0}
+          </p>
+        </div>
+        <div className="rounded-xl border border-border bg-background px-3 py-2.5">
+          <p className="text-xs text-muted-foreground">{copy.realityLabel}</p>
+          <p className="text-sm font-bold text-foreground mt-1">
+            {summary.reality_checks_blocking_count ?? 0} blockers
+          </p>
+        </div>
+      </div>
+
+      {missing.length > 0 && (
+        <div className="rounded-xl border border-amber-500/20 bg-background p-4 space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-amber-800">
+            {copy.missingTitle} ({missing.length})
+          </p>
+          <ul className="space-y-2">
+            {missing.map((req, idx) => (
+              <li key={`${req.code}-${idx}`} className="flex flex-wrap items-start justify-between gap-2 text-xs border-b border-border/60 pb-2 last:border-0 last:pb-0">
+                <div>
+                  <p className="font-semibold text-foreground">{req.title}</p>
+                  {req.detail && <p className="text-muted-foreground mt-0.5">{req.detail}</p>}
+                  {req.remediation && <p className="text-amber-800 mt-0.5">{req.remediation}</p>}
+                </div>
+                {req.route && (
+                  <Link to={req.route} className="text-primary hover:underline shrink-0 inline-flex items-center gap-1">
+                    Open <ArrowRight className="h-3 w-3" />
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function HandoverBundleCard({ copy, bundlePreview, exportingFormat, onDownload, bundleErr }) {
+  return (
+    <div data-testid="handover-bundle-card" className="rounded-2xl border border-border bg-muted p-6 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <Landmark className="h-5 w-5 text-primary" />
+            <h2 className="text-base font-bold text-foreground">{copy.bundleTitle}</h2>
+          </div>
+          <p className="text-xs text-muted-foreground mt-1 max-w-3xl">{copy.bundleSubtitle}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {['json', 'csv', 'pdf'].map((fmt) => (
+            <button
+              key={fmt}
+              type="button"
+              onClick={() => onDownload(fmt)}
+              disabled={Boolean(exportingFormat)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+            >
+              {exportingFormat === fmt ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileDown className="h-3.5 w-3.5 text-primary" />
+              )}
+              {fmt === 'json' ? copy.downloadJson : fmt === 'csv' ? copy.downloadCsv : copy.downloadPdf}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {bundleErr && (
+        <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-700">
+          {bundleErr}
+        </p>
+      )}
+
+      {bundlePreview && (
+        <div className="rounded-xl border border-emerald-500/20 bg-background p-4 space-y-2 text-xs">
+          <p className="font-semibold text-emerald-700">{copy.bundlePreviewReady}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="rounded-lg border border-border p-2.5">
+              <p className="text-muted-foreground">Opening Cash / Runway</p>
+              <p className="font-semibold text-foreground mt-0.5">
+                EUR {bundlePreview.opening_cash_and_runway?.opening_cash_eur ?? '—'} ·{' '}
+                {bundlePreview.opening_cash_and_runway?.runway_months ?? '—'} mo
+              </p>
+            </div>
+            <div className="rounded-lg border border-border p-2.5">
+              <p className="text-muted-foreground">Compliance & Commitments</p>
+              <p className="font-semibold text-foreground mt-0.5">
+                {bundlePreview.venture_identity?.entity_track} ·{' '}
+                {bundlePreview.kvk_and_anbi_compliance_pack?.statutory_complete ? 'Verified' : 'Pending'}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border p-2.5">
+              <p className="text-muted-foreground">Open Risk Register</p>
+              <p className="font-semibold text-foreground mt-0.5">
+                {bundlePreview.open_risk_register?.open_count ?? 0} open item(s)
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div data-testid="fab-boundary-notice" className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3.5 text-xs">
+        <p className="font-semibold text-amber-800">{copy.boundaryTitle}</p>
+        <p className="text-foreground mt-1 leading-relaxed">{copy.boundaryBody}</p>
+      </div>
+    </div>
+  )
+}
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function PostJourneyCockpitPage() {
+  const { locale } = useI18n()
+  const copy = locale === 'nl' ? HANDOVER_COPY.nl : HANDOVER_COPY.en
   const [decision, setDecision] = useState(null)
+  const [launchReadiness, setLaunchReadiness] = useState(null)
   const [roadmap, setRoadmap] = useState(null)
   const [loadingDecision, setLoadingDecision] = useState(true)
   const [loadingRoadmap, setLoadingRoadmap] = useState(true)
@@ -546,14 +770,26 @@ export default function PostJourneyCockpitPage() {
   const [activeMode, setActiveMode] = useState(null)
   const [exporting, setExporting] = useState(false)
   const [exportData, setExportData] = useState(null)
+  const [exportingHandover, setExportingHandover] = useState(null)
+  const [handoverPreview, setHandoverPreview] = useState(null)
+  const [handoverErr, setHandoverErr] = useState('')
 
   const load = useCallback(async () => {
     setErr('')
     setLoadingDecision(true)
-    const res = await apiService.request('/v1/post-journey/decision')
+    const [res, readinessRes] = await Promise.all([
+      apiService.request('/v1/post-journey/decision'),
+      apiService.request('/v1/post-journey/launch-readiness'),
+    ])
     setLoadingDecision(false)
+    if (readinessRes?.success) {
+      setLaunchReadiness(readinessRes.data)
+    }
     if (res.success) {
       setDecision(res.data)
+      if (res.data?.launch_readiness && !readinessRes?.success) {
+        setLaunchReadiness(res.data.launch_readiness)
+      }
       const mode = res.data?.recommended_mode || 'operations'
       setActiveMode(mode)
       setLoadingRoadmap(true)
@@ -565,6 +801,52 @@ export default function PostJourneyCockpitPage() {
       setErr('Could not load post-journey decision. Make sure all 7 phases are validated.')
     }
   }, [])
+
+  async function handleHandoverDownload(format) {
+    setHandoverErr('')
+    setExportingHandover(format)
+    try {
+      if (format === 'json') {
+        const res = await apiService.request('/v1/post-journey/handover-bundle?format=json')
+        if (!res.success) {
+          setHandoverErr(res.error || copy.bundleError)
+          return
+        }
+        setHandoverPreview(res.data)
+        const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `019-fab-day1-handover-${Date.now()}.json`
+        a.click()
+        URL.revokeObjectURL(url)
+        return
+      }
+      const response = await fetch(
+        `${apiService.getApiBaseUrl()}/v1/post-journey/handover-bundle?format=${encodeURIComponent(format)}`,
+        {
+          method: 'GET',
+          credentials: 'include',
+          headers: apiService.getHeaders(),
+        },
+      )
+      if (!response.ok) {
+        setHandoverErr(copy.bundleError)
+        return
+      }
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `019-fab-day1-handover-bundle.${format}`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch {
+      setHandoverErr(copy.bundleError)
+    } finally {
+      setExportingHandover(null)
+    }
+  }
 
   async function loadRoadmapForMode(mode) {
     setLoadingRoadmap(true)
@@ -600,9 +882,9 @@ export default function PostJourneyCockpitPage() {
   // NOT graduated yet
   if (!loadingDecision && decision && decision.journey_stage !== 'POST_JOURNEY') {
     return (
-      <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
-        <div className="max-w-md text-center px-6">
-          <div className="rounded-2xl border border-border bg-muted p-8">
+      <div className="min-h-screen bg-background text-foreground px-4 py-10">
+        <div className="max-w-4xl mx-auto space-y-6">
+          <div className="rounded-2xl border border-border bg-muted p-8 text-center">
             <Clock className="h-10 w-10 text-muted-foreground mx-auto mb-4" />
             <h2 className="text-lg font-bold text-foreground mb-2">Journey still in progress</h2>
             <p className="text-sm text-muted-foreground mb-5">
@@ -610,11 +892,19 @@ export default function PostJourneyCockpitPage() {
             </p>
             <Link
               to="/dashboard"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-muted border border-border text-sm text-foreground hover:bg-muted transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-background border border-border text-sm text-foreground hover:bg-muted transition-colors"
             >
               Back to Dashboard <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
+          <LaunchReadinessGateCard launchReadiness={launchReadiness} copy={copy} />
+          <HandoverBundleCard
+            copy={copy}
+            bundlePreview={handoverPreview}
+            exportingFormat={exportingHandover}
+            onDownload={handleHandoverDownload}
+            bundleErr={handoverErr}
+          />
         </div>
       </div>
     )
@@ -744,6 +1034,16 @@ export default function PostJourneyCockpitPage() {
             )}
 
             <ReadinessPanel readiness={decision.readiness} />
+
+            {/* ── Launch-Readiness Certification Gate & 019-FAB Day-1 Handover ── */}
+            <LaunchReadinessGateCard launchReadiness={launchReadiness} copy={copy} />
+            <HandoverBundleCard
+              copy={copy}
+              bundlePreview={handoverPreview}
+              exportingFormat={exportingHandover}
+              onDownload={handleHandoverDownload}
+              bundleErr={handoverErr}
+            />
 
             {/* ── Mode switcher ── */}
             <div>

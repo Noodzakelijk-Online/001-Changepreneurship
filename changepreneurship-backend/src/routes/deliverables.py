@@ -185,6 +185,14 @@ def list_deliverables():
 
     review_blocked = bool(professional_review.get('is_regulated'))
     review_unavailable = not professional_review_check_available
+    reality_checks = state.get('reality_checks') or {}
+    reality_blocked = bool(
+        isinstance(reality_checks, dict)
+        and (
+            reality_checks.get('launch_ready_blocked')
+            or int(reality_checks.get('blocking_count') or 0) > 0
+        )
+    )
 
     # S2-1: Deliverable enrichment service
     from src.services.deliverable_enrichment_service import (
@@ -230,6 +238,7 @@ def list_deliverables():
         state.get('evidence_summary', {}),
         state.get('source_version', {}),
         user.id,
+        reality_checks=reality_checks,
     )
 
     registry = []
@@ -296,8 +305,13 @@ def list_deliverables():
             and state_dlv.get('external_ready') is True
             and effective_status == 'EXTERNAL_READY'
         )
-        external_ready = external_candidate and not review_blocked and not review_unavailable
-        if external_candidate and review_blocked:
+        external_ready = (
+            external_candidate
+            and not review_blocked
+            and not review_unavailable
+            and not reality_blocked
+        )
+        if external_candidate and (review_blocked or reality_blocked):
             effective_status = 'BLOCKED'
         elif external_candidate and review_unavailable:
             effective_status = 'NEEDS_REVIEW'
@@ -317,6 +331,7 @@ def list_deliverables():
                 bool(state_dlv.get('professional_review_blocked'))
                 or review_blocked or review_unavailable
             ),
+            'reality_check_blocked': reality_blocked,
             'exists': True,
             'approved_at': None,  # no approved_at column yet — derived from status
             'stale_reason': stale_reasons[0] if stale_reasons else None,
@@ -351,6 +366,12 @@ def list_deliverables():
                 'Professional review requirements could not be verified.' if review_unavailable else None
             ),
             'review_pack': professional_review.get('review_pack') or [],
+        },
+        'reality_checks': {
+            'status': reality_checks.get('status', 'insufficient_inputs') if isinstance(reality_checks, dict) else 'insufficient_inputs',
+            'blocking_count': int(reality_checks.get('blocking_count') or 0) if isinstance(reality_checks, dict) else 0,
+            'warning_count': int(reality_checks.get('warning_count') or 0) if isinstance(reality_checks, dict) else 0,
+            'launch_ready_blocked': reality_blocked,
         },
     }), 200
 
@@ -770,6 +791,54 @@ def export_deliverable(phase_key: str):
             'domain': review['domain'],
             'review_pack': review['review_pack'],
         }), 403
+
+    if phase_key == 'handover-bundle':
+        from src.services.launch_handover_service import (
+            LaunchHandoverService,
+            OutOfScopePostLaunchError,
+            validate_prelaunch_scope,
+        )
+        try:
+            validate_prelaunch_scope(
+                operation=request.args.get('operation'),
+                scope=request.args.get('scope'),
+            )
+        except OutOfScopePostLaunchError as exc:
+            return jsonify(exc.to_dict()), 422
+
+        handover_format = request.args.get('format', 'json').strip().lower()
+        if handover_format not in {'json', 'csv', 'pdf'}:
+            return jsonify({
+                'error': 'Choose json, csv, or pdf for the handover bundle format.',
+                'error_code': 'INVALID_EXPORT_FORMAT',
+            }), 400
+
+        svc = LaunchHandoverService()
+        bundle = svc.build_handover_bundle(user.id)
+        if handover_format == 'json':
+            return jsonify(bundle), 200
+        if handover_format == 'csv':
+            resp = make_response(svc.render_handover_csv(bundle))
+            resp.headers['Content-Type'] = 'text/csv; charset=utf-8'
+            resp.headers['Content-Disposition'] = 'attachment; filename="019-fab-day1-handover-bundle.csv"'
+            return resp
+        try:
+            pdf_bytes = svc.render_handover_pdf(bundle)
+        except Exception as exc:
+            logger.error(
+                '[Deliverables] Handover PDF rendering failed user_id=%d error_type=%s',
+                user.id,
+                type(exc).__name__,
+            )
+            return jsonify({
+                'error': 'PDF export is temporarily unavailable. Download JSON or CSV instead.',
+                'error_code': 'PDF_EXPORT_UNAVAILABLE',
+                'json_fallback_url': '/api/v1/export/handover-bundle?format=json',
+            }), 503
+        resp = make_response(pdf_bytes)
+        resp.headers['Content-Type'] = 'application/pdf'
+        resp.headers['Content-Disposition'] = 'attachment; filename="019-fab-day1-handover-bundle.pdf"'
+        return resp
 
     output_format = request.args.get('format', 'html').strip().lower()
     if output_format not in {'html', 'pdf'}:

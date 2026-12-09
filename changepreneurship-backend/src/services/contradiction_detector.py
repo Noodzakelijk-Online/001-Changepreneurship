@@ -15,7 +15,18 @@ Rules:
   - Contradiction is NOT a failure; it is information to surface and discuss
 """
 from dataclasses import dataclass, field
-from typing import List, Optional
+from decimal import Decimal, InvalidOperation, localcontext
+from typing import Any, List, Optional
+
+
+def _dec_or_none(value: Any) -> Optional[Decimal]:
+    if value is None or isinstance(value, bool) or value == "":
+        return None
+    try:
+        dec = value if isinstance(value, Decimal) else Decimal(str(value).replace("€", "").replace(",", "").strip())
+    except (InvalidOperation, ValueError):
+        return None
+    return dec if dec.is_finite() else None
 
 
 # ---------------------------------------------------------------------------
@@ -304,6 +315,124 @@ class ContradictionDetector:
                     'or partner with a commercially active co-founder.'
                 ),
                 affected_actions=['outbound_sales'],
+            ))
+
+        # -- Rule 11: Bottom-up vs Top-down TAM >= SAM >= SOM contradiction --
+        tam = _dec_or_none(r.get('tam_eur'))
+        sam = _dec_or_none(r.get('sam_eur'))
+        som = _dec_or_none(r.get('som_eur'))
+        reach = _dec_or_none(r.get('reachable_accounts'))
+        conv_pct = _dec_or_none(r.get('conversion_rate_pct'))
+        conv_ratio = _dec_or_none(r.get('conversion_rate'))
+        acv = _dec_or_none(r.get('acv_eur'))
+        with localcontext() as ctx:
+            ctx.prec = 28
+            conv = (
+                (conv_pct / Decimal('100'))
+                if (conv_pct is not None and Decimal('0') <= conv_pct <= Decimal('100'))
+                else (conv_ratio if (conv_ratio is not None and Decimal('0') <= conv_ratio <= Decimal('1')) else None)
+            )
+            if (tam is not None and sam is not None and sam > tam) or (
+                sam is not None and som is not None and som > sam
+            ) or (tam is not None and som is not None and som > tam):
+                found.append(Contradiction(
+                    type='TAM_SAM_SOM_HIERARCHY_CONTRADICTION',
+                    level=CONTRADICTION_LEVEL_HARD,
+                    dimension_a='market_sizing',
+                    dimension_b='economic_model',
+                    explanation=(
+                        'Market sizing violates the strict TAM >= SAM >= SOM containment rule.'
+                    ),
+                    recommendation=(
+                        'Ensure SAM is a reachable subset of TAM and SOM is a realistic capture subset of SAM.'
+                    ),
+                    affected_actions=['market_sizing', 'investor_export'],
+                ))
+            if reach is not None and conv is not None and acv is not None and som is not None and som > 0:
+                bu_som = reach * conv * acv
+                if bu_som > 0:
+                    div_ratio = max(som, bu_som) / min(som, bu_som)
+                    if div_ratio > Decimal('3'):
+                        found.append(Contradiction(
+                            type='BOTTOM_UP_TOP_DOWN_SOM_DIVERGENCE',
+                            level=CONTRADICTION_LEVEL_HARD if div_ratio > Decimal('5') else CONTRADICTION_LEVEL_SOFT,
+                            dimension_a='market_sizing',
+                            dimension_b='sales_operations',
+                            explanation=(
+                                f'Stated SOM (€{som:,.0f}) diverges by {div_ratio:.1f}x from bottom-up '
+                                f'capacity (€{bu_som:,.0f} = reachable accounts × conversion × ACV).'
+                            ),
+                            recommendation=(
+                                'Reconcile your top-down SOM claim with your reachable accounts, realistic conversion rate, and ACV.'
+                            ),
+                            affected_actions=['market_sizing', 'financial_model'],
+                        ))
+
+        # -- Rule 12: Weekly hours vs outbound / delivery capacity math -----
+        outbound_touches = _dec_or_none(r.get('planned_weekly_outbound_count'))
+        hours_per_touch = _dec_or_none(r.get('hours_per_outbound_touch')) or Decimal('0.25')
+        avail_hours = _dec_or_none(r.get('weekly_available_hours'))
+        if outbound_touches is not None and outbound_touches > 0 and avail_hours is not None:
+            with localcontext() as ctx:
+                ctx.prec = 28
+                req_hours = outbound_touches * hours_per_touch
+                if avail_hours <= 0 or req_hours > avail_hours:
+                    over_hard = avail_hours <= 0 or (req_hours / avail_hours) > Decimal('1.5')
+                    found.append(Contradiction(
+                        type='OUTBOUND_CAPACITY_MATH_MISMATCH',
+                        level=CONTRADICTION_LEVEL_HARD if over_hard else CONTRADICTION_LEVEL_SOFT,
+                        dimension_a='time_capacity',
+                        dimension_b='sales_operations',
+                        explanation=(
+                            f'Planned outbound activity requires {req_hours:.1f} hrs/wk, exceeding '
+                            f'your {avail_hours:.1f} available weekly hours.'
+                        ),
+                        recommendation=(
+                            'Lower weekly outreach volume, streamline preparation time, or free up dedicated founder hours.'
+                        ),
+                        affected_actions=['outbound_sales'],
+                    ))
+
+        # -- Rule 13: Negative contribution margin / unsustainable LTV:CAC --
+        price_unit = _dec_or_none(r.get('price_per_unit'))
+        var_unit = _dec_or_none(r.get('variable_cost_per_unit'))
+        if price_unit is not None and var_unit is not None and price_unit <= var_unit:
+            found.append(Contradiction(
+                type='NON_POSITIVE_CONTRIBUTION_MARGIN',
+                level=CONTRADICTION_LEVEL_HARD,
+                dimension_a='economic_model',
+                dimension_b='growth_intent',
+                explanation=(
+                    'Unit price does not exceed variable cost per unit, so scaling sales increases losses.'
+                ),
+                recommendation=(
+                    'Raise unit price or reduce variable fulfilment/transaction costs before scaling volume.'
+                ),
+                affected_actions=['paid_acquisition', 'scaling'],
+            ))
+
+        # -- Rule 14: Stichting / ANBI governance & zero-dividend rule ------
+        entity_track = str(r.get('entity_track') or '').upper()
+        legal_form = str(r.get('legal_form') or '').lower()
+        is_stichting = entity_track == 'STICHTING' or legal_form in ('stichting', 'stichting_anbi')
+        if is_stichting and (
+            r.get('distributes_dividends') is True
+            or r.get('has_equity_shareholders') is True
+            or r.get('equal_equity_split') is True
+        ):
+            found.append(Contradiction(
+                type='STICHTING_EQUITY_DIVIDEND_CONTRADICTION',
+                level=CONTRADICTION_LEVEL_HARD,
+                dimension_a='legal_employment',
+                dimension_b='ownership_rights',
+                explanation=(
+                    'A Dutch Stichting has no shareholders and is legally prohibited from distributing '
+                    'profits or dividends under Art. 2:285(3) BW.'
+                ),
+                recommendation=(
+                    'Remove equity/dividend clauses or switch entity track to BV if investor equity returns are required.'
+                ),
+                affected_actions=['incorporate', 'accept_investment'],
             ))
 
         max_level = max((c.level for c in found), default=0)

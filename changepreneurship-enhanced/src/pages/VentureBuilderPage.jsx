@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronRight, FileText, Loader2, RefreshCw, Search } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronRight, FileText, Loader2, RefreshCw, Scale, Search, Sparkles } from 'lucide-react'
 import apiService from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
 import { useI18n } from '../contexts/I18nContext'
 import LoadedModule from '../components/venture/LoadedModule'
+import AgenticBuildWorkspace from '../components/venture/AgenticBuildWorkspace'
+import RealityCheckDrawer from '../components/venture/RealityCheckDrawer'
 import { foundationsModule, goalsModule } from '../components/venture/builderModules'
 import { getDiscoveryResource } from '../components/venture/discoveryKinds'
 import { useModuleResource } from '../lib/useModuleResource'
@@ -206,6 +208,9 @@ function BuilderWorkspace() {
   const [pageNotice, setPageNotice] = useState('')
   const [journeyContext, setJourneyContext] = useState(null)
   const [ventureTree, setVentureTree] = useState(null)
+  const [agenticBuildOpen, setAgenticBuildOpen] = useState(false)
+  const [realityDrawerOpen, setRealityDrawerOpen] = useState(false)
+  const [realityChecks, setRealityChecks] = useState(null)
   const formRevision = useRef(0)
   const live = useRef(true)
   const catalogueRef = useRef(catalogue)
@@ -392,7 +397,49 @@ function BuilderWorkspace() {
   if (loadError && !catalogue) return <section className="cp-builder cp-builder-unavailable"><AlertTriangle aria-hidden="true" /><h1>{copy.loadError}</h1>{loadError !== 'unavailable' && <p role="alert">{loadError}</p>}<button className="cp-builder-button" type="button" onClick={() => setLoadAttempt(current => current + 1)}>{copy.retry}</button></section>
   return <div className="cp-builder" data-testid="venture-builder-page">
     <UnsavedDraftGuard when={hasUnsaved || operationPending} busy={operationPending} />
-    <header className="cp-builder-header"><div><h1>{copy.title}</h1><p>{copy.subtitle}</p></div><button className="cp-builder-button cp-builder-button-secondary" type="button" onClick={refreshCatalogue} disabled={navigationPaused}><RefreshCw className={refreshing ? 'cp-builder-spinner' : ''} aria-hidden="true" />{refreshing ? copy.refreshing : copy.refresh}</button></header>
+    <header className="cp-builder-header">
+      <div><h1>{copy.title}</h1><p>{copy.subtitle}</p></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className="cp-builder-button"
+          data-testid="builder-agentic-build-trigger"
+          aria-expanded={agenticBuildOpen}
+          onClick={() => setAgenticBuildOpen(current => !current)}
+        >
+          <Sparkles aria-hidden="true" />
+          <span>{locale === 'nl' ? 'Bouw mijn lanceerpakket' : 'Build My Launch Package'}</span>
+        </button>
+        <button
+          type="button"
+          className="cp-builder-button cp-builder-button-secondary"
+          data-testid="builder-reality-check-badge"
+          onClick={() => setRealityDrawerOpen(true)}
+        >
+          <Scale aria-hidden="true" />
+          <span>
+            {locale === 'nl' ? 'Rekencheck (0 credits)' : 'Reality-Check (0 credits)'}
+            {realityChecks?.blocking_count > 0 ? ` · ${realityChecks.blocking_count} ${locale === 'nl' ? 'blokkerend' : 'blocking'}` : ''}
+          </span>
+        </button>
+        <button className="cp-builder-button cp-builder-button-secondary" type="button" onClick={refreshCatalogue} disabled={navigationPaused}><RefreshCw className={refreshing ? 'cp-builder-spinner' : ''} aria-hidden="true" />{refreshing ? copy.refreshing : copy.refresh}</button>
+      </div>
+    </header>
+    {agenticBuildOpen && (
+      <div className="mb-5">
+        <AgenticBuildWorkspace
+          entityTrack={journeyContext?.entity_track || null}
+          onOpenRealityCheck={rc => { if (rc) setRealityChecks(rc); setRealityDrawerOpen(true) }}
+          onRealityChecksUpdated={rc => setRealityChecks(rc)}
+        />
+      </div>
+    )}
+    <RealityCheckDrawer
+      open={realityDrawerOpen}
+      onClose={() => setRealityDrawerOpen(false)}
+      realityChecks={realityChecks}
+      entityTrack={journeyContext?.entity_track || 'COMMERCIAL'}
+    />
     {loadError && <p className="cp-builder-error" role="alert">{loadError === 'unavailable' ? copy.loadError : loadError}</p>}
     {pageNotice && <p className="cp-builder-notice" role="status">{copy.notices[pageNotice]}</p>}
     {unsavedCount > 0 && <p className="cp-builder-draft-notice"><span className="cp-builder-draft-dot" aria-hidden="true" />{copy.pageDrafts(unsavedCount)} <span>{copy.localOnly}</span></p>}

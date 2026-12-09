@@ -221,6 +221,7 @@ INSIGHT TEXT RULES:
   - Example: "<b>Your 12-month runway is shorter than the 18 months needed.</b> This creates a <span class='highlight red'>6-month funding gap</span> that must be resolved before launch."
 
 Be specific, honest, and actionable. Scores must be internally consistent.
+Never contradict any deterministic Math Reality-Check numbers (LTV, LTV:CAC, runway, burn, contribution margin, TAM/SAM/SOM, or Stichting >=90% allocation) supplied in the prompt context.
 
 CARD RULES:
   - Completed phases: generate 2-4 cards, each with 'subs' array (2-4 items). Sub scores within ±15 of card score.
@@ -1200,6 +1201,10 @@ class InsightsReportService:
         'Canonical AI governance context is unavailable'
       ) from exc
 
+    reality_check_str = self.build_reality_check_context(user_id)
+    if reality_check_str:
+      user_prompt = reality_check_str + '\n\n' + user_prompt
+
     if venture_context_str:
       user_prompt = venture_context_str + '\n\n' + user_prompt
 
@@ -1208,6 +1213,74 @@ class InsightsReportService:
       user=user_prompt,
       context=context_metadata,
     )
+
+  def get_deterministic_reality_checks(self, user_id: int) -> dict:
+    """Evaluate deterministic MathRealityCheckService/RealityCheckEngine context (0 credits)."""
+    try:
+      from src.services.reality_check_engine import RealityCheckEngine
+      return RealityCheckEngine().evaluate(user_id)
+    except Exception as exc:
+      logger.warning(
+        '[InsightsReport] deterministic reality-check evaluation skipped error_type=%s',
+        type(exc).__name__,
+      )
+      return {}
+
+  @staticmethod
+  def format_reality_check_context(reality_result: dict) -> str:
+    """Format deterministic math reality checks into a prompt block without volatile timestamps."""
+    if not isinstance(reality_result, dict) or not reality_result:
+      return ''
+    status = reality_result.get('status', 'insufficient_inputs')
+    entity_track = reality_result.get('entity_track', 'COMMERCIAL')
+    blocking_count = int(reality_result.get('blocking_count', 0) or 0)
+    warning_count = int(reality_result.get('warning_count', 0) or 0)
+    metrics = reality_result.get('metrics') or {}
+    checks = reality_result.get('checks') or []
+    contradictions = reality_result.get('contradictions') or []
+
+    lines = [
+      '=== DETERMINISTIC MATH REALITY-CHECK SUMMARY (authoritative — do not contradict) ===',
+      f'Status: {status} | Track: {entity_track} | Blocking: {blocking_count} | Warnings: {warning_count}',
+    ]
+    if isinstance(metrics, dict) and metrics:
+      metric_parts = [
+        f'{key}={metrics[key]}'
+        for key in sorted(metrics)
+        if metrics[key] is not None
+      ]
+      if metric_parts:
+        lines.append('Computed Decimal Metrics: ' + '; '.join(metric_parts))
+    for chk in checks:
+      if not isinstance(chk, dict):
+        continue
+      chk_status = chk.get('status')
+      if chk_status in ('critical', 'warning', 'ok'):
+        lines.append(
+          f"Check [{str(chk_status).upper()}] {chk.get('id')}: {chk.get('explanation_en', '')}"
+        )
+        vs = chk.get('expected_vs_stated')
+        if isinstance(vs, dict):
+          lines.append(
+            f"  Stated={vs.get('stated')} vs Computed={vs.get('computed')}"
+          )
+    for con in contradictions:
+      if not isinstance(con, dict):
+        continue
+      lines.append(
+        f"Contradiction [L{con.get('level')} {'BLOCKING' if con.get('blocking') else 'WARNING'}] "
+        f"{con.get('type')}: {con.get('explanation', '')}"
+      )
+    lines.append(
+      'Rule: Ground all financial, runway, unit-economics, and market-sizing statements in these deterministic values.'
+    )
+    lines.append('=== END DETERMINISTIC MATH REALITY-CHECK SUMMARY ===')
+    return '\n'.join(lines)
+
+  def build_reality_check_context(self, user_id: int) -> str:
+    """Build deterministic reality-check prompt context for user_id without volatile fields."""
+    reality_result = self.get_deterministic_reality_checks(user_id)
+    return self.format_reality_check_context(reality_result)
 
   def invalidate_cache(self, user_id: int):
     """Fence and remove all founder-derived caches for an erased user.

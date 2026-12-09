@@ -120,12 +120,30 @@ def test_startup_tools_api_endpoints(client, auth_headers):
     data = resp.get_json()
     assert data['recommendation_code'] == 'BV'
 
+    # 1b. Stichting & ANBI Legal Entity Recommendation + Checklist
+    resp = client.post('/api/v1/venture/legal-entity-recommendation', json={
+        'entity_track': 'STICHTING',
+        'legal_form': 'stichting_anbi',
+    }, headers=headers)
+    assert resp.status_code == 200
+    stg_data = resp.get_json()
+    assert stg_data['recommendation_code'] == 'STICHTING'
+    assert stg_data['entity_track'] == 'STICHTING'
+    assert stg_data['legal_form'] == 'stichting_anbi'
+    assert any(s['id'] == 'stg_anbi_beleidsplan_pub' for s in stg_data['formation_checklist'])
+
     # 2. Formation Checklist
     resp = client.get('/api/v1/venture/formation-checklist?entity=BV', headers=headers)
     assert resp.status_code == 200
     data = resp.get_json()
     assert data['entity_code'] == 'BV'
     assert len(data['checklist']) >= 5
+
+    resp_stg = client.get('/api/v1/venture/formation-checklist?entity=STICHTING_ANBI', headers=headers)
+    assert resp_stg.status_code == 200
+    stg_checklist = resp_stg.get_json()
+    assert stg_checklist['entity_code'] == 'STICHTING_ANBI'
+    assert any(s['id'] == 'stg_three_role_bestuur' for s in stg_checklist['checklist'])
 
     # 3. Equity Split
     resp = client.post('/api/v1/venture/equity-split', json={

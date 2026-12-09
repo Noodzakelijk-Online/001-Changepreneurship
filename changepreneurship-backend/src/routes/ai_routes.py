@@ -9,7 +9,7 @@ import json
 import time
 from datetime import UTC, timedelta
 from uuid import uuid4
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 
 from flask import Blueprint, current_app, jsonify, request
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -54,6 +54,13 @@ from src.models.data_consent_log import (
 from src.utils.limiter import limiter, authenticated_user_or_ip
 from src.utils.operator_safety_stop import AI_PROVIDER, is_capability_stopped
 from src.utils.exact_amount import exact_amount, public_amount
+from src.utils.public_error import public_error_message
+from src.utils.redis_client import get_redis_client
+from src.services.agentic_build_orchestrator import (
+    AGENTIC_BUILD_VALIDATION_ERRORS,
+    AgenticBuildOrchestrator,
+)
+import os
 import logging
 
 logger = logging.getLogger(__name__)
@@ -2241,3 +2248,566 @@ def get_ai_context():
         'context_prompt_full': prompt_preview,
         'governance': ctx.get('governance', {}),
     }), 200
+
+
+# ---------------------------------------------------------------------------
+# M1-2: Agentic Build Mode (#227, #243, #244, [FEAT-AI-05])
+# ---------------------------------------------------------------------------
+
+def _agentic_build_approval_serializer():
+    return URLSafeTimedSerializer(
+        current_app.config['SECRET_KEY'],
+        salt='changepreneurship-agentic-build-approval-v1',
+    )
+
+
+_AGENTIC_BUILD_USER_LOCKS: dict[int, Lock] = {}
+_AGENTIC_BUILD_USER_LOCKS_GUARD = Lock()
+
+
+class _LocalGenerationLock:
+    """In-process per-user lock adapter when REDIS_URL is unconfigured."""
+
+    def __init__(self, lock: Lock):
+        self._lock = lock
+
+    def acquire(self, blocking: bool = True) -> bool:
+        return self._lock.acquire(blocking=blocking)
+
+    def extend(self, _additional_time, *, replace_ttl: bool = False) -> bool:
+        del replace_ttl
+        return True
+
+    def release(self) -> None:
+        self._lock.release()
+
+
+class _AgenticBuildLockProxy:
+    """Adapter allowing `_insights_generation_boundary` to serialize builds cleanly."""
+
+    GENERATION_LOCK_TTL = INSIGHTS_REPORT_GENERATION_LOCK_TTL
+
+    def __init__(self):
+        redis_url = os.getenv('REDIS_URL', '')
+        self._redis = get_redis_client() if redis_url else None
+        if not redis_url:
+            self.generation_lock = self._acquire_local_lock
+        else:
+            self.generation_lock = self._acquire_redis_lock
+
+    def _acquire_local_lock(self, user_id: int, _attempt_key: str):
+        uid = int(user_id)
+        with _AGENTIC_BUILD_USER_LOCKS_GUARD:
+            user_lock = _AGENTIC_BUILD_USER_LOCKS.get(uid)
+            if user_lock is None:
+                user_lock = Lock()
+                _AGENTIC_BUILD_USER_LOCKS[uid] = user_lock
+        return _LocalGenerationLock(user_lock)
+
+    def _acquire_redis_lock(self, user_id: int, attempt_key: str):
+        if not self._redis:
+            return None
+        digest = hashlib.sha256(str(attempt_key).encode('utf-8')).hexdigest()
+        return self._redis.lock(
+            f'agentic_build:generation:{int(user_id)}:{digest}',
+            timeout=self.GENERATION_LOCK_TTL,
+            blocking_timeout=self.GENERATION_LOCK_TTL,
+            thread_local=False,
+        )
+
+
+def _agentic_build_cost_quote(
+    user_id: int,
+    attempt_key: str,
+    orchestrator: AgenticBuildOrchestrator,
+    usage_quote: dict,
+    params: dict,
+    venture_id: int | None,
+    *,
+    issue_approval: bool = True,
+) -> dict:
+    markup_multiplier = credit_service.markup_multiplier_for_user(user_id)
+    credits = credit_service.estimate_credits(
+        usage_quote['actual_cost_eur'],
+        user_id=user_id,
+        markup_multiplier=markup_multiplier,
+    )
+    billed_price_eur = credits * exact_amount(CREDIT_VALUE_EUR)
+    cap_svc = SpendingCapService()
+    cap_check = (
+        cap_svc.check_per_action_cap(
+            user_id=user_id,
+            venture_id=venture_id,
+            billed_price=billed_price_eur,
+        )
+        if venture_id is not None
+        else {'allowed': True, 'requires_approval': False, 'cap': None}
+    )
+    if not cap_check.get('cap') and cap_check.get('allowed', True):
+        cap_check = cap_svc.check_per_action_cap(
+            user_id=user_id,
+            venture_id=None,
+            billed_price=billed_price_eur,
+        )
+    cap = cap_check.get('cap') or {}
+    cap_currency = cap.get('currency', 'EUR')
+    cap_is_supported = cap_currency == 'EUR'
+    cap_can_be_approved = bool(cap_check.get('requires_approval'))
+    cap_blocked = bool(
+        not cap_is_supported
+        or cap_check.get('reason') == 'Stored per-action cap is invalid.'
+        or (not cap_check.get('allowed') and not cap_can_be_approved)
+    )
+    balance = credit_service.get_balance(user_id)
+    monthly_cap = balance.get('monthly_cap')
+    numeric_balance = exact_amount(balance.get('balance', 0))
+    monthly_spend = exact_amount(balance.get('monthly_spend', 0))
+    monthly_remaining = (
+        max(0, exact_amount(monthly_cap) - monthly_spend)
+        if monthly_cap is not None
+        else None
+    )
+    balance_sufficient = numeric_balance >= credits
+    monthly_sufficient = (
+        monthly_remaining is None or monthly_remaining >= credits
+    )
+    payload = {
+        'version': 1,
+        'approval_id': str(uuid4()) if issue_approval else None,
+        'user_id': user_id,
+        'attempt_key': attempt_key,
+        'pillars': list(params['pillars']),
+        'max_steps': params['max_steps'],
+        'provider': 'groq',
+        'model': orchestrator.groq_model,
+        'input_tokens': usage_quote['input_tokens'],
+        'output_tokens': usage_quote['output_tokens'],
+        'actual_cost_eur': public_amount(usage_quote['actual_cost_eur']),
+        'billed_credits': public_amount(credits),
+        'markup_multiplier': markup_multiplier,
+        'per_action_cap_id': cap.get('id'),
+        'per_action_cap_amount': cap.get('amount'),
+        'per_action_cap_currency': cap_currency,
+        'per_action_cap_requires_approval': cap_can_be_approved,
+    }
+    approval_token = (
+        _agentic_build_approval_serializer().dumps(payload)
+        if issue_approval
+        else None
+    )
+    return {
+        'approval_token': approval_token,
+        'expires_in_seconds': INSIGHTS_QUOTE_MAX_AGE_SECONDS,
+        'currency': 'EUR',
+        'max_billed_credits': public_amount(credits),
+        'markup_multiplier': markup_multiplier,
+        'max_billed_price_eur': public_amount(billed_price_eur),
+        'max_actual_cost_eur': public_amount(usage_quote['actual_cost_eur']),
+        'input_token_bound': usage_quote['input_tokens'],
+        'output_token_bound': usage_quote['output_tokens'],
+        'step_quotes': usage_quote.get('step_quotes', []),
+        'credit_balance': balance.get('balance'),
+        'monthly_cap': monthly_cap,
+        'monthly_spend': balance.get('monthly_spend'),
+        'monthly_cap_remaining': public_amount(monthly_remaining),
+        'sufficient_credits': balance_sufficient,
+        'within_monthly_cap': monthly_sufficient,
+        'per_action_cap': cap if cap else None,
+        'per_action_cap_exceeded': not cap_check.get('allowed', False),
+        'requires_per_action_cap_approval': cap_can_be_approved,
+        'blocked_by_per_action_cap': cap_blocked,
+        'deterministic_fallback_available': True,
+    }
+
+
+def _validate_agentic_build_approval(
+    approval_token: str | None,
+    *,
+    user_id: int,
+    attempt_key: str,
+    orchestrator: AgenticBuildOrchestrator,
+    usage_quote: dict,
+    cost_quote: dict,
+    params: dict,
+) -> tuple[str | None, str | None]:
+    """Return ``(approval_id, error_code)``."""
+    if not isinstance(approval_token, str) or not approval_token:
+        return None, 'AI_USAGE_APPROVAL_REQUIRED'
+    try:
+        approved = _agentic_build_approval_serializer().loads(
+            approval_token,
+            max_age=INSIGHTS_QUOTE_MAX_AGE_SECONDS,
+        )
+    except BadSignature:
+        return None, 'AI_USAGE_APPROVAL_REQUIRED'
+    if not isinstance(approved, dict):
+        return None, 'AI_USAGE_APPROVAL_REQUIRED'
+    approval_id = approved.get('approval_id')
+    if not isinstance(approval_id, str) or not approval_id:
+        return None, 'AI_USAGE_APPROVAL_REQUIRED'
+    if approved.get('user_id') == user_id and orchestrator.is_approval_consumed(user_id, approval_id):
+        return None, 'AI_APPROVAL_ALREADY_USED'
+    expected = {
+        'version': 1,
+        'approval_id': approval_id,
+        'user_id': user_id,
+        'attempt_key': attempt_key,
+        'pillars': list(params['pillars']),
+        'max_steps': params['max_steps'],
+        'provider': 'groq',
+        'model': orchestrator.groq_model,
+        'input_tokens': usage_quote['input_tokens'],
+        'output_tokens': usage_quote['output_tokens'],
+        'actual_cost_eur': public_amount(usage_quote['actual_cost_eur']),
+        'billed_credits': cost_quote['max_billed_credits'],
+        'markup_multiplier': cost_quote['markup_multiplier'],
+        'per_action_cap_id': (
+            cost_quote['per_action_cap'].get('id')
+            if cost_quote['per_action_cap']
+            else None
+        ),
+        'per_action_cap_amount': (
+            cost_quote['per_action_cap'].get('amount')
+            if cost_quote['per_action_cap']
+            else None
+        ),
+        'per_action_cap_currency': (
+            cost_quote['per_action_cap'].get('currency', 'EUR')
+            if cost_quote['per_action_cap']
+            else 'EUR'
+        ),
+        'per_action_cap_requires_approval': (
+            cost_quote['requires_per_action_cap_approval']
+        ),
+    }
+    if approved != expected:
+        return None, 'AI_USAGE_APPROVAL_REQUIRED'
+    return approval_id, None
+
+
+@ai_bp.route('/agentic-build', methods=['POST'])
+@limiter.limit('15 per hour', key_func=authenticated_user_or_ip)
+def run_agentic_build():
+    """Synthesize up to 5 editable launch pillars + deterministic reality checks."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    raw_body = request.get_data(cache=True)
+    if not raw_body:
+        data = {}
+    elif not request.is_json:
+        return jsonify({'success': False, 'error': 'Content-Type must be application/json'}), 415
+    else:
+        try:
+            data = request.get_json(silent=False)
+        except BadRequest:
+            return jsonify({'success': False, 'error': 'Request body contains invalid JSON'}), 400
+
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'Request body must be a JSON object'}), 400
+
+    orchestrator = AgenticBuildOrchestrator()
+
+    # Zero-credit section edit / draft acceptance inside an existing build job
+    if data.get('action') == 'update_pillar':
+        try:
+            read_block = _lock_ai_data_access(user.id, require_ai_processing=False)
+        except Exception as exc:
+            db.session.rollback()
+            logger.error('[AgenticBuild] consent check failed error_type=%s', type(exc).__name__)
+            return jsonify({
+                'success': False,
+                'error': 'Agentic build is temporarily unavailable.',
+                'error_code': 'AI_CONSENT_STATE_UNAVAILABLE',
+            }), 503
+        if read_block == 'ACCOUNT_UNAVAILABLE':
+            return jsonify({'success': False, 'error': 'The account is no longer available.', 'error_code': read_block}), 401
+        if read_block:
+            return jsonify({
+                'success': False,
+                'error': f'{CATEGORY_SENSITIVE} consent is required to update venture drafts',
+                'error_code': read_block,
+                'consent_required': [CATEGORY_SENSITIVE],
+            }), 403
+        try:
+            updated_job = orchestrator.update_pillar_draft(
+                user.id,
+                raw_job_id=data.get('job_id', ''),
+                pillar_id=data.get('pillar_id', ''),
+                sections=data.get('sections'),
+                summary=data.get('summary'),
+                accepted=data.get('accepted'),
+            )
+            return jsonify({'success': True, 'job': updated_job, 'credits_charged': False}), 200
+        except ValueError as exc:
+            db.session.rollback()
+            msg = public_error_message(exc, AGENTIC_BUILD_VALIDATION_ERRORS, 'Invalid pillar update request')
+            code = 404 if 'not found' in msg.lower() else 400
+            return jsonify({'success': False, 'error': msg, 'error_code': 'INVALID_AGENTIC_BUILD_REQUEST'}), code
+        except Exception as exc:
+            db.session.rollback()
+            logger.error('[AgenticBuild] pillar update failed error_type=%s', type(exc).__name__)
+            return jsonify({'success': False, 'error': 'Unable to update pillar draft'}), 500
+
+    try:
+        params = orchestrator.validate_build_request(data)
+    except ValueError as exc:
+        return jsonify({
+            'success': False,
+            'error': public_error_message(exc, AGENTIC_BUILD_VALIDATION_ERRORS, 'Invalid agentic build parameters'),
+            'error_code': 'INVALID_AGENTIC_BUILD_REQUEST',
+            'credits_charged': False,
+        }), 400
+
+    require_ai = params['mode'] == 'ai_synthesis'
+    try:
+        read_block = _lock_ai_data_access(user.id, require_ai_processing=require_ai)
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('[AgenticBuild] consent check failed error_type=%s', type(exc).__name__)
+        return jsonify({
+            'success': False,
+            'error': 'Agentic build is temporarily unavailable.',
+            'error_code': 'AI_CONSENT_STATE_UNAVAILABLE',
+            'retryable': True,
+            'credits_charged': False,
+        }), 503
+    if read_block == 'ACCOUNT_UNAVAILABLE':
+        return jsonify({
+            'success': False,
+            'error': 'The account is no longer available.',
+            'error_code': read_block,
+            'credits_charged': False,
+        }), 401
+    if read_block:
+        category = CATEGORY_SENSITIVE if read_block == 'SENSITIVE_DATA_CONSENT_REQUIRED' else CATEGORY_AI_PROCESSING
+        return jsonify({
+            'success': False,
+            'error': f'{category} consent is required before running Agentic Build Mode',
+            'error_code': read_block,
+            'consent_required': [category],
+            'deterministic_fallback_available': True,
+            'credits_charged': False,
+        }), 403
+
+    # 0-credit deterministic template fallback
+    if params['mode'] == 'deterministic_template':
+        try:
+            job = orchestrator.execute_deterministic_build(user.id, params)
+            return jsonify({'success': True, 'job': job, 'credits_charged': False}), 200
+        except Exception as exc:
+            db.session.rollback()
+            logger.error('[AgenticBuild] deterministic fallback failed error_type=%s', type(exc).__name__)
+            return jsonify({
+                'success': False,
+                'error': 'Unable to generate deterministic launch package.',
+                'credits_charged': False,
+            }), 500
+
+    # AI synthesis path: input guardrails + provider/pricing checks + 2.5x quote/approval + bounded run
+    input_ok, input_flags = orchestrator.check_input_guardrails(user.id, params)
+    if not input_ok:
+        return jsonify({
+            'success': False,
+            'error': 'Agentic build request was blocked by AI safety guardrails.',
+            'error_code': 'AI_INPUT_GUARDRAIL_BLOCKED',
+            'guardrail_flags': input_flags,
+            'deterministic_fallback_available': True,
+            'credits_charged': False,
+        }), 422
+
+    if not bool(orchestrator.groq_key) or is_capability_stopped(AI_PROVIDER):
+        return jsonify({
+            'success': False,
+            'error': 'AI provider is unavailable. Use the 0-credit deterministic template fallback.',
+            'error_code': 'PROVIDER_UNAVAILABLE',
+            'deterministic_fallback_available': True,
+            'retryable': True,
+            'credits_charged': False,
+        }), 503
+
+    if not token_pricing_configured():
+        return jsonify({
+            'success': False,
+            'error': 'Token pricing must be configured before live provider usage is enabled.',
+            'error_code': 'TOKEN_PRICING_UNCONFIGURED',
+            'deterministic_fallback_available': True,
+            'credits_charged': False,
+        }), 503
+
+    try:
+        plan = orchestrator.build_synthesis_plan(user.id, params, include_ai_context=True)
+        usage_quote = orchestrator.compute_usage_quote(plan)
+        cost_quote = _agentic_build_cost_quote(
+            user.id,
+            plan['attempt_key'],
+            orchestrator,
+            usage_quote,
+            params,
+            plan['venture_id'],
+            issue_approval=False,
+        )
+        if cost_quote['blocked_by_per_action_cap']:
+            return jsonify({
+                'success': False,
+                'approval_required': False,
+                'error': 'The configured per-action spending cap blocks this build package.',
+                'error_code': 'PER_ACTION_SPENDING_CAP_BLOCKED',
+                'quote': {k: v for k, v in cost_quote.items() if k != 'approval_token'},
+                'deterministic_fallback_available': True,
+                'credits_charged': False,
+            }), 403
+
+        if params['approved'] is not True:
+            signed_quote = _agentic_build_cost_quote(
+                user.id,
+                plan['attempt_key'],
+                orchestrator,
+                usage_quote,
+                params,
+                plan['venture_id'],
+                issue_approval=True,
+            )
+            return jsonify({
+                'success': False,
+                'approval_required': True,
+                'error': 'Review and approve the 2.5x estimated usage cap or choose the 0-credit deterministic fallback.',
+                'error_code': 'AI_USAGE_APPROVAL_REQUIRED',
+                'quote': signed_quote,
+                'deterministic_fallback_available': True,
+                'credits_charged': False,
+            }), 428
+
+        approval_id, approval_err = _validate_agentic_build_approval(
+            params['approval_token'],
+            user_id=user.id,
+            attempt_key=plan['attempt_key'],
+            orchestrator=orchestrator,
+            usage_quote=usage_quote,
+            cost_quote=cost_quote,
+            params=params,
+        )
+        if approval_err == 'AI_APPROVAL_ALREADY_USED':
+            return _insights_approval_rejected('AI_APPROVAL_ALREADY_USED')
+        if approval_err is not None or not approval_id:
+            signed_quote = _agentic_build_cost_quote(
+                user.id,
+                plan['attempt_key'],
+                orchestrator,
+                usage_quote,
+                params,
+                plan['venture_id'],
+                issue_approval=True,
+            )
+            return jsonify({
+                'success': False,
+                'approval_required': True,
+                'error': 'Approval token is missing, expired, or stale. Review the updated estimate.',
+                'error_code': 'AI_USAGE_APPROVAL_REQUIRED',
+                'quote': signed_quote,
+                'deterministic_fallback_available': True,
+                'credits_charged': False,
+            }), 428
+
+        lock_proxy = _AgenticBuildLockProxy()
+        with _insights_generation_boundary(lock_proxy, user.id, plan['attempt_key']) as renew_boundary:
+            if not callable(renew_boundary):
+                return jsonify({
+                    'success': False,
+                    'error': 'AI request deduplication is temporarily unavailable.',
+                    'error_code': 'AI_DEDUPLICATION_UNAVAILABLE',
+                    'retryable': True,
+                    'credits_charged': False,
+                }), 503
+            if orchestrator.is_approval_consumed(user.id, approval_id):
+                return _insights_approval_rejected('AI_APPROVAL_ALREADY_USED')
+            payload, code = orchestrator.execute_metered_build(
+                user.id,
+                params,
+                plan,
+                usage_quote,
+                cost_quote,
+                approval_id,
+            )
+            return jsonify(payload), code
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('[AgenticBuild] build execution failed error_type=%s', type(exc).__name__)
+        return jsonify({
+            'success': False,
+            'error': 'Unable to complete Agentic Build synthesis.',
+            'error_code': 'AGENTIC_BUILD_FAILED',
+        }), 500
+
+
+@ai_bp.route('/agentic-build/<job_id>', methods=['GET'])
+def get_agentic_build_job(job_id):
+    """Poll durable Agentic Build job state & editable DRAFT pillars across workers."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    try:
+        read_block = _lock_ai_data_access(user.id, require_ai_processing=False)
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('[AgenticBuild] poll consent check failed error_type=%s', type(exc).__name__)
+        return jsonify({
+            'success': False,
+            'error': 'Agentic build status is temporarily unavailable.',
+            'error_code': 'AI_CONSENT_STATE_UNAVAILABLE',
+        }), 503
+    if read_block == 'ACCOUNT_UNAVAILABLE':
+        return jsonify({'success': False, 'error': 'The account is no longer available.', 'error_code': read_block}), 401
+    if read_block:
+        return jsonify({
+            'success': False,
+            'error': f'{CATEGORY_SENSITIVE} consent is required to read venture drafts',
+            'error_code': read_block,
+            'consent_required': [CATEGORY_SENSITIVE],
+        }), 403
+
+    job = AgenticBuildOrchestrator().get_job(user.id, job_id)
+    if job is None:
+        return jsonify({'success': False, 'error': 'Agentic build job not found', 'error_code': 'JOB_NOT_FOUND'}), 404
+    return jsonify({'success': True, 'job': job}), 200
+
+
+@ai_bp.route('/agentic-build/<job_id>/rollback', methods=['POST'])
+def rollback_agentic_build_job(job_id):
+    """Roll back an Agentic Build job cleanly to its pre-build PostgreSQL snapshot."""
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    try:
+        read_block = _lock_ai_data_access(user.id, require_ai_processing=False)
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('[AgenticBuild] rollback consent check failed error_type=%s', type(exc).__name__)
+        return jsonify({
+            'success': False,
+            'error': 'Agentic build rollback is temporarily unavailable.',
+            'error_code': 'AI_CONSENT_STATE_UNAVAILABLE',
+        }), 503
+    if read_block == 'ACCOUNT_UNAVAILABLE':
+        return jsonify({'success': False, 'error': 'The account is no longer available.', 'error_code': read_block}), 401
+    if read_block:
+        return jsonify({
+            'success': False,
+            'error': f'{CATEGORY_SENSITIVE} consent is required to manage venture drafts',
+            'error_code': read_block,
+            'consent_required': [CATEGORY_SENSITIVE],
+        }), 403
+
+    try:
+        job = AgenticBuildOrchestrator().rollback_job(user.id, job_id)
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('[AgenticBuild] rollback failed error_type=%s', type(exc).__name__)
+        return jsonify({'success': False, 'error': 'Unable to roll back agentic build job'}), 500
+
+    if job is None:
+        return jsonify({'success': False, 'error': 'Agentic build job not found', 'error_code': 'JOB_NOT_FOUND'}), 404
+    return jsonify({'success': True, 'job': job}), 200

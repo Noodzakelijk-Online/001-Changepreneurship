@@ -295,7 +295,7 @@ def test_postgres_phase_assumption_dedup_waits_and_stays_venture_scoped(
         if role is None:
             return
         normalized = ' '.join(statement.lower().split())
-        if 'from assumption_record' in normalized:
+        if 'from assumption_record' in normalized and 'assumption_text =' in normalized:
             lock_events[role].append('dedup_query')
             return
         if 'from venture_record' not in normalized or 'for update' not in normalized:

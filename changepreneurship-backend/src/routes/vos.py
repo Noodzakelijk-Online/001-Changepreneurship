@@ -1295,6 +1295,17 @@ def create_financial_record():
     source_note = data.get('source_note')
     if source_note is not None and (not isinstance(source_note, str) or len(source_note) > 1000):
         return jsonify({'error': 'source_note must be text of at most 1000 characters'}), 400
+
+    from src.services.launch_handover_service import (
+        OutOfScopePostLaunchError,
+        validate_prelaunch_scope,
+    )
+    try:
+        validate_prelaunch_scope(text_inputs=(source_label, source_note))
+    except OutOfScopePostLaunchError as exc:
+        logger.info('[VOS] out-of-scope post-launch financial record rejected user_id=%s', user.id)
+        return jsonify(exc.to_dict()), 422
+
     source_version = data.get('source_version')
     if source_version is not None and (not isinstance(source_version, str) or len(source_version) > 100):
         return jsonify({'error': 'source_version must be text of at most 100 characters'}), 400

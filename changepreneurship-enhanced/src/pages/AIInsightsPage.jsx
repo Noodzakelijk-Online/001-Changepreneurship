@@ -14,6 +14,7 @@ import {
   Lock,
   RefreshCw,
   Loader2,
+  Scale,
 } from "lucide-react";
 import {
   Chart,
@@ -39,6 +40,7 @@ import { useI18n } from '@/contexts/I18nContext.jsx';
 import { useTheme } from '@/contexts/ThemeContext.jsx';
 import { reviewAiUsageQuote } from '@/lib/aiUsageQuote.js';
 import { createInsightsRequestGate } from './insightsExecutionState.js';
+import RealityCheckDrawer from '@/components/venture/RealityCheckDrawer.jsx';
 import "./AIInsightsPage.css";
 
 Chart.register(RadarController, RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend);
@@ -438,6 +440,80 @@ const ConfidenceSummary = ({ confidence, t }) => {
   );
 };
 
+const DeterministicRealitySummary = ({ realityChecks, locale, onOpenDrawer }) => {
+  const isNl = locale === 'nl';
+  const checks = Array.isArray(realityChecks?.checks) ? realityChecks.checks : [];
+  const unitCheck = checks.find((c) => c.id === 'CHECK_UNIT_ECONOMICS') || null;
+  const tamCheck = checks.find((c) => c.id === 'CHECK_TAM_SAM_SOM') || null;
+  const blocking = realityChecks?.blocking_count ?? 0;
+  const warnings = realityChecks?.warning_count ?? 0;
+
+  return (
+    <section
+      aria-label={isNl ? 'Deterministische rekencontrole' : 'Deterministic math reality check'}
+      data-testid="ai-insights-deterministic-reality"
+      style={{
+        background: 'var(--accent, rgba(8,127,117,0.06))',
+        border: '1px solid var(--ai-line, rgba(8,127,117,0.22))',
+        borderRadius: 10,
+        padding: '12px 16px',
+        marginBottom: 16,
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <Scale aria-hidden="true" style={{ width: 15, height: 15, color: 'var(--ai-accent, #087f75)' }} />
+          <strong style={{ color: 'var(--ai-ink, #15313c)', fontSize: 13 }}>
+            {isNl ? 'Deterministische Rekencontrole (0 credits)' : 'Deterministic Math Reality-Check (0 credits)'}
+          </strong>
+          {blocking > 0 && (
+            <span style={{ fontSize: 12, fontWeight: 700, color: '#ad3f35' }}>
+              {blocking} {isNl ? 'blokkerend' : 'blocking'}
+            </span>
+          )}
+          {warnings > 0 && (
+            <span style={{ fontSize: 12, fontWeight: 700, color: '#8a5713' }}>
+              {warnings} {isNl ? 'waarschuwingen' : 'warnings'}
+            </span>
+          )}
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={onOpenDrawer} data-testid="ai-insights-open-reality-drawer">
+          {isNl ? 'Open live rekenchecker & sliders' : 'Open live reality-check & sliders'}
+        </Button>
+      </div>
+      <p style={{ margin: '6px 0 0', color: 'var(--ai-muted, #536775)', fontSize: 12, lineHeight: 1.5 }}>
+        {isNl
+          ? 'Deterministische Decimal-berekeningen voor unit economics en TAM/SAM/SOM staan los van AI-tekst; modelproza kan deze cijfers nooit wijzigen.'
+          : 'Deterministic Decimal unit-economics and bottom-up vs top-down TAM/SAM/SOM checks run independently of LLM prose; AI text never mutates verified math.'}
+      </p>
+      {(unitCheck || tamCheck) && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10, marginTop: 10 }}>
+          {unitCheck && (
+            <div style={{ background: 'rgba(255,255,255,0.65)', border: '1px solid var(--ai-line, rgba(36,90,114,0.18))', borderRadius: 8, padding: '8px 10px', fontSize: 12 }}>
+              <strong style={{ color: 'var(--ai-ink, #15313c)' }}>
+                {isNl ? unitCheck.title_nl : unitCheck.title_en}
+              </strong>
+              <p style={{ margin: '4px 0 0', color: 'var(--ai-muted, #536775)' }}>
+                {isNl ? unitCheck.explanation_nl : unitCheck.explanation_en}
+              </p>
+            </div>
+          )}
+          {tamCheck && (
+            <div style={{ background: 'rgba(255,255,255,0.65)', border: '1px solid var(--ai-line, rgba(36,90,114,0.18))', borderRadius: 8, padding: '8px 10px', fontSize: 12 }}>
+              <strong style={{ color: 'var(--ai-ink, #15313c)' }}>
+                {isNl ? tamCheck.title_nl : tamCheck.title_en}
+              </strong>
+              <p style={{ margin: '4px 0 0', color: 'var(--ai-muted, #536775)' }}>
+                {isNl ? tamCheck.explanation_nl : tamCheck.explanation_en}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+};
+
 
 const GUIDANCE = {
   nl: {
@@ -503,6 +579,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
   const [consentError, setConsentError] = useState(null);
   const [expandedPane, setExpandedPane] = useState(null); // null | "ent" | "ven"
   const [refreshing, setRefreshing]     = useState(false);
+  const [realityDrawerOpen, setRealityDrawerOpen] = useState(false);
   const [reportRequestGate] = useState(createInsightsRequestGate);
 
   const entCompactRef = useRef(null);
@@ -965,6 +1042,11 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
           </div>
 
         <ConfidenceSummary confidence={aiConfidence} t={t} />
+        <DeterministicRealitySummary
+          realityChecks={report?.reality_checks || null}
+          locale={locale}
+          onOpenDrawer={() => setRealityDrawerOpen(true)}
+        />
 
         {/* ── PANES ─────────────────────────────────────────── */}
         <section className={`ai7-panes ${expandedPane ? "is-expanded" : ""}`}>
@@ -1420,6 +1502,12 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
             <Button asChild variant="outline"><Link to="/assessment">{t('insights.continueAssessment')}</Link></Button>
           </footer>
         )}
+
+        <RealityCheckDrawer
+          open={realityDrawerOpen}
+          onClose={() => setRealityDrawerOpen(false)}
+          realityChecks={report?.reality_checks || null}
+        />
       </div>
     </div>
   );

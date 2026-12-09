@@ -1,20 +1,23 @@
 """
-Post-Journey API — P0
-======================
+Post-Journey API — P0 + M1-4 Handover Boundary
+==============================================
 Endpoints:
-  GET  /api/v1/post-journey/decision         — post-journey status and operating mode decision
-  GET  /api/v1/post-journey/roadmap          — 30/60/90-day roadmap for the recommended mode
-  GET  /api/v1/post-journey/export-package   — full export bundle (P7 of plan)
-  GET  /api/v1/post-journey/modes            — list of all available operating modes
+  GET  /api/v1/post-journey/decision          — post-journey status and operating mode decision
+  GET  /api/v1/post-journey/roadmap           — 30/60/90-day roadmap for the recommended mode
+  GET  /api/v1/post-journey/export-package    — full export bundle (P7 of plan)
+  GET  /api/v1/post-journey/modes             — list of all available operating modes
+  GET  /api/v1/post-journey/launch-readiness  — 0-credit launch-readiness certification gate
+  GET  /api/v1/post-journey/handover-bundle   — 0-credit Day-1 Handover Bundle for 019-FAB (json|csv|pdf)
 
 CEO §2.4: Completion is a graduation into an operating mode, not a dead end.
 """
 import logging
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, make_response, request
 
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
+from src.utils.public_error import public_error_message
 
 logger = logging.getLogger(__name__)
 
@@ -241,6 +244,142 @@ def get_export_package():
 
 
 # ---------------------------------------------------------------------------
+# GET /api/v1/post-journey/launch-readiness  (M1-4 / [FEAT-VOS-03])
+# ---------------------------------------------------------------------------
+@post_journey_bp.route('/post-journey/launch-readiness', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_launch_readiness():
+    """Evaluate 0-credit Launch-Readiness Certification Gate (LAUNCH_READY vs BLOCKED)."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    from src.services.launch_handover_service import (
+        LaunchHandoverService,
+        OutOfScopePostLaunchError,
+        validate_prelaunch_scope,
+    )
+    from src.services.stichting_anbi_service import (
+        STICHTING_VALIDATION_ERRORS,
+        normalize_entity_track,
+        normalize_legal_form,
+    )
+
+    try:
+        validate_prelaunch_scope(
+            operation=request.args.get('operation'),
+            scope=request.args.get('scope'),
+        )
+    except OutOfScopePostLaunchError as exc:
+        logger.info('[PostJourney] out-of-scope post-launch request user_id=%d', user.id)
+        return jsonify(exc.to_dict()), 422
+
+    try:
+        raw_legal_form = request.args.get('legal_form')
+        raw_entity_track = request.args.get('entity_track')
+        norm_form = normalize_legal_form(raw_legal_form) if raw_legal_form else None
+        norm_track = normalize_entity_track(raw_entity_track, norm_form) if (raw_entity_track or norm_form) else None
+    except ValueError as exc:
+        return jsonify({
+            'error': public_error_message(
+                exc,
+                STICHTING_VALIDATION_ERRORS,
+                'Invalid entity_track or legal_form parameter',
+            ),
+            'error_code': 'INVALID_ENTITY_PARAMETERS',
+        }), 400
+
+    try:
+        result = LaunchHandoverService().evaluate_launch_readiness(
+            user.id,
+            entity_track=norm_track,
+            legal_form=norm_form,
+        )
+        return jsonify(result), 200
+    except Exception as exc:
+        logger.error(
+            '[PostJourney] launch-readiness failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
+        return jsonify({'error': 'launch_readiness_failed'}), 500
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/post-journey/handover-bundle  (M1-4 / 019-FAB)
+# ---------------------------------------------------------------------------
+@post_journey_bp.route('/post-journey/handover-bundle', methods=['GET'])
+@limiter.limit('30 per hour')
+def get_handover_bundle():
+    """Export 0-credit Day-1 Handover Bundle (json|csv|pdf) for 019-FAB import."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    from src.services.launch_handover_service import (
+        LaunchHandoverService,
+        OutOfScopePostLaunchError,
+        validate_prelaunch_scope,
+    )
+
+    try:
+        validate_prelaunch_scope(
+            operation=request.args.get('operation'),
+            scope=request.args.get('scope'),
+        )
+    except OutOfScopePostLaunchError as exc:
+        logger.info('[PostJourney] out-of-scope handover request user_id=%d', user.id)
+        return jsonify(exc.to_dict()), 422
+
+    output_format = (request.args.get('format') or 'json').strip().lower()
+    if output_format not in {'json', 'csv', 'pdf'}:
+        return jsonify({
+            'error': 'Unsupported handover format. Choose json, csv, or pdf.',
+            'error_code': 'INVALID_HANDOVER_FORMAT',
+        }), 400
+
+    try:
+        svc = LaunchHandoverService()
+        bundle = svc.build_handover_bundle(user.id)
+    except Exception as exc:
+        logger.error(
+            '[PostJourney] handover-bundle failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
+        return jsonify({'error': 'handover_bundle_failed'}), 500
+
+    if output_format == 'json':
+        return jsonify(bundle), 200
+
+    if output_format == 'csv':
+        csv_text = svc.render_handover_csv(bundle)
+        resp = make_response(csv_text)
+        resp.headers['Content-Type'] = 'text/csv; charset=utf-8'
+        resp.headers['Content-Disposition'] = 'attachment; filename="019-fab-day1-handover-bundle.csv"'
+        return resp
+
+    try:
+        pdf_bytes = svc.render_handover_pdf(bundle)
+    except Exception as exc:
+        logger.error(
+            '[PostJourney] handover-bundle PDF failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'PDF export is temporarily unavailable. Download JSON or CSV instead.',
+            'error_code': 'PDF_EXPORT_UNAVAILABLE',
+            'json_fallback_url': '/api/v1/post-journey/handover-bundle?format=json',
+        }), 503
+
+    resp = make_response(pdf_bytes)
+    resp.headers['Content-Type'] = 'application/pdf'
+    resp.headers['Content-Disposition'] = 'attachment; filename="019-fab-day1-handover-bundle.pdf"'
+    return resp
+
+
+# ---------------------------------------------------------------------------
 # POST /api/v1/post-journey/closure-plan  (TASK-19)
 # ---------------------------------------------------------------------------
 @post_journey_bp.route('/post-journey/closure-plan', methods=['POST'])
@@ -399,11 +538,19 @@ def _artifact_readiness(deliverable: dict, state: dict, decision: dict):
     direct = (evidence.get('direct_count') or 0) + (evidence.get('behavioral_count') or 0)
     blockers = [b for b in (state.get('blockers') or []) if (b.get('level') or 0) >= 4]
     has_blocker = bool(blockers)
+    rc = state.get('reality_checks') or {}
+    reality_blocked = bool(
+        isinstance(rc, dict)
+        and (rc.get('launch_ready_blocked') or int(rc.get('blocking_count') or 0) > 0)
+    )
 
     if has_blocker:
         blocker_title = blockers[0].get('title') or 'hard blocker present'
         label = 'BLOCKED'
         reason = f'Hard blocker: {blocker_title}.'
+    elif reality_blocked:
+        label = 'BLOCKED'
+        reason = 'Critical math or assumption reality-check errors block external readiness.'
     elif status in ('STALE', 'INVALIDATED'):
         label = 'STALE'
         reason = 'This deliverable was invalidated or superseded. Re-run the relevant phase to refresh it.'

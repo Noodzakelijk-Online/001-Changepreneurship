@@ -120,6 +120,33 @@ AUDIENCE_TARGETS: Dict[str, Dict[str, Any]] = {
 
 VALID_BRANDING_MODES = {'NO_BRANDING', 'CO_BRANDED', 'WHITE_LABEL'}
 
+# Kept strictly separate from AUDIENCE_TARGETS (which remains locked at 6 targets)
+STICHTING_DOCUMENT_TEMPLATES: Dict[str, Dict[str, Any]] = {
+    'ANBI_BELEIDSPLAN': {
+        'label': 'Stichting & ANBI Beleidsplan',
+        'slug': 'stichting-anbi-beleidsplan',
+        'purpose': (
+            'Multi-year statutory policy plan (actueel beleidsplan) aligned with '
+            'Art. 2:285 BW and Art. 5b AWR / Art. 1a Uitvoeringsregeling AWR for '
+            'Dutch Stichting & ANBI registration, municipal/fund subsidies, and '
+            'public transparency publication.'
+        ),
+        'sections': [
+            'executive_summary',
+            'stichting_statuten_and_mission',
+            'three_role_bestuur_and_beloningsbeleid',
+            'algemeen_nut_spend_and_subsidy_plan',
+            'sroi_impact_scorecard',
+            'workplan_and_liquidation_governance',
+        ],
+        'warning': (
+            'Prepared as a deterministic planning draft under pre-launch scope '
+            '(019-FAB boundary). Verify statutory deeds with a civil-law notary '
+            '(notaris) and ANBI eligibility with Belastingdienst.'
+        ),
+    },
+}
+
 
 def normalize_target_key(target: str) -> Optional[str]:
     """Normalize string target into canonical uppercase target key."""
@@ -309,6 +336,12 @@ class AudienceDocumentService:
         if not isinstance(financial_model, dict):
             financial_model = {'status': 'NOT_PROVIDED', 'missing_inputs': []}
 
+        # Determine if venture is on the Stichting track
+        is_stichting_track = (
+            getattr(venture, 'entity_track', None) == 'STICHTING'
+            or getattr(venture, 'legal_form', None) in ('stichting', 'stichting_anbi')
+        )
+
         # Build tailored sections
         sections = self._build_sections(
             target=canonical_target,
@@ -326,17 +359,35 @@ class AudienceDocumentService:
             phase7_result=ctx.get('phase7_result'),
         )
 
+        if canonical_target == 'GRANT_PROPOSAL' and is_stichting_track:
+            stichting_sections = self._build_stichting_beleidsplan_sections(
+                venture=venture,
+                venture_name=venture_name,
+                pillars=pillars,
+                bd_responses=bd_responses,
+                financial_model=financial_model,
+            )
+            sections.extend(stichting_sections)
+
         warnings = [
             'Audience framing is assembled from verified venture inputs and preliminary validation evidence; it does not replace certified professional, tax, or legal review.',
         ]
         if config.get('warning'):
             warnings.append(config['warning'])
+        if canonical_target == 'GRANT_PROPOSAL' and is_stichting_track:
+            warnings.append(STICHTING_DOCUMENT_TEMPLATES['ANBI_BELEIDSPLAN']['warning'])
+
+        target_label = (
+            f"{config['label']} (Stichting / ANBI Beleidsplan)"
+            if canonical_target == 'GRANT_PROPOSAL' and is_stichting_track
+            else config['label']
+        )
 
         now_utc = datetime.now(timezone.utc)
         return {
-            'title': f"{venture_name} — {config['label']}",
+            'title': f"{venture_name} — {target_label}",
             'target': canonical_target,
-            'target_label': config['label'],
+            'target_label': target_label,
             'purpose': config['purpose'],
             'branding': branding_mode,
             'brand_name': cleaned_brand_name if branding_mode != 'NO_BRANDING' else '',
@@ -344,6 +395,8 @@ class AudienceDocumentService:
             'generated_at': now_utc.isoformat(),
             'venture_name': venture_name,
             'user_id': user_id,
+            'entity_track': 'STICHTING' if is_stichting_track else (getattr(venture, 'entity_track', None) or 'COMMERCIAL'),
+            'legal_form': getattr(venture, 'legal_form', None),
             'sections': sections,
             'warnings': warnings,
             'review_status': 'DRAFT_FOR_FOUNDER_REVIEW',
@@ -351,6 +404,234 @@ class AudienceDocumentService:
             'coherence_score': bp.coherence_score if bp else None,
             'readiness_score': env.readiness_score if env else None,
         }
+
+    def generate_stichting_beleidsplan(
+        self,
+        user_id: int,
+        branding: str = 'NO_BRANDING',
+        brand_name: str = '',
+        overrides: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Generate a dedicated Dutch Stichting & ANBI Beleidsplan document (0 credits)."""
+        from src.services.stichting_anbi_service import StichtingAnbiService
+
+        branding_mode = normalize_branding_mode(branding)
+        cleaned_brand_name = str(brand_name or '').strip()[:120]
+        template = STICHTING_DOCUMENT_TEMPLATES['ANBI_BELEIDSPLAN']
+        opts = overrides if isinstance(overrides, dict) else {}
+
+        ctx = self.gather_venture_context(user_id)
+        venture = ctx['venture']
+        bp = ctx['blueprint']
+        p_data = ctx['pillars_data']
+        env = ctx['environment']
+        bd_data = ctx['business_dev']
+
+        venture_name = str(opts.get('venture_name') or '').strip()
+        if not venture_name and venture:
+            venture_name = (
+                getattr(venture, 'idea_clarified', None)
+                or getattr(venture, 'idea_raw', None)
+                or ''
+            )
+        venture_name = (venture_name or 'Stichting Initiative').strip()[:180]
+
+        pillars = (p_data.pillars if p_data else {}) or {}
+        bd_responses = (bd_data.responses if bd_data else {}) or {}
+        bp_data = (bp.blueprint_data if bp else {}) or {}
+        financial_model = bp_data.get('financial_model') or {}
+        if not isinstance(financial_model, dict):
+            financial_model = {'status': 'NOT_PROVIDED', 'missing_inputs': []}
+
+        if branding_mode == 'NO_BRANDING':
+            brand_label = ''
+        elif branding_mode == 'CO_BRANDED':
+            brand_label = f"Prepared with {cleaned_brand_name}" if cleaned_brand_name else "Co-branded draft"
+        else:
+            brand_label = f"Prepared for {cleaned_brand_name}" if cleaned_brand_name else "White-label draft"
+
+        legal_form = str(
+            opts.get('legal_form')
+            or getattr(venture, 'legal_form', None)
+            or 'stichting_anbi'
+        ).strip().lower()
+
+        anbi_check = opts.get('anbi_check')
+        subsidy_budget = opts.get('subsidy_budget')
+        if not isinstance(subsidy_budget, dict):
+            subsidy_budget = StichtingAnbiService.build_subsidy_budget(opts)
+        if not isinstance(anbi_check, dict):
+            funding_summary = subsidy_budget.get('funding_summary', {})
+            has_budget_spend = float(funding_summary.get('total_budget_eur') or 0) > 0
+            anbi_eval_payload: Dict[str, Any] = {
+                'legal_form': legal_form if legal_form in ('stichting', 'stichting_anbi') else 'stichting_anbi',
+                'board_members': opts.get('board_members'),
+                'has_liquidation_anbi_clause': bool(opts.get('has_liquidation_anbi_clause', True)),
+                'has_beleidsplan': True,
+                'has_publication_url': bool(opts.get('publication_url')),
+                'integrity_declaration_confirmed': bool(opts.get('integrity_declaration_confirmed', True)),
+            }
+            if has_budget_spend:
+                anbi_eval_payload['algemeen_nut_spend_eur'] = funding_summary['algemeen_nut_program_eur']
+                anbi_eval_payload['total_spend_eur'] = funding_summary['total_budget_eur']
+            elif opts.get('total_spend_eur') is not None or opts.get('algemeen_nut_spend_eur') is not None:
+                anbi_eval_payload['algemeen_nut_spend_eur'] = opts.get('algemeen_nut_spend_eur')
+                anbi_eval_payload['total_spend_eur'] = opts.get('total_spend_eur')
+            elif opts.get('algemeen_nut_share_percent') is not None:
+                anbi_eval_payload['algemeen_nut_share_percent'] = opts.get('algemeen_nut_share_percent')
+            anbi_check = StichtingAnbiService.evaluate_anbi_readiness(anbi_eval_payload)
+
+        beleidsplan_payload = StichtingAnbiService.build_beleidsplan_data(
+            venture_name=venture_name,
+            problem_statement=str(opts.get('mission_problem') or getattr(venture, 'problem_statement', None) or bd_responses.get('bd-s1-1') or ''),
+            target_beneficiaries=str(opts.get('target_beneficiaries') or getattr(venture, 'target_user_hypothesis', None) or bd_responses.get('bd-s1-3') or pillars.get('customer_structure') or ''),
+            value_proposition=str(opts.get('core_activities') or getattr(venture, 'value_proposition', None) or bd_responses.get('bd-s1-2') or pillars.get('value_proposition') or ''),
+            legal_form=legal_form,
+            anbi_check=anbi_check,
+            subsidy_budget=subsidy_budget,
+            board_members=opts.get('board_members'),
+            publication_url=str(opts.get('publication_url') or ''),
+            rsin=str(opts.get('rsin') or ''),
+        )
+
+        explicit_allocation_provided = bool(
+            float(beleidsplan_payload['financial_and_subsidy_plan'].get('total_budget_eur') or 0) > 0
+            or opts.get('algemeen_nut_share_percent') is not None
+            or opts.get('total_spend_eur') is not None
+            or opts.get('algemeen_nut_spend_eur') is not None
+            or anbi_check.get('spend_allocation_provided')
+        )
+
+        sections = [
+            {
+                'key': 'executive_summary',
+                'title': 'Executive Summary & Statutory Basis',
+                'items': [
+                    {'label': 'Foundation Name', 'value': venture_name, 'source': 'Active Venture Record'},
+                    {'label': 'Legal Form', 'value': legal_form.upper(), 'source': 'Art. 2:285 BW'},
+                    {'label': 'RSIN', 'value': beleidsplan_payload['anbi_publication_metadata']['rsin'], 'source': 'KvK / Belastingdienst'},
+                    {'label': 'ANBI Transparency URL', 'value': beleidsplan_payload['anbi_publication_metadata']['publication_url'], 'source': 'Art. 1a Uitv.reg. AWR'},
+                ],
+            },
+            *self._build_stichting_beleidsplan_sections(
+                venture=venture,
+                venture_name=venture_name,
+                pillars=pillars,
+                bd_responses=bd_responses,
+                financial_model=financial_model,
+                beleidsplan_payload=beleidsplan_payload,
+                allocation_provided=explicit_allocation_provided,
+            ),
+        ]
+
+        now_utc = datetime.now(timezone.utc)
+        return {
+            'title': beleidsplan_payload['title'],
+            'target': 'ANBI_BELEIDSPLAN',
+            'target_label': template['label'],
+            'purpose': template['purpose'],
+            'branding': branding_mode,
+            'brand_name': cleaned_brand_name if branding_mode != 'NO_BRANDING' else '',
+            'brand_label': brand_label,
+            'generated_at': now_utc.isoformat(),
+            'venture_name': venture_name,
+            'user_id': user_id,
+            'entity_track': 'STICHTING',
+            'legal_form': legal_form,
+            'sections': sections,
+            'warnings': [template['warning']],
+            'review_status': 'DRAFT_FOR_FOUNDER_REVIEW',
+            'financial_model': financial_model,
+            'stichting_metadata': beleidsplan_payload,
+            'coherence_score': bp.coherence_score if bp else None,
+            'readiness_score': env.readiness_score if env else None,
+        }
+
+    def _build_stichting_beleidsplan_sections(
+        self,
+        *,
+        venture,
+        venture_name: str,
+        pillars: dict,
+        bd_responses: dict,
+        financial_model: dict,
+        beleidsplan_payload: Optional[Dict[str, Any]] = None,
+        allocation_provided: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """Build Dutch Stichting & ANBI Beleidsplan + 3-role bestuur sections."""
+        if beleidsplan_payload is None:
+            from src.services.stichting_anbi_service import StichtingAnbiService
+            beleidsplan_payload = StichtingAnbiService.build_beleidsplan_data(
+                venture_name=venture_name,
+                problem_statement=getattr(venture, 'problem_statement', None) or bd_responses.get('bd-s1-1') or '',
+                target_beneficiaries=getattr(venture, 'target_user_hypothesis', None) or bd_responses.get('bd-s1-3') or pillars.get('customer_structure') or '',
+                value_proposition=getattr(venture, 'value_proposition', None) or bd_responses.get('bd-s1-2') or pillars.get('value_proposition') or '',
+                legal_form=getattr(venture, 'legal_form', None) or 'stichting_anbi',
+            )
+
+        mission = beleidsplan_payload['mission_and_activities']
+        board = beleidsplan_payload['board_governance']
+        fin = beleidsplan_payload['financial_and_subsidy_plan']
+        sroi = beleidsplan_payload['sroi_scorecard']
+        meta = beleidsplan_payload['anbi_publication_metadata']
+
+        board_display = '\n'.join(
+            f"- {m['role']}: {m['name']}" for m in board['members']
+        )
+        kpi_display = '\n'.join(
+            f"- {k['metric']}: {k['target']} ({k['verification_method']})"
+            for k in sroi.get('impact_kpis', [])
+        )
+
+        has_explicit_allocation = allocation_provided or float(fin.get('total_budget_eur') or 0) > 0
+        compliance_label = (
+            'Yes'
+            if meta['anbi_90_percent_compliant']
+            else ('No' if has_explicit_allocation else 'Pending')
+        )
+
+        return [
+            {
+                'key': 'stichting_statuten_and_mission',
+                'title': 'Stichting Statuten & Public-Benefit Mission (Doelstelling)',
+                'items': [
+                    {'label': 'Public-Benefit Challenge', 'value': mission['mission_problem'], 'source': 'Art. 2:285 BW / Phase 2'},
+                    {'label': 'Target Beneficiaries', 'value': mission['target_beneficiaries'], 'source': 'Art. 5b AWR'},
+                    {'label': 'Concrete Activities & Programs', 'value': mission['core_activities'], 'source': 'Actueel Beleidsplan'},
+                    {'label': 'Zero-Profit Distribution (Uitkeringsverbod)', 'value': board['uitkeringsverbod'], 'source': 'Art. 2:285 lid 3 BW'},
+                ],
+            },
+            {
+                'key': 'three_role_bestuur_and_beloningsbeleid',
+                'title': 'Bestuur Governance (3 Roles) & Beloningsbeleid',
+                'items': [
+                    {'label': 'Statutory Board Structure', 'value': board_display, 'source': 'Art. 1a lid 1 sub c Uitv.reg. AWR'},
+                    {'label': 'Remuneration Policy (Beloningsbeleid)', 'value': board['beloningsbeleid'], 'source': 'Art. 1a lid 1 sub e Uitv.reg. AWR'},
+                    {'label': 'Liquidation Surplus Clause (Liquidatiesaldo)', 'value': board['liquidation_clause'], 'source': 'Art. 1a lid 1 sub f Uitv.reg. AWR'},
+                ],
+            },
+            {
+                'key': 'algemeen_nut_spend_and_subsidy_plan',
+                'title': 'ANBI >= 90% Algemeen Nut Allocation & Subsidy Pipeline',
+                'items': [
+                    {'label': 'Algemeen Nut Spend Share', 'value': f"{meta['algemeen_nut_share_percent']}% (ANBI >= 90% compliant: {compliance_label})", 'source': 'Art. 5b AWR'},
+                    {'label': 'Planned Subsidy & Donation Inflows', 'value': f"EUR {fin['total_funding_eur']:,.2f}", 'source': 'Subsidy & Grant Pipeline'},
+                    {'label': 'Planned Year-1 Mission Budget', 'value': f"EUR {fin['total_budget_eur']:,.2f} (Program: EUR {fin['algemeen_nut_program_eur']:,.2f})", 'source': 'Pre-Launch Budget'},
+                    {'label': 'Pre-Launch Scope Boundary', 'value': beleidsplan_payload['scope_boundary'], 'source': '019-FAB Boundary'},
+                ],
+                'structured_financials': financial_model,
+            },
+            {
+                'key': 'sroi_impact_scorecard',
+                'title': 'Social Return & Impact KPI Scorecard (SROI)',
+                'items': [
+                    {'label': 'Target Beneficiaries', 'value': sroi['target_beneficiaries_count'], 'source': 'Impact Scorecard'},
+                    {'label': 'Cost per Beneficiary', 'value': f"EUR {sroi['cost_per_beneficiary_eur']:,.2f}" if sroi.get('cost_per_beneficiary_eur') is not None else 'Pending budget & beneficiary count', 'source': 'Impact Scorecard'},
+                    {'label': 'SROI Ratio Estimate', 'value': f"{sroi['sroi_ratio']}:1" if sroi.get('sroi_ratio') is not None else 'Not estimated yet', 'source': 'Impact Scorecard'},
+                    {'label': 'Impact KPIs', 'value': kpi_display, 'source': 'Impact Scorecard'},
+                ],
+            },
+        ]
 
     def _build_sections(
         self,

@@ -14,7 +14,7 @@
  *   POST /api/v1/actions/mentors  → mentor search + auto-creates SEARCH_MENTORS action
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import apiService from '../services/api'
 import { useVentureState } from '../contexts/VentureStateContext' // Sprint E6
 import { useI18n } from '../contexts/I18nContext.jsx'
@@ -1317,8 +1317,158 @@ function RecommendedActionHero({ recommendation }) {
   )
 }
 
+function First15MinuteWedgeDraftPanel({ initialDraft, onQueued, onDismiss }) {
+  const { t } = useI18n()
+  const [recipientEmail, setRecipientEmail] = useState('')
+  const [subject, setSubject] = useState(initialDraft?.subject || '')
+  const [messageBody, setMessageBody] = useState(initialDraft?.message_body || '')
+  const [queuing, setQueuing] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [queuedNotice, setQueuedNotice] = useState('')
+
+  useEffect(() => {
+    if (initialDraft?.subject && !subject) setSubject(initialDraft.subject)
+    if (initialDraft?.message_body && !messageBody) setMessageBody(initialDraft.message_body)
+  }, [initialDraft, subject, messageBody])
+
+  if (!initialDraft) return null
+
+  async function handleQueue(event) {
+    event.preventDefault()
+    const cleanEmail = recipientEmail.trim()
+    const cleanSubject = subject.trim()
+    const cleanBody = messageBody.trim()
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail) || !cleanSubject || !cleanBody) {
+      setFormError(t('action.wedge.validationError'))
+      return
+    }
+    setFormError('')
+    setQueuing(true)
+    try {
+      const res = await apiService.request('/v1/onboarding/wedge-outreach', {
+        method: 'POST',
+        body: JSON.stringify({
+          recipient_email: cleanEmail,
+          subject: cleanSubject,
+          message_body: cleanBody,
+          rationale: initialDraft.rationale || '',
+        }),
+      })
+      if (!res.success) {
+        setFormError(res.error || res.data?.error || t('action.error.mutation'))
+        return
+      }
+      setQueuedNotice(t('action.wedge.queuedNotice'))
+      try { sessionStorage.removeItem('cp_wedge_outreach_draft_v1') } catch (_) {}
+      onQueued?.()
+    } catch {
+      setFormError(t('action.error.mutation'))
+    } finally {
+      setQueuing(false)
+    }
+  }
+
+  return (
+    <section
+      className="mb-6 rounded-xl border border-primary/30 bg-primary/5 p-5"
+      data-testid="wedge-outreach-draft-panel"
+      aria-labelledby="wedge-outreach-draft-title"
+    >
+      <div className="flex items-start justify-between gap-3 mb-2">
+        <div>
+          <h2 id="wedge-outreach-draft-title" className="text-sm font-semibold text-foreground">
+            {t('action.wedge.title')}
+          </h2>
+          <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+            {t('action.wedge.subtitle')}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="text-xs text-muted-foreground hover:text-foreground shrink-0"
+        >
+          {t('action.wedge.dismiss')}
+        </button>
+      </div>
+
+      {queuedNotice ? (
+        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-700" role="status">
+          {queuedNotice}
+        </div>
+      ) : (
+        <form onSubmit={handleQueue} className="space-y-3 mt-3">
+          <div>
+            <label htmlFor="wedge-recipient-email" className="block text-xs font-medium text-foreground mb-1">
+              {t('action.wedge.recipientLabel')}
+            </label>
+            <input
+              id="wedge-recipient-email"
+              type="email"
+              required
+              value={recipientEmail}
+              onChange={event => { setRecipientEmail(event.target.value); setFormError('') }}
+              placeholder={t('action.wedge.recipientPlaceholder')}
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+            />
+          </div>
+          <div>
+            <label htmlFor="wedge-subject" className="block text-xs font-medium text-foreground mb-1">
+              {t('action.wedge.subjectLabel')}
+            </label>
+            <input
+              id="wedge-subject"
+              type="text"
+              required
+              value={subject}
+              onChange={event => { setSubject(event.target.value); setFormError('') }}
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
+            />
+          </div>
+          <div>
+            <label htmlFor="wedge-message-body" className="block text-xs font-medium text-foreground mb-1">
+              {t('action.wedge.bodyLabel')}
+            </label>
+            <textarea
+              id="wedge-message-body"
+              rows={5}
+              required
+              value={messageBody}
+              onChange={event => { setMessageBody(event.target.value); setFormError('') }}
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
+            />
+          </div>
+          {formError && (
+            <p className="text-xs text-red-700" role="alert">{formError}</p>
+          )}
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={queuing}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/15 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/25 disabled:opacity-50"
+            >
+              {queuing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+              {queuing ? t('action.wedge.queuing') : t('action.wedge.queueButton')}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  )
+}
+
 export default function ActionCenterPage() {
   const { t } = useI18n()
+  const location = useLocation()
+  const [wedgeDraft, setWedgeDraft] = useState(() => {
+    if (location?.state?.wedgeDraft) return location.state.wedgeDraft
+    try {
+      const raw = sessionStorage.getItem('cp_wedge_outreach_draft_v1')
+      return raw ? JSON.parse(raw) : null
+    } catch {
+      return null
+    }
+  })
   const [pending, setPending]             = useState(() => {
     const cached = apiService.peekCache?.('/v1/actions/pending')
     return cached?.success ? (cached.data?.pending || []) : []
@@ -1408,6 +1558,18 @@ export default function ActionCenterPage() {
       setStateActions(stateRes.value.data?.actions || [])
     }
   }, [historyPage, debouncedHistorySearch, historySort, historyStatus])
+
+  useEffect(() => {
+    const params = new URLSearchParams(location?.search || '')
+    if (params.get('wedge') !== '1' || wedgeDraft) return
+    let active = true
+    apiService.request('/v1/onboarding/state').then(res => {
+      if (active && res?.success && res.data?.recommended_outreach_draft) {
+        setWedgeDraft(res.data.recommended_outreach_draft)
+      }
+    }).catch(() => {})
+    return () => { active = false }
+  }, [location?.search, wedgeDraft])
 
   useEffect(() => { load() }, [load])
 
@@ -1586,6 +1748,16 @@ export default function ActionCenterPage() {
 
         {/* Sprint E6: Recommended Action Hero */}
         <RecommendedActionHero recommendation={recommendations[0]} />
+
+        {/* M1-5: Pre-populated First 15-Minute Validation Email Draft (still requires explicit content-hash approval) */}
+        <First15MinuteWedgeDraftPanel
+          initialDraft={wedgeDraft}
+          onQueued={load}
+          onDismiss={() => {
+            setWedgeDraft(null)
+            try { sessionStorage.removeItem('cp_wedge_outreach_draft_v1') } catch (_) {}
+          }}
+        />
 
         {/* Routing update — shown after outcome recorded */}
         {updatedRoute && (

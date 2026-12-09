@@ -330,3 +330,26 @@ def test_regulated_venture_fails_closed_on_audience_export(app, client, monkeypa
     assert res.status_code == 403
     assert res.json['error_code'] == 'PROFESSIONAL_REVIEW_REQUIRED'
     assert res.json['domain'] == 'Medical and Healthcare Diagnostics'
+
+
+def test_stichting_grant_proposal_routes_anbi_beleidsplan_without_mutating_six_targets(app, client):
+    assert len(AUDIENCE_TARGETS) == 6
+    reg = _register(client, 'audience-stichting-user', 'audience-stichting@example.test')
+    venture_id = _seed_complete_venture(app, reg['user']['id'], venture_name='Stichting Buurtkracht')
+    with app.app_context():
+        venture = db.session.get(VentureRecord, venture_id)
+        venture.entity_track = 'STICHTING'
+        venture.legal_form = 'stichting_anbi'
+        venture.venture_type = 'NONPROFIT'
+        db.session.commit()
+
+    res = client.get('/api/v1/export/audience/grant_proposal?format=json', headers=_headers(reg))
+    assert res.status_code == 200
+    doc = res.json['document']
+    assert doc['entity_track'] == 'STICHTING'
+    assert 'Beleidsplan' in doc['target_label']
+    sec_keys = [s['key'] for s in doc['sections']]
+    assert 'stichting_statuten_and_mission' in sec_keys
+    assert 'three_role_bestuur_and_beloningsbeleid' in sec_keys
+    assert 'sroi_impact_scorecard' in sec_keys
+    assert len(AUDIENCE_TARGETS) == 6

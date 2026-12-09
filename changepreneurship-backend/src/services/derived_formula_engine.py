@@ -6,8 +6,41 @@ strictly from real user-provided numbers (never fabricating estimates when missi
 """
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 import math
 from typing import Any, Dict, List, Optional
+
+
+def _dec(val: Any) -> Optional[Decimal]:
+    if val is None or isinstance(val, bool) or val == "":
+        return None
+    if isinstance(val, Decimal):
+        return val if val.is_finite() else None
+    if isinstance(val, int):
+        return Decimal(val)
+    if isinstance(val, float):
+        if not math.isfinite(val):
+            return None
+        return Decimal(str(val))
+    if isinstance(val, str):
+        cleaned = val.replace("€", "").replace("$", "").replace("%", "").replace(",", "").strip()
+        token = cleaned.split()[0] if cleaned else ""
+        if not token:
+            return None
+        try:
+            out = Decimal(token)
+        except (InvalidOperation, ValueError):
+            return None
+        return out if out.is_finite() else None
+    return None
+
+
+def _pick_first_dec(*candidates: Any) -> Optional[Decimal]:
+    for c in candidates:
+        val = _dec(c)
+        if val is not None:
+            return val
+    return None
 
 
 def _num(val: Any) -> Optional[float]:
@@ -123,6 +156,8 @@ class DerivedFormulaEngine:
         self,
         stages: Dict[str, Any],
         tree_profile_context: Optional[Dict[str, Any]] = None,
+        *,
+        include_reality_formulas: bool = False,
     ) -> List[Dict[str, Any]]:
         p1 = stages.get("phase_1") or {}
         p3 = stages.get("phase_3") or {}
@@ -132,6 +167,7 @@ class DerivedFormulaEngine:
         p7 = stages.get("phase_7") or {}
 
         p1_flat = _flatten_stage(p1)
+        p3_flat = _flatten_stage(p3)
         p4_flat = _flatten_stage(p4)
         p5_flat = _flatten_stage(p5)
         p6_flat = _flatten_stage(p6)
@@ -644,6 +680,299 @@ class DerivedFormulaEngine:
                 target_nodes=["P6:bd-s4-1", "OB-07"],
                 inputs_used={},
                 missing_inputs=["office_area", "total_home_area", "workstation_cost"],
+            ))
+
+        # 10. FX_TAM_SAM_SOM_REALITY (Bottom-Up vs Top-Down Market Sizing)
+        market_sizing_extra = stages.get("market_sizing") if isinstance(stages.get("market_sizing"), dict) else {}
+        tam_dec = _pick_first_dec(
+            market_sizing_extra.get("tam_eur"),
+            p3.get("tam_eur"),
+            p3_flat.get("tam_eur"),
+            p4_flat.get("tam_eur"),
+            vfm.get("tam_eur"),
+            stages.get("tam_eur"),
+        )
+        sam_dec = _pick_first_dec(
+            market_sizing_extra.get("sam_eur"),
+            p3.get("sam_eur"),
+            p3_flat.get("sam_eur"),
+            p4_flat.get("sam_eur"),
+            vfm.get("sam_eur"),
+            stages.get("sam_eur"),
+        )
+        som_dec = _pick_first_dec(
+            market_sizing_extra.get("som_eur"),
+            p3.get("som_eur"),
+            p3_flat.get("som_eur"),
+            p4_flat.get("som_eur"),
+            vfm.get("som_eur"),
+            stages.get("som_eur"),
+        )
+        reach_dec = _pick_first_dec(
+            market_sizing_extra.get("reachable_accounts"),
+            p3.get("reachable_accounts"),
+            p3_flat.get("reachable_accounts"),
+            p4_flat.get("reachable_accounts"),
+            vfm.get("reachable_accounts"),
+            stages.get("reachable_accounts"),
+        )
+        acv_dec = _pick_first_dec(
+            market_sizing_extra.get("acv_eur"),
+            p3.get("acv_eur"),
+            p3_flat.get("acv_eur"),
+            p4_flat.get("acv_eur"),
+            vfm.get("acv_eur"),
+            stages.get("acv_eur"),
+        )
+        conv_pct_dec = _pick_first_dec(
+            market_sizing_extra.get("conversion_rate_pct"),
+            p3.get("conversion_rate_pct"),
+            p3_flat.get("conversion_rate_pct"),
+            p4_flat.get("conversion_rate_pct"),
+            vfm.get("conversion_rate_pct"),
+            stages.get("conversion_rate_pct"),
+        )
+        conv_ratio_dec = _pick_first_dec(
+            market_sizing_extra.get("conversion_rate"),
+            p3.get("conversion_rate"),
+            p3_flat.get("conversion_rate"),
+            p4_flat.get("conversion_rate"),
+            vfm.get("conversion_rate"),
+            stages.get("conversion_rate"),
+        )
+        if conv_pct_dec is not None and Decimal("0") <= conv_pct_dec <= Decimal("100"):
+            with localcontext() as lctx:
+                lctx.prec = 28
+                conv_dec: Optional[Decimal] = conv_pct_dec / Decimal("100")
+        elif conv_ratio_dec is not None and Decimal("0") <= conv_ratio_dec <= Decimal("1"):
+            conv_dec = conv_ratio_dec
+        else:
+            conv_dec = None
+
+        has_tam_inputs = any(v is not None for v in (tam_dec, sam_dec, som_dec))
+        has_bu_inputs = (
+            reach_dec is not None and reach_dec >= 0
+            and conv_dec is not None
+            and acv_dec is not None and acv_dec >= 0
+        )
+        if has_tam_inputs or has_bu_inputs:
+            with localcontext() as lctx:
+                lctx.prec = 28
+                bu_som = (
+                    (reach_dec * conv_dec * acv_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    if has_bu_inputs
+                    else None
+                )
+                hierarchy_ok = True
+                if tam_dec is not None and sam_dec is not None and sam_dec > tam_dec:
+                    hierarchy_ok = False
+                if sam_dec is not None and som_dec is not None and som_dec > sam_dec:
+                    hierarchy_ok = False
+                if tam_dec is not None and som_dec is not None and som_dec > tam_dec:
+                    hierarchy_ok = False
+
+                div_ratio: Optional[Decimal] = None
+                if bu_som is not None and som_dec is not None:
+                    if bu_som > 0 and som_dec > 0:
+                        div_ratio = (max(bu_som, som_dec) / min(bu_som, som_dec)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    elif bu_som == som_dec:
+                        div_ratio = Decimal("1.00")
+                    else:
+                        div_ratio = Decimal("999.00")
+
+                sev = "info"
+                if not hierarchy_ok or (div_ratio is not None and div_ratio > Decimal("5.00")):
+                    sev = "critical"
+                elif div_ratio is not None and div_ratio > Decimal("3.00"):
+                    sev = "warning"
+
+                tam_res = {
+                    "tam_eur": float(tam_dec) if tam_dec is not None else None,
+                    "sam_eur": float(sam_dec) if sam_dec is not None else None,
+                    "som_eur": float(som_dec) if som_dec is not None else None,
+                    "bottom_up_som_eur": float(bu_som) if bu_som is not None else None,
+                    "divergence_ratio": float(div_ratio) if div_ratio is not None else None,
+                    "divergence_gt_3x": bool(div_ratio is not None and div_ratio > Decimal("3.00")),
+                    "hierarchy_valid": hierarchy_ok,
+                }
+                disp_en_parts = []
+                disp_nl_parts = []
+                if bu_som is not None:
+                    disp_en_parts.append(f"Bottom-up SOM €{float(bu_som):,.0f}")
+                    disp_nl_parts.append(f"Bottom-up SOM €{float(bu_som):,.0f}")
+                if div_ratio is not None:
+                    disp_en_parts.append(f"{float(div_ratio):.2f}x divergence")
+                    disp_nl_parts.append(f"{float(div_ratio):.2f}x afwijking")
+                if not hierarchy_ok:
+                    disp_en_parts.append("TAM >= SAM >= SOM violated")
+                    disp_nl_parts.append("TAM >= SAM >= SOM geschonden")
+
+                results.append(_formula_record(
+                    formula_id="FX_TAM_SAM_SOM_REALITY",
+                    title_nl="Bottom-Up vs Top-Down TAM / SAM / SOM Realiteit",
+                    title_en="Bottom-Up vs Top-Down TAM / SAM / SOM Reality",
+                    source_ref="Master Plan §3.3 · Pool × Conversion × ACV",
+                    expression_nl="TAM >= SAM >= SOM; Bottom-Up SOM = Bereikbare Accounts × Conversie × ACV (afwijking <= 3x)",
+                    expression_en="TAM >= SAM >= SOM; Bottom-Up SOM = Reachable Accounts × Conversion × ACV (divergence <= 3x)",
+                    target_nodes=["P3:market-data", "P4:target-segments", "P4:venture-financial-model", "P6:bd-s2-1"],
+                    inputs_used={
+                        "tam_eur": float(tam_dec) if tam_dec is not None else None,
+                        "sam_eur": float(sam_dec) if sam_dec is not None else None,
+                        "som_eur": float(som_dec) if som_dec is not None else None,
+                        "reachable_accounts": float(reach_dec) if reach_dec is not None else None,
+                        "conversion_rate": float(conv_dec) if conv_dec is not None else None,
+                        "acv_eur": float(acv_dec) if acv_dec is not None else None,
+                    },
+                    result_value=tam_res,
+                    result_display_nl=" · ".join(disp_nl_parts) or "Markthiërarchie gecontroleerd",
+                    result_display_en=" · ".join(disp_en_parts) or "Market hierarchy verified",
+                    recommendation_nl="Stem opgegeven SOM af op bereikbare accounts × realistische conversie × ACV en bewaak TAM >= SAM >= SOM." if sev != "info" else "Toets het conversiepercentage met echte pilotgesprekken.",
+                    recommendation_en="Reconcile stated SOM with reachable accounts × realistic conversion × ACV and enforce TAM >= SAM >= SOM." if sev != "info" else "Validate reachable-account conversion with live pilot outreach.",
+                    severity=sev,
+                ))
+        elif include_reality_formulas:
+            results.append(_formula_record(
+                formula_id="FX_TAM_SAM_SOM_REALITY",
+                status="insufficient_inputs",
+                title_nl="Bottom-Up vs Top-Down TAM / SAM / SOM Realiteit",
+                title_en="Bottom-Up vs Top-Down TAM / SAM / SOM Reality",
+                source_ref="Master Plan §3.3",
+                expression_nl="TAM >= SAM >= SOM; Reachable Accounts * Conversion * ACV",
+                expression_en="TAM >= SAM >= SOM; Reachable Accounts * Conversion * ACV",
+                target_nodes=["P3:market-data", "P4:target-segments", "P4:venture-financial-model"],
+                inputs_used={},
+                missing_inputs=["tam_eur", "sam_eur", "som_eur", "reachable_accounts", "conversion_rate", "acv_eur"],
+            ))
+
+        # 11. FX_STICHTING_ANBI_ALLOCATION (Dutch Stichting & ANBI >= 90% Public Benefit)
+        stichting_extra = stages.get("stichting_anbi") if isinstance(stages.get("stichting_anbi"), dict) else {}
+        entity_track = str(
+            stichting_extra.get("entity_track")
+            or ctx.get("entity_track")
+            or p1_flat.get("entity_track")
+            or p6_flat.get("entity_track")
+            or stages.get("entity_track")
+            or ""
+        ).upper()
+        legal_form = str(
+            stichting_extra.get("legal_form")
+            or ctx.get("legal_form")
+            or p6_flat.get("legal_form")
+            or stages.get("legal_form")
+            or ""
+        ).lower()
+        public_spend = _pick_first_dec(
+            stichting_extra.get("public_benefit_spend_eur"),
+            p4_flat.get("public_benefit_spend_eur"),
+            p6_flat.get("public_benefit_spend_eur"),
+            vfm.get("public_benefit_spend_eur"),
+            stages.get("public_benefit_spend_eur"),
+        )
+        admin_overhead = _pick_first_dec(
+            stichting_extra.get("admin_overhead_eur"),
+            p4_flat.get("admin_overhead_eur"),
+            p6_flat.get("admin_overhead_eur"),
+            vfm.get("admin_overhead_eur"),
+            stages.get("admin_overhead_eur"),
+        )
+        fundraising_cost = _pick_first_dec(
+            stichting_extra.get("fundraising_cost_eur"),
+            p4_flat.get("fundraising_cost_eur"),
+            p6_flat.get("fundraising_cost_eur"),
+            vfm.get("fundraising_cost_eur"),
+            stages.get("fundraising_cost_eur"),
+        )
+        total_budget = _pick_first_dec(
+            stichting_extra.get("total_budget_eur"),
+            p4_flat.get("total_budget_eur"),
+            p6_flat.get("total_budget_eur"),
+            vfm.get("total_budget_eur"),
+            stages.get("total_budget_eur"),
+        )
+        if total_budget is None and public_spend is not None and (admin_overhead is not None or fundraising_cost is not None):
+            total_budget = public_spend + (admin_overhead or Decimal("0")) + (fundraising_cost or Decimal("0"))
+        dividend_eur = _pick_first_dec(
+            stichting_extra.get("dividend_distribution_eur"),
+            p4_flat.get("dividend_distribution_eur"),
+            p6_flat.get("dividend_distribution_eur"),
+            stages.get("dividend_distribution_eur"),
+        )
+        distributes_dividends = bool(
+            stichting_extra.get("distributes_dividends")
+            or p4_flat.get("distributes_dividends")
+            or p6_flat.get("distributes_dividends")
+            or stages.get("distributes_dividends")
+            or (dividend_eur is not None and dividend_eur > 0)
+        )
+        has_anbi_calc = (
+            public_spend is not None and public_spend >= 0
+            and total_budget is not None and total_budget > 0
+        ) or (
+            (entity_track == "STICHTING" or legal_form in ("stichting", "stichting_anbi"))
+            and distributes_dividends
+        )
+
+        if has_anbi_calc:
+            with localcontext() as lctx:
+                lctx.prec = 28
+                raw_pb_pct = (
+                    (public_spend / total_budget) * Decimal("100")
+                    if (public_spend is not None and total_budget is not None and total_budget > 0)
+                    else None
+                )
+                pb_pct = (
+                    raw_pb_pct.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    if raw_pb_pct is not None
+                    else None
+                )
+                anbi_90_ok = bool(raw_pb_pct is not None and raw_pb_pct >= Decimal("90"))
+                anbi_ok = (raw_pb_pct is None or raw_pb_pct >= Decimal("90")) and not distributes_dividends
+                sev = "critical" if not anbi_ok else "info"
+                results.append(_formula_record(
+                    formula_id="FX_STICHTING_ANBI_ALLOCATION",
+                    title_nl="Stichting & ANBI >= 90% Algemeen-Nut Allocatie",
+                    title_en="Stichting & ANBI >= 90% Public-Benefit Allocation",
+                    source_ref="Art. 2:285 BW & Art. 5b AWR (ANBI)",
+                    expression_nl="Algemeen Nut% = (Algemeen-Nutbesteding / Totaalbudget) × 100 >= 90%; Uitkering = €0",
+                    expression_en="Public Benefit % = (Public-Benefit Spend / Total Budget) × 100 >= 90%; Dividend = €0",
+                    target_nodes=["P4:revenue-model", "P4:venture-financial-model", "P6:bd-s4-1"],
+                    inputs_used={
+                        "entity_track": entity_track or "STICHTING",
+                        "public_benefit_spend_eur": float(public_spend) if public_spend is not None else None,
+                        "total_budget_eur": float(total_budget) if total_budget is not None else None,
+                        "distributes_dividends": distributes_dividends,
+                    },
+                    result_value={
+                        "public_benefit_pct": float(pb_pct) if pb_pct is not None else None,
+                        "anbi_90_pct_compliant": anbi_90_ok,
+                        "zero_dividend_compliant": not distributes_dividends,
+                    },
+                    result_display_nl=(
+                        f"{float(pb_pct):.2f}% algemeen nut ({'ANBI-norm >=90% gehaald' if (anbi_90_ok and not distributes_dividends) else 'Niet-conform ANBI/2:285 BW'})"
+                        if pb_pct is not None
+                        else "Uitkeringsverbod Art. 2:285 BW geschonden"
+                    ),
+                    result_display_en=(
+                        f"{float(pb_pct):.2f}% public-benefit ({'ANBI >=90% compliant' if (anbi_90_ok and not distributes_dividends) else 'Non-compliant ANBI/2:285 BW'})"
+                        if pb_pct is not None
+                        else "Zero-dividend Art. 2:285 BW rule violated"
+                    ),
+                    recommendation_nl="Houd beheer- en wervingskosten onder 10% en voorkom elke winstuitkering." if not anbi_ok else "Allocatie voldoet aan de >=90% ANBI-bestedingsnorm.",
+                    recommendation_en="Keep admin/fundraising overhead under 10% and enforce zero profit distribution." if not anbi_ok else "Allocation satisfies the >=90% ANBI public-benefit threshold.",
+                    severity=sev,
+                ))
+        elif include_reality_formulas:
+            results.append(_formula_record(
+                formula_id="FX_STICHTING_ANBI_ALLOCATION",
+                status="insufficient_inputs",
+                title_nl="Stichting & ANBI >= 90% Algemeen-Nut Allocatie",
+                title_en="Stichting & ANBI >= 90% Public-Benefit Allocation",
+                source_ref="Art. 2:285 BW & Art. 5b AWR",
+                expression_nl="(Public-Benefit Spend / Total Budget) * 100 >= 90%",
+                expression_en="(Public-Benefit Spend / Total Budget) * 100 >= 90%",
+                target_nodes=["P4:revenue-model", "P6:bd-s4-1"],
+                inputs_used={},
+                missing_inputs=["public_benefit_spend_eur", "total_budget_eur"],
             ))
 
         return results

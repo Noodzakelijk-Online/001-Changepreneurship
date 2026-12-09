@@ -148,9 +148,9 @@ test('@critical Phase 2 reviews a strategic answer change before saving the phas
   expect((await saveChangedAnswer).status()).toBe(200)
 
   await page.getByRole('button', { name: 'What matters to you' }).click()
-  await expect(page.getByText('Rate the importance of these factors for your ideal business opportunity')).toBeVisible()
-  await page.getByRole('button', { name: /Next question/i }).click()
   await expect(page.getByText('Which sector family best fits your primary venture direction?')).toBeVisible()
+  await page.getByRole('button', { name: /Next question/i }).click()
+  await expect(page.getByText('Rate the importance of these factors for your ideal business opportunity')).toBeVisible()
   await page.getByRole('button', { name: /Next Section/i }).click()
   await expect(page.getByRole('heading', { name: 'Review your answers' })).toBeVisible()
 

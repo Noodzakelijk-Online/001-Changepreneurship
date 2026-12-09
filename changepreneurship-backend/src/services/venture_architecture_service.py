@@ -70,6 +70,33 @@ class VentureArchitectureService:
     # id, founder-facing name, domain, concise purpose, dependencies
     SPECS = VENTURE_COMPONENT_SPECS
 
+    CORE_WEDGE_COMPONENT_IDS = (
+        "founder_readiness",
+        "problem_opportunity",
+        "customer_system",
+        "value_proposition",
+        "assumptions_evidence",
+    )
+    VALIDATION_OFFER_COMPONENT_IDS = (
+        "venture_identity",
+        "purpose_mission_vision",
+        "goals_outcomes",
+        "market_demand",
+        "offering_portfolio",
+        "business_model",
+        "economic_model",
+        "brand_narrative",
+        "marketing_demand",
+        "channels_distribution",
+        "sales_operations",
+        "stakeholder_system",
+        "finance_capital",
+        "legal_compliance",
+    )
+    TIER_CORE_WEDGE = "core_wedge"
+    TIER_VALIDATION_OFFER = "validation_and_offer"
+    TIER_FULL_ARCHITECTURE = "full_architecture"
+
     COVERAGE_CHOICES = (
         ("active_internally", "Handled internally"),
         ("partner_provided", "Provided by a partner"),
@@ -110,8 +137,120 @@ class VentureArchitectureService:
         raise UnknownComponentError("Unknown venture component")
 
     @classmethod
-    def _component_public(cls, spec: Dict[str, Any], record: VentureComponentRecord | None = None) -> Dict[str, Any]:
-        result = {"id": spec["id"], "title": spec["title"], "phase": spec["domain"].replace("_", " ").title(), "outcome": spec["outcome"], "inputs": [{"key": key, "label": label, "required": required} for key, label, required in spec["inputs"]]}
+    def component_tier(cls, component_id: str) -> tuple[str, int]:
+        if component_id in cls.CORE_WEDGE_COMPONENT_IDS:
+            return cls.TIER_CORE_WEDGE, 1
+        if component_id in cls.VALIDATION_OFFER_COMPONENT_IDS:
+            return cls.TIER_VALIDATION_OFFER, 2
+        return cls.TIER_FULL_ARCHITECTURE, 3
+
+    @staticmethod
+    def _fresh_direct_behavioral_count(user_id: int) -> int:
+        from src.models.ecosystem import EvidenceLedgerEntry
+        from src.models.venture_record import EvidenceItem
+
+        now = datetime.utcnow()
+        valid_strengths = ("DIRECT", "BEHAVIORAL")
+        ledger_items = (
+            EvidenceLedgerEntry.query
+            .filter_by(user_id=user_id)
+            .filter(EvidenceLedgerEntry.strength.in_(valid_strengths))
+            .all()
+        )
+        fresh_ledger = sum(
+            1
+            for item in ledger_items
+            if not (getattr(item, "stale_at", None) and item.stale_at <= now)
+        )
+        record_items = (
+            EvidenceItem.query
+            .filter_by(user_id=user_id)
+            .filter(EvidenceItem.strength.in_(valid_strengths))
+            .all()
+        )
+        fresh_record = sum(
+            1
+            for item in record_items
+            if not (getattr(item, "stale_at", None) and item.stale_at <= now)
+        )
+        return fresh_ledger + fresh_record
+
+    @staticmethod
+    def _has_validated_phase(user_id: int) -> bool:
+        """Check canonical VALIDATED_COMPLETE status (never Assessment.is_completed / DRAFT_COMPLETE)."""
+        try:
+            from src.services.venture_state_service import VentureStateService
+            result = VentureStateService().compute_phase_gates_for_authorization(user_id)
+            phase_gates = result.get("phase_gates") if isinstance(result, dict) else None
+            if not isinstance(phase_gates, dict):
+                return False
+            return any(
+                isinstance(gate, dict) and gate.get("status") == "VALIDATED_COMPLETE"
+                for gate in phase_gates.values()
+            )
+        except Exception:
+            return False
+
+    @classmethod
+    def progressive_unlock_status(
+        cls,
+        user_id: int,
+        venture_id: int | None = None,
+        *,
+        founder_preview_override: bool | None = None,
+    ) -> Dict[str, Any]:
+        del venture_id  # Evidence ledger unlocks progressively at owner scope.
+        if founder_preview_override is None:
+            from src.models.onboarding import OnboardingSnapshot
+            snapshot = OnboardingSnapshot.query.filter_by(user_id=user_id).first()
+            raw = snapshot.raw_intake if snapshot and isinstance(snapshot.raw_intake, dict) else {}
+            founder_preview_override = bool(raw.get("founder_preview_override", False))
+
+        direct_behavioral_count = cls._fresh_direct_behavioral_count(user_id)
+        has_validated_phase = cls._has_validated_phase(user_id) if direct_behavioral_count >= 1 else False
+
+        unlocked_tiers = [cls.TIER_CORE_WEDGE]
+        if direct_behavioral_count >= 1:
+            unlocked_tiers.append(cls.TIER_VALIDATION_OFFER)
+        if direct_behavioral_count >= 2 or (direct_behavioral_count >= 1 and has_validated_phase):
+            if cls.TIER_VALIDATION_OFFER not in unlocked_tiers:
+                unlocked_tiers.append(cls.TIER_VALIDATION_OFFER)
+            unlocked_tiers.append(cls.TIER_FULL_ARCHITECTURE)
+
+        effective_tiers = (
+            [cls.TIER_CORE_WEDGE, cls.TIER_VALIDATION_OFFER, cls.TIER_FULL_ARCHITECTURE]
+            if founder_preview_override
+            else unlocked_tiers
+        )
+        unlocked_ids = [
+            spec[0]
+            for spec in cls.SPECS
+            if cls.component_tier(spec[0])[0] in effective_tiers
+        ]
+        locked_ids = [spec[0] for spec in cls.SPECS if spec[0] not in unlocked_ids]
+        return {
+            "unlocked_tiers": unlocked_tiers,
+            "effective_tiers": effective_tiers,
+            "unlocked_component_ids": unlocked_ids,
+            "locked_component_ids": locked_ids,
+            "direct_behavioral_evidence_count": direct_behavioral_count,
+            "founder_preview_override": bool(founder_preview_override),
+            "core_wedge_component_ids": list(cls.CORE_WEDGE_COMPONENT_IDS),
+        }
+
+    @classmethod
+    def _component_public(cls, spec: Dict[str, Any], record: VentureComponentRecord | None = None, *, unlocked_tiers: Iterable[str] | None = None) -> Dict[str, Any]:
+        tier_id, tier_order = cls.component_tier(spec["id"])
+        result = {
+            "id": spec["id"],
+            "title": spec["title"],
+            "phase": spec["domain"].replace("_", " ").title(),
+            "outcome": spec["outcome"],
+            "tier": tier_id,
+            "tier_order": tier_order,
+            "unlocked": True if unlocked_tiers is None else (tier_id in unlocked_tiers),
+            "inputs": [{"key": key, "label": label, "required": required} for key, label, required in spec["inputs"]],
+        }
         strategy_dependencies = None
         for field in result['inputs']:
             if spec['id'] == 'economic_model' and field['key'] in {entry[0] for entry in ECONOMIC_INPUTS}:
@@ -573,17 +712,76 @@ class VentureArchitectureService:
         return VentureKnowledgeCatalog.bind_evaluation('goals_outcomes', result)
 
     @classmethod
-    def catalogue(cls, user_id: int, venture_id: int | None = None) -> Dict[str, Any]:
+    def catalogue(
+        cls,
+        user_id: int,
+        venture_id: int | None = None,
+        *,
+        progressive: bool = False,
+        founder_preview_override: bool | None = None,
+    ) -> Dict[str, Any]:
         venture_id = cls._resolve_owned_venture(user_id, venture_id)
         records = cls._ensure_records(user_id, venture_id)
         # A catalogue visit initializes the living venture architecture.  This
         # must survive the request teardown even before a founder composes the
         # first component.
         db.session.commit()
+        unlock_status = cls.progressive_unlock_status(
+            user_id,
+            venture_id,
+            founder_preview_override=founder_preview_override,
+        )
+        effective_tiers = set(unlock_status["effective_tiers"])
         by_id = {record.component_id: record for record in records}
-        components = [cls._component_public(cls._spec(spec[0]), by_id[spec[0]]) for spec in cls.SPECS]
+        specs_to_project = (
+            [spec for spec in cls.SPECS if cls.component_tier(spec[0])[0] in effective_tiers]
+            if progressive
+            else cls.SPECS
+        )
+        components = [
+            cls._component_public(
+                cls._spec(spec[0]),
+                by_id[spec[0]],
+                unlocked_tiers=effective_tiers,
+            )
+            for spec in specs_to_project
+        ]
         active = [record for record in records if record.applicability not in {"unknown", "planned", "deliberately_deferred", "not_applicable"}]
-        return {"components": components, "coverage_choices": [{"value": key, "label": label} for key, label in cls.COVERAGE_CHOICES], "summary": {"total": len(components), "active": len(active), "needs_definition": len([record for record in records if record.maturity_level == "unknown" and record.applicability != "not_applicable"]), "next_focus": cls._next_focus(records)}, "operating_principle": "Changepreneurship connects the relevant business methods in the background, so you can focus on the venture decision, evidence and next action."}
+        return {
+            "components": components,
+            "coverage_choices": [{"value": key, "label": label} for key, label in cls.COVERAGE_CHOICES],
+            "summary": {
+                "total": len(components),
+                "catalog_total": len(cls.SPECS),
+                "active": len(active),
+                "needs_definition": len([record for record in records if record.maturity_level == "unknown" and record.applicability != "not_applicable"]),
+                "next_focus": cls._next_focus(records),
+                "progressive_filtered": progressive,
+                "unlocked_tiers": unlock_status["unlocked_tiers"],
+                "effective_tiers": unlock_status["effective_tiers"],
+                "core_wedge_count": len(cls.CORE_WEDGE_COMPONENT_IDS),
+                "unlocked_count": len(unlock_status["unlocked_component_ids"]),
+                "locked_count": len(unlock_status["locked_component_ids"]),
+                "direct_behavioral_evidence_count": unlock_status["direct_behavioral_evidence_count"],
+                "founder_preview_override": unlock_status["founder_preview_override"],
+            },
+            "operating_principle": "Changepreneurship connects the relevant business methods in the background, so you can focus on the venture decision, evidence and next action.",
+        }
+
+    @classmethod
+    def progressive_catalogue(
+        cls,
+        user_id: int,
+        venture_id: int | None = None,
+        *,
+        founder_preview_override: bool | None = None,
+    ) -> Dict[str, Any]:
+        return cls.catalogue(
+            user_id,
+            venture_id,
+            progressive=True,
+            founder_preview_override=founder_preview_override,
+        )
 
     @classmethod
     def history(cls, user_id: int, component_id: str, venture_id=None) -> Dict[str, Any]:

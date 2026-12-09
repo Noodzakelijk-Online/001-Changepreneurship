@@ -183,9 +183,13 @@ class VentureStateService:
         # Venture mode
         venture_mode = self._determine_venture_mode(phase_gates, blockers, user_id, venture_id)
 
+        # M1-4 / M1-3: Deterministic live math & contradiction reality checks (0 credits)
+        reality_checks = self._compute_reality_checks(user_id, venture_id)
+
         # Next required action
         next_action = self._compute_next_action(
-            user_id, phase_gates, blockers, evidence_summary, current_phase_num
+            user_id, phase_gates, blockers, evidence_summary, current_phase_num,
+            reality_checks=reality_checks,
         )
         next_action = self._apply_founder_matrix_to_next_action(next_action, founder_matrix)
 
@@ -274,6 +278,7 @@ class VentureStateService:
             'validated_phases': validated_complete_phases,
             'draft_phases': draft_complete_phases,
             'evidence_total': evidence_summary.get('total', 0),
+            'reality_blocking': reality_checks.get('blocking_count', 0),
             'computed_at': datetime.utcnow().strftime('%Y-%m-%dT%H:%M'),
         }, sort_keys=True)
         source_version = {
@@ -284,7 +289,8 @@ class VentureStateService:
 
         # T7: Enrich deliverables with stale_reasons and state version
         enriched_deliverables = self._enrich_deliverables(
-            deliverables, phase_gates, evidence_summary, source_version, user_id
+            deliverables, phase_gates, evidence_summary, source_version, user_id,
+            reality_checks=reality_checks,
         )
 
         not_ready_for = self._compute_not_ready_for(
@@ -293,6 +299,7 @@ class VentureStateService:
             evidence_summary=evidence_summary,
             current_phase_num=current_phase_num,
             founder_matrix=founder_matrix,
+            reality_checks=reality_checks,
         )
 
         return {
@@ -305,6 +312,7 @@ class VentureStateService:
             'user_type': user_type,
             'founder_matrix': founder_matrix,  # P7-1
             'founder_matrix_source': 'venture_state',
+            'reality_checks': reality_checks,
             # T2: canonical split — never ambiguous
             'validated_complete_phases': validated_complete_phases,
             'draft_complete_phases': draft_complete_phases,
@@ -863,6 +871,7 @@ class VentureStateService:
         evidence_summary: Dict[str, Any],
         source_version: Dict[str, Any],
         user_id: int,
+        reality_checks: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         T7: Enrich each deliverable with stale metadata so the frontend
@@ -904,6 +913,14 @@ class VentureStateService:
 
         from src.services.deliverable_enrichment_service import normalize_deliverable_status
 
+        reality_blocked = bool(
+            isinstance(reality_checks, dict)
+            and (
+                reality_checks.get('launch_ready_blocked')
+                or int(reality_checks.get('blocking_count') or 0) > 0
+            )
+        )
+
         enriched = {}
         for dk, dv in deliverables.items():
             entry = dict(dv)
@@ -939,10 +956,17 @@ class VentureStateService:
                 status == 'APPROVED'
                 and gate_status == 'VALIDATED_COMPLETE'
             )
-            external_ready = external_candidate and review_available and not review_blocked
+            external_ready = (
+                external_candidate
+                and review_available
+                and not review_blocked
+                and not reality_blocked
+            )
             if external_ready:
                 status = 'EXTERNAL_READY'
             elif external_candidate and review_blocked:
+                status = 'BLOCKED'
+            elif external_candidate and reality_blocked:
                 status = 'BLOCKED'
             elif external_candidate and not review_available:
                 status = 'NEEDS_REVIEW'
@@ -950,6 +974,7 @@ class VentureStateService:
             entry['effective_status'] = status
             entry['external_ready'] = external_ready
             entry['professional_review_blocked'] = review_blocked or not review_available
+            entry['reality_check_blocked'] = reality_blocked
             enriched[dk] = entry
         return enriched
 
@@ -1013,6 +1038,41 @@ class VentureStateService:
     # ------------------------------------------------------------------
     # Founder matrix + canonical safety warnings
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _compute_reality_checks(
+        user_id: int,
+        venture_id: Optional[int],
+    ) -> Dict[str, Any]:
+        """Run deterministic RealityCheckEngine without raising or mutating DB."""
+        fallback = {
+            'status': 'insufficient_inputs',
+            'blocking_count': 0,
+            'warning_count': 0,
+            'checks': [],
+            'formulas': [],
+            'contradictions': [],
+            'metrics': {},
+            'launch_ready_blocked': False,
+            'entity_track': 'COMMERCIAL',
+            'credit_cost': 0,
+        }
+        try:
+            from flask import has_app_context
+            if not has_app_context():
+                return fallback
+            from src.services.reality_check_engine import RealityCheckEngine
+            result = RealityCheckEngine().evaluate(user_id, venture_id=venture_id)
+            if isinstance(result, dict):
+                return result
+            return fallback
+        except Exception as exc:
+            logger.warning(
+                '[VentureState] reality checks skipped user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
+            return fallback
 
     @staticmethod
     def _compute_founder_matrix(user_id: int) -> Dict[str, Any]:
@@ -1103,6 +1163,7 @@ class VentureStateService:
         evidence_summary: Dict[str, Any],
         current_phase_num: int,
         founder_matrix: Optional[Dict[str, Any]],
+        reality_checks: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Canonical do-not-do list. All surfaces should render this list instead
@@ -1241,6 +1302,20 @@ class VentureStateService:
                 'referral_url': '/get-professional-help?type=REGULATORY',
             })
 
+        if isinstance(reality_checks, dict) and (
+            reality_checks.get('launch_ready_blocked')
+            or int(reality_checks.get('blocking_count') or 0) > 0
+        ):
+            blocking_cnt = int(reality_checks.get('blocking_count') or 0)
+            add(
+                'REALITY_CHECK_BLOCKERS_ACTIVE',
+                'launch_handover',
+                'HIGH',
+                f'{blocking_cnt} critical math or assumption reality-check error(s) block launch readiness and external sharing.',
+                ['reality_checks'],
+                'Resolve all critical reality-check blockers across unit economics, runway, market sizing, or ANBI allocation.',
+            )
+
         return warnings
 
     # ------------------------------------------------------------------
@@ -1254,6 +1329,7 @@ class VentureStateService:
         blockers: List[Dict[str, Any]],
         evidence_summary: Dict[str, Any],
         current_phase_num: int,
+        reality_checks: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
         """
         Returns the single highest-priority action the user should take now.
@@ -1424,6 +1500,7 @@ class VentureStateService:
                     'evidence_summary': evidence_summary,
                     'stale_evidence': [],
                     'founder_matrix': {},  # not yet computed at this call site — PJDS will tolerate {}
+                    'reality_checks': reality_checks or {},
                 }
                 pj = PostJourneyDecisionService().compute(user_id, state=_minimal_state)
                 nra = pj.get('next_responsible_action', {})
@@ -1768,6 +1845,18 @@ class VentureStateService:
                 },
             },
             'founder_matrix_source': 'venture_state',
+            'reality_checks': {
+                'status': 'insufficient_inputs',
+                'blocking_count': 0,
+                'warning_count': 0,
+                'checks': [],
+                'formulas': [],
+                'contradictions': [],
+                'metrics': {},
+                'launch_ready_blocked': False,
+                'entity_track': 'COMMERCIAL',
+                'credit_cost': 0,
+            },
             'validated_complete_phases': [],
             'draft_complete_phases': [],
             'completed_phases': [],  # legacy compat — only VALIDATED

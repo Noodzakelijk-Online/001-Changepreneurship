@@ -289,6 +289,14 @@ class PostJourneyDecisionService:
         phase_gates = state.get('phase_gates', {})
         blockers    = state.get('blockers', [])
         founder_matrix = state.get('founder_matrix', {})
+        reality_checks = state.get('reality_checks') or {}
+        reality_blocked = bool(
+            isinstance(reality_checks, dict)
+            and (
+                reality_checks.get('launch_ready_blocked')
+                or int(reality_checks.get('blocking_count') or 0) > 0
+            )
+        )
 
         # Guard: only run if all 7 phases are VALIDATED_COMPLETE
         validated_count = sum(
@@ -300,6 +308,12 @@ class PostJourneyDecisionService:
                 'journey_stage': 'IN_PROGRESS',
                 'graduation_status': None,
                 'validated_count': validated_count,
+                'reality_checks': {
+                    'status': reality_checks.get('status', 'insufficient_inputs'),
+                    'blocking_count': int(reality_checks.get('blocking_count') or 0),
+                    'warning_count': int(reality_checks.get('warning_count') or 0),
+                    'launch_ready_blocked': reality_blocked,
+                },
                 'message': f'Journey in progress ({validated_count}/7 phases validated).',
             }
 
@@ -341,12 +355,24 @@ class PostJourneyDecisionService:
                     ev = state.get('evidence_summary') or {}
                     direct_behavioral = (ev.get('direct_count') or 0) + (ev.get('behavioral_count') or 0)
                     scale_score = phase7_report.get('scale_score') or 0
-                    if direct_behavioral < 3 or scale_score < 70:
+                    if direct_behavioral < 3 or scale_score < 70 or reality_blocked:
                         graduation_status = 'GRADUATED_FUNDING_PREP_REQUIRED'
                         mode_reason = (
-                            'Phase 7 points toward funding, but evidence strength or scale readiness '
+                            'Critical math/assumption reality checks must be resolved before external funding outreach.'
+                            if reality_blocked
+                            else 'Phase 7 points toward funding, but evidence strength or scale readiness '
                             'is not yet sufficient for responsible external outreach.'
                         )
+                elif reality_blocked and graduation_status in (
+                    'GRADUATED_READY_TO_OPERATE',
+                    'GRADUATED_STABLE_SMALL_VENTURE',
+                ):
+                    graduation_status = 'GRADUATED_FIX_OPERATIONS_FIRST'
+                    blocking_cnt = int(reality_checks.get('blocking_count') or 0)
+                    mode_reason = (
+                        f'{blocking_cnt} critical reality-check blocker(s) detected across unit economics, '
+                        'runway, market sizing, or stichting/ANBI rules. Resolve these before launch handover.'
+                    )
 
         mode_info = _STATUS_TO_MODE.get(graduation_status, _STATUS_TO_MODE['GRADUATED_READY_TO_OPERATE'])
         next_action_template = _STATUS_TO_NEXT_ACTION.get(
@@ -368,6 +394,7 @@ class PostJourneyDecisionService:
         deliverable_basis = self._build_deliverable_basis(state)
         readiness = self._build_readiness(graduation_status, state, phase7_report, hard_blockers)
         roadmap = self._build_roadmap(user_id, mode_info['mode_id'], state, phase7_report)
+        launch_readiness = self._evaluate_launch_readiness(user_id, state, reality_checks)
 
         return {
             'journey_stage':         'POST_JOURNEY',
@@ -389,6 +416,13 @@ class PostJourneyDecisionService:
             'risk_basis':            risk_basis,
             'deliverable_basis':     deliverable_basis,
             'readiness':             readiness,
+            'launch_readiness':      launch_readiness,
+            'reality_checks':        launch_readiness.get('reality_checks_summary') or {
+                'status': reality_checks.get('status', 'insufficient_inputs'),
+                'blocking_count': int(reality_checks.get('blocking_count') or 0),
+                'warning_count': int(reality_checks.get('warning_count') or 0),
+                'launch_ready_blocked': reality_blocked,
+            },
             'validated_count':       validated_count,
             'source_version': {
                 'schema_version': 'post_journey_decision_v1',
@@ -547,6 +581,11 @@ class PostJourneyDecisionService:
             risks.append("Operational weaknesses detected — scaling now risks delivery failure")
         if graduation_status == 'GRADUATED_READY_TO_SEEK_FUNDING':
             risks.append("Funding readiness must be verified — do not approach investors without a readiness check")
+        rc = state.get('reality_checks') or {}
+        if isinstance(rc, dict) and (rc.get('launch_ready_blocked') or int(rc.get('blocking_count') or 0) > 0):
+            risks.append(
+                f"{int(rc.get('blocking_count') or 0)} critical reality-check error(s) block launch readiness and external sharing"
+            )
         return risks
 
     def _build_deliverable_basis(self, state: Dict[str, Any]) -> list:
@@ -575,16 +614,27 @@ class PostJourneyDecisionService:
         behavioral = evidence.get('behavioral_count', 0) or 0
         stale = state.get('stale_evidence') or []
         scale_score = (phase7_report or {}).get('scale_score') or 0
+        rc = state.get('reality_checks') or {}
+        reality_blocked = bool(
+            isinstance(rc, dict)
+            and (rc.get('launch_ready_blocked') or int(rc.get('blocking_count') or 0) > 0)
+        )
 
-        operations = 'BLOCKED' if hard_blockers else ('READY' if scale_score >= 60 else 'WATCH')
-        growth = 'READY' if scale_score >= 75 and not stale else ('WATCH' if scale_score >= 55 else 'NEEDS_REVIEW')
+        operations = 'BLOCKED' if (hard_blockers or reality_blocked) else ('READY' if scale_score >= 60 else 'WATCH')
+        growth = 'READY' if scale_score >= 75 and not stale and not reality_blocked else ('WATCH' if scale_score >= 55 else 'NEEDS_REVIEW')
         funding = 'READY' if (
             graduation_status == 'GRADUATED_READY_TO_SEEK_FUNDING'
             and direct + behavioral >= 3
             and scale_score >= 70
             and not hard_blockers
+            and not reality_blocked
         ) else 'NEEDS_REVIEW'
-        export = 'EXTERNAL_READY' if direct + behavioral >= 3 and not stale and not hard_blockers else 'INTERNAL_ONLY'
+        export = 'EXTERNAL_READY' if (
+            direct + behavioral >= 3
+            and not stale
+            and not hard_blockers
+            and not reality_blocked
+        ) else 'INTERNAL_ONLY'
 
         return {
             'operations': operations,
@@ -592,6 +642,32 @@ class PostJourneyDecisionService:
             'funding': funding,
             'export': export,
         }
+
+    @staticmethod
+    def _evaluate_launch_readiness(
+        user_id: int,
+        state: Dict[str, Any],
+        reality_checks: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        try:
+            from src.services.launch_handover_service import LaunchHandoverService
+            return LaunchHandoverService().evaluate_launch_readiness(
+                user_id,
+                state=state,
+                reality_checks=reality_checks if reality_checks else None,
+            )
+        except Exception as exc:
+            logger.warning(
+                '[PostJourneyDecision] launch readiness check failed user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
+            return {
+                'status': 'BLOCKED',
+                'launch_ready': False,
+                'missing_requirements': [],
+                'credit_cost': 0,
+            }
 
     def _build_roadmap(
         self,
@@ -679,6 +755,12 @@ class PostJourneyDecisionService:
                 'growth': 'NEEDS_REVIEW',
                 'funding': 'NEEDS_REVIEW',
                 'export': 'INTERNAL_ONLY',
+            },
+            'launch_readiness': {
+                'status': 'BLOCKED',
+                'launch_ready': False,
+                'missing_requirements': [],
+                'credit_cost': 0,
             },
             'validated_count': 7,
             'source_version': {'schema_version': 'post_journey_decision_v1'},

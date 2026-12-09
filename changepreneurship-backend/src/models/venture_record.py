@@ -33,6 +33,18 @@ VENTURE_TYPE_LOCAL = 'LOCAL'
 VENTURE_TYPE_DEEPTECH = 'DEEPTECH'
 VENTURE_TYPE_HYBRID = 'HYBRID'
 
+ENTITY_TRACK_COMMERCIAL = 'COMMERCIAL'
+ENTITY_TRACK_STICHTING = 'STICHTING'
+ENTITY_TRACK_CHOICES = (ENTITY_TRACK_COMMERCIAL, ENTITY_TRACK_STICHTING)
+
+LEGAL_FORM_CHOICES = (
+    'eenmanszaak',
+    'bv',
+    'vof',
+    'stichting',
+    'stichting_anbi',
+)
+
 # Evidence strength hierarchy ΓÇö index = numeric weight (higher is stronger)
 EVIDENCE_STRENGTH_ORDER = [
     'BELIEF',       # 0 ΓÇö user belief only
@@ -76,6 +88,8 @@ class VentureRecord(db.Model):
 
     # Typing
     venture_type = db.Column(db.String(20))
+    entity_track = db.Column(db.String(20), nullable=True)
+    legal_form = db.Column(db.String(30), nullable=True)
     sector = db.Column(db.String(80), nullable=True)
     founder_motivation_summary = db.Column(db.Text)
 
@@ -166,6 +180,8 @@ class VentureRecord(db.Model):
             'target_user_hypothesis': self.target_user_hypothesis,
             'value_proposition': self.value_proposition,
             'venture_type': self.venture_type,
+            'entity_track': self.entity_track,
+            'legal_form': self.legal_form,
             'sector': self.sector,
             'founder_motivation_summary': self.founder_motivation_summary,
             'assumptions': self.assumptions or [],

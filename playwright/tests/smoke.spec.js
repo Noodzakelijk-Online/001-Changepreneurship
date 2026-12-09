@@ -163,8 +163,9 @@ test('@smoke [sidebar] click My journey → navigate to /assessment', async ({ p
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'My journey', exact: true }).click()
   await page.waitForURL(/\/assessment/, { timeout: 8_000 })
   await expect(page).toHaveURL(/\/assessment/)
-  // Assessment picker should have at least one phase card
-  await expect(page.locator('.cp-journey-roadmap > li')).toHaveCount(7, { timeout: 8_000 })
+  // Assessment picker should include Step 0 and all 7 phases
+  await expect(page.locator('.cp-journey-roadmap > li')).toHaveCount(8, { timeout: 8_000 })
+  await expect(page.locator('[data-testid="roadmap-step-0"]')).toBeVisible()
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -331,14 +332,20 @@ test('@smoke [gate] demo_full user — phase 4 NOT locked', async ({ page }) => 
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
-// JOURNEY 9 — Light, guided design on authenticated pages
+// JOURNEY 9 — Obsidian Navy default and Light, guided design on authenticated pages
 // ─────────────────────────────────────────────────────────────────────────────
-test('@smoke [design] authenticated app uses the light navy and teal design', async ({ page }) => {
+test('@smoke [design] authenticated app uses Obsidian Navy default and supports the light navy and teal design', async ({ page }) => {
   await login(page)
-  await expect(page.locator('.cp-app-shell')).toHaveCSS('background-color', 'rgb(245, 247, 249)')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'obsidian')
+  await expect(page.locator('.cp-app-shell')).toHaveCSS('background-color', 'rgb(6, 10, 19)')
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
-  await expect(navigation).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   await expect(navigation.getByRole('link', { name: 'Overview', exact: true })).toBeVisible()
+  await expect(page.locator('.cp-next-step').first()).toBeVisible()
+
+  await page.getByRole('button', { name: 'Switch to Light mode' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect(page.locator('.cp-app-shell')).toHaveCSS('background-color', 'rgb(245, 247, 249)')
+  await expect(navigation).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   await expect(page.locator('.cp-next-step').first()).toHaveCSS('background-color', 'rgb(21, 49, 60)')
 })
 
@@ -388,16 +395,16 @@ test('@smoke [pages] account settings renders without 404', async ({ page }) => 
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
-// JOURNEY 12 — Assessment picker shows all 7 phases
+// JOURNEY 12 — Assessment picker shows Step 0 and all 7 phases
 // ─────────────────────────────────────────────────────────────────────────────
-test('@smoke [assessment] picker shows all 7 phases', async ({ page }) => {
+test('@smoke [assessment] picker shows Step 0 and all 7 phases', async ({ page }) => {
   await login(page)
   await page.goto('/assessment')
   await page.waitForTimeout(2_000)
 
-  // Seven real stages stay visible; only the founder-facing names changed.
-  await expect(page.locator('.cp-journey-roadmap > li')).toHaveCount(7)
-  const phaseNames = ['Your starting point', 'Your idea', 'Your market', 'Your business', 'Your concept', 'Your growth', 'Your real-world test']
+  // Step 0 (Founder readiness) + seven real stages are visible.
+  await expect(page.locator('.cp-journey-roadmap > li')).toHaveCount(8)
+  const phaseNames = ['Founder readiness', 'Your starting point', 'Your idea', 'Your market', 'Your business', 'Your concept', 'Your growth', 'Your real-world test']
   for (const name of phaseNames) {
     await expect(page.locator('.cp-journey-roadmap').getByText(name, { exact: true })).toBeVisible({ timeout: 5_000 })
   }

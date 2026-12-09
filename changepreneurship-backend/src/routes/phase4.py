@@ -410,15 +410,6 @@ def submit_phase4():
         record.updated_at = datetime.utcnow()
 
     db.session.commit()
-    try:
-        from src.services.knowledge_graph_engine import KnowledgeGraphEngine
-        KnowledgeGraphEngine().record_phase_save_watermarks(
-            user.id,
-            'business_pillars',
-            venture_id=venture.id if venture else None,
-        )
-    except Exception:
-        pass
 
     # --- Action Loop: auto-create follow-on action for Phase 4 ---
     try:
@@ -538,6 +529,16 @@ def submit_phase4():
             user.id,
             type(exc).__name__,
         )
+
+    try:
+        from src.services.knowledge_graph_engine import KnowledgeGraphEngine
+        KnowledgeGraphEngine().record_phase_save_watermarks(
+            user.id,
+            'business_pillars',
+            venture_id=venture.id if venture else None,
+        )
+    except Exception:
+        pass
 
     try:
         from src.routes.venture_state import trigger_state_refresh
