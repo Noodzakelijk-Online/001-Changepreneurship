@@ -4,7 +4,7 @@ RUN apk add --no-cache \
     clamav-daemon=1.4.7-r0 \
     clamav-clamdscan=1.4.7-r0 \
     freshclam=1.4.7-r0 \
-    libxml2=2.13.9-r3
+    libxml2=2.13.9-r5
 
 # Retain ownership of the existing scanner database volume.
 RUN addgroup -g 1000 scanner && \

@@ -26,3 +26,6 @@ cd4e50602ca599f167bf0d6299b3521a86d8e456:.github/workflows/ci.yml:generic-api-ke
 cd4e50602ca599f167bf0d6299b3521a86d8e456:.github/workflows/ci.yml:generic-api-key:76
 cd4e50602ca599f167bf0d6299b3521a86d8e456:changepreneurship-backend/tests/test_deployment_config.py:generic-api-key:59
 cd4e50602ca599f167bf0d6299b3521a86d8e456:changepreneurship-backend/tests/test_production_config.py:generic-api-key:11
+# Historical spec-audit SHA-256 file checksums (deleted file; not API keys).
+5fefc7a3fae0f14830f13cba5503227288e9711a:docs/evidence/spec-audit/2026-11-05/source_manifest.json:generic-api-key:9
+5fefc7a3fae0f14830f13cba5503227288e9711a:docs/evidence/spec-audit/2026-11-05/source_manifest.json:generic-api-key:14

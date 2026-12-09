@@ -103,4 +103,4 @@ Run the smallest relevant checks during development. Before requesting review, r
 
 GitHub branch-protection enforcement is managed separately from this document; this contribution policy does not itself prove that direct pushes are blocked. The PR checklist is a review aid and does not replace required repository rules.
 
-By submitting a contribution, you agree that it is offered under the repository's GNU Affero General Public License v3.0, subject to the license terms and any applicable contributor agreement.
+By submitting a contribution, you agree that it is governed by the repository's root `LICENSE` ("Proprietary material — all rights reserved") and any applicable contributor or rights-holder agreement, and that no general permission or license is granted except as explicitly authorized in writing by the applicable rights holder or permitted by applicable law.

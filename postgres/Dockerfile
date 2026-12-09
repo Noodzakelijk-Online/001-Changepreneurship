@@ -2,7 +2,7 @@ FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0
 
 RUN apk add --no-cache \
         bash tzdata zstd icu-data-full nss_wrapper su-exec \
-        libxml2=2.13.9-r3 postgresql18=18.7-r0 postgresql18-client=18.7-r0 \
+        libxml2=2.13.9-r5 postgresql18=18.7-r0 postgresql18-client=18.7-r0 \
         postgresql18-contrib=18.7-r0 postgresql18-jit=18.7-r0 postgresql18-contrib-jit=18.7-r0
 
 ENV LANG=en_US.utf8
