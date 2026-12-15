@@ -58,6 +58,14 @@
       "notice_file": "notices/rolldown-1.2.14.LICENSE",
       "source": "https://github.com/rolldown/rolldown/blob/v1.2.14/LICENSE"
     },
+    "npm:@rolldown/binding-*@1.5.0": {
+      "notice_file": "notices/rolldown-1.5.0.LICENSE",
+      "source": "https://github.com/rolldown/rolldown/blob/v1.5.0/LICENSE"
+    },
+    "npm:@tailwindcss/oxide-*@4.3.5": {
+      "notice_file": "notices/tailwindcss-oxide-4.3.5.LICENSE",
+      "source": "https://github.com/tailwindlabs/tailwindcss/blob/v4.3.5/LICENSE"
+    },
     "npm:@rollup/rollup-*@4.59.0": {
       "notice_file": "notices/rollup-4.59.0.LICENSE.md",
       "source": "https://github.com/rollup/rollup/blob/v4.59.0/LICENSE.md"
@@ -98,6 +106,14 @@
       "notice_file": "notices/psycopg-3.3.6.NOTICES",
       "source": "https://github.com/psycopg/psycopg/blob/3.3.6/LICENSE.txt"
     },
+    "python:psycopg@3.3.10": {
+      "notice_file": "notices/psycopg-3.3.6.NOTICES",
+      "source": "https://github.com/psycopg/psycopg/blob/3.3.10/LICENSE.txt"
+    },
+    "python:psycopg-binary@3.3.10": {
+      "notice_file": "notices/psycopg-3.3.6.NOTICES",
+      "source": "https://github.com/psycopg/psycopg/blob/3.3.10/LICENSE.txt"
+    },
     "python:psycopg2-binary@2.9.13": {
       "notice_file": "notices/psycopg2-binary-2.9.13.NOTICES",
       "source": "https://github.com/psycopg/psycopg2/blob/2.9.13/LICENSE"
@@ -105,6 +121,10 @@
     "python:pyphen@0.18.1": {
       "notice_file": "notices/pyphen-0.18.1.NOTICES",
       "source": "https://github.com/Kozea/Pyphen/tree/0.18.1"
+    },
+    "python:pyphen@0.19.0": {
+      "notice_file": "notices/pyphen-0.18.1.NOTICES",
+      "source": "https://github.com/Kozea/Pyphen/tree/0.19.0"
     }
   },
   "package_license_overrides": {
@@ -128,6 +148,11 @@
       "license": "LGPL-2.1-or-later AND LicenseRef-Pyphen-0.18.1-Dictionary-Notices",
       "source": "https://github.com/Kozea/Pyphen/blob/0.18.1/LICENSE",
       "reason": "Select LGPL-2.1-or-later only for code from its explicit tri-license. Dictionary assets retain separate terms, represented by the exact-version LicenseRef, not by a false universal LGPL/MPL classification. All four declared license files and 33 dictionary README notices were verified against the release and are retained verbatim in the notice override."
+    },
+    "python:pyphen@0.19.0": {
+      "license": "LGPL-2.1-or-later AND LicenseRef-Pyphen-0.19.0-Dictionary-Notices",
+      "source": "https://github.com/Kozea/Pyphen/blob/0.19.0/LICENSE",
+      "reason": "Select LGPL-2.1-or-later only for code from its explicit tri-license. Dictionary assets retain separate terms, represented by the exact-version LicenseRef, not by a false universal LGPL/MPL classification."
     }
   },
   "reviewed_exceptions": {
@@ -159,9 +184,21 @@
       "license": "LicenseRef-psycopg2-LGPL-with-exceptions",
       "decision": "2026-10-20 Robert approved this exact-version refresh after wheel/release LICENSE verification. Select LGPL v3, retain the original OpenSSL exception, file-scoped alternatives and full LGPL/GPL texts, plus corresponding-source/relinking and bundled-library obligations. No legal certification or blanket approval."
     },
+    "python:psycopg@3.3.10": {
+      "license": "LGPL-3.0-only",
+      "decision": "2026-12-15 exact-version refresh after verifying LGPL v3 LICENSE.txt on release tag 3.3.10. Retain the full LGPL/GPL v3 notices and corresponding-source, replacement/relinking and applicable installation obligations for the unmodified dynamically imported driver; no legal certification or blanket LGPL approval."
+    },
+    "python:psycopg-binary@3.3.10": {
+      "license": "LGPL-3.0-only",
+      "decision": "2026-12-15 exact-version refresh after verifying LGPL v3 LICENSE.txt on release tag 3.3.10. Preserve the unmodified binary wheel's notices and upstream source availability, LGPL/GPL v3 texts, replacement/relinking and applicable installation obligations. No legal certification or blanket LGPL approval."
+    },
     "python:pyphen@0.18.1": {
       "license": "LGPL-2.1-or-later AND LicenseRef-Pyphen-0.18.1-Dictionary-Notices",
       "decision": "2026-10-20 Robert approved this exact unmodified-wheel technical exception after source verification. Select LGPL-2.1-or-later for code only; preserve and obey the separate dictionary license/attribution/share-alike/source terms, all 37 retained license/README texts and inline dictionary notices. This does not relicense dictionaries, globally allow GPL/unknown licenses or certify legal compatibility."
+    },
+    "python:pyphen@0.19.0": {
+      "license": "LGPL-2.1-or-later AND LicenseRef-Pyphen-0.19.0-Dictionary-Notices",
+      "decision": "2026-12-15 exact-version refresh after verifying upstream tri-license on release tag 0.19.0. Select LGPL-2.1-or-later for code only; preserve and obey the separate dictionary license/attribution/share-alike/source terms and retained notices. This does not relicense dictionaries, globally allow GPL/unknown licenses or certify legal compatibility."
     }
   }
 }
