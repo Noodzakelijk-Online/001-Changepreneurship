@@ -107,8 +107,8 @@ def assert_closed(state):
 
 
 def test_real_sdk_versions_and_http_families_are_distinct():
-    assert version("openai") == "3.35.1"
-    assert version("anthropic") == "1.15.0"
+    assert version("openai") == "3.69.1"
+    assert version("anthropic") == "2.21.0"
     assert version("groq") == "1.7.0"
     assert httpx.Client is not httpx2.Client
     assert httpx.Request is not httpx2.Request

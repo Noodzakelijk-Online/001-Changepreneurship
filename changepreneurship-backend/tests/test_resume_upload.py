@@ -240,7 +240,7 @@ def test_pdf_font_mapping_expansion_is_bounded_before_large_string_allocation():
     with pytest.raises(ResumeFileTooLarge, match='Extracted resume text exceeds'):
         with _bounded_pdf_decode_context(1_000, max_text_chars=16):
             TextExtraction._handle_tj(
-                object(),
+                SimpleNamespace(char_spacing=0.0, word_spacing=0.0, char_scale=1.0, output=''),
                 '',
                 [ByteStringObject(b'\x01')],
                 [1, 0, 0, 1, 0, 0],

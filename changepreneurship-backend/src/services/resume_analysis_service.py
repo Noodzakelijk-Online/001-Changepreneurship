@@ -285,7 +285,17 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
                     width_cache[character] = width
             return widths
 
-        def guarded_get_text_operands(operands, cm_matrix, tm_matrix, font, orientations):
+        def guarded_get_text_operands(
+            operands,
+            cm_matrix,
+            tm_matrix,
+            font,
+            orientations,
+            font_size=1.0,
+            character_spacing=0.0,
+            word_spacing=0.0,
+            horizontal_scaling=1.0,
+        ):
             """Bound font decoding before pypdf allocates mapped text."""
             matrix = _text_extraction.mult(tm_matrix, cm_matrix)
             if _text_extraction.orient(matrix) not in orientations or not operands:
