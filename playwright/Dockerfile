@@ -1,14 +1,14 @@
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS node-distribution
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS node-distribution
 
 ARG TARGETARCH
 RUN set -eu; \
     case "$TARGETARCH" in \
-        amd64) platform=linux-x64; node_sha=518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778 ;; \
-        arm64) platform=linux-arm64; node_sha=80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d ;; \
+        amd64) platform=linux-x64; node_sha=a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0 ;; \
+        arm64) platform=linux-arm64; node_sha=7fee839b2ac4e5f1ed4cf56c2e484b317e9ca8e06b7829fa10ba465a98251e67 ;; \
         *) echo "Unsupported Node.js platform: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    archive="node-v26.13.1-$platform"; \
-    wget -q -O /tmp/node.tgz "https://nodejs.org/dist/v26.13.1/$archive.tar.gz"; \
+    archive="node-v26.15.0-$platform"; \
+    wget -q -O /tmp/node.tgz "https://nodejs.org/dist/v26.15.0/$archive.tar.gz"; \
     printf '%s  %s\n' "$node_sha" /tmp/node.tgz | sha256sum -c -; \
     wget -q -O /tmp/npm.tgz https://registry.npmjs.org/npm/-/npm-12.2.3.tgz; \
     printf '%s  %s\n' a2f98d4517bbe89bdca7513a88e78f43a1fd66be1730eaea81f69e18d86d46f3f75d29762e8fdaf42d4de7f8d194b2ebb2a09e9bfa268067591e96796baca7d5 /tmp/npm.tgz | sha512sum -c -; \
@@ -33,7 +33,7 @@ COPY --from=node-distribution /npm /usr/local/lib/node_modules/npm
 
 RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
-    test "$(node --version)" = "v26.13.1" && \
+    test "$(node --version)" = "v26.15.0" && \
     test "$(npm --version)" = "12.2.3" && \
     node -e "if (!process.report.getReport().header.glibcVersionRuntime) process.exit(1)"
 
@@ -60,7 +60,7 @@ ENV PATH="/usr/local/bin:${PATH}"
 
 RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
-    test "$(node --version)" = "v26.13.1" && \
+    test "$(node --version)" = "v26.15.0" && \
     test "$(npm --version)" = "12.2.3" && \
     node -e "if (!process.report.getReport().header.glibcVersionRuntime) process.exit(1)"
 

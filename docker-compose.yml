@@ -30,7 +30,7 @@ services:
 
   # Redis Cache
   redis:
-    image: redis:8.10.2-alpine@sha256:9f8d2d789b9a1d1e3f283f979aa9cbf393373806472e1ccd460e2f9c869b833b
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     container_name: changepreneurship-redis
     restart: unless-stopped
     cpus: 0.5
@@ -226,7 +226,7 @@ services:
   # fixtures can never be written to the application database by accident.
   e2e-config-guard:
     profiles: ["e2e"]
-    image: alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+    image: alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
     restart: "no"
     environment:
       E2E_POSTGRES_PASSWORD: ${E2E_POSTGRES_PASSWORD}
@@ -276,7 +276,7 @@ services:
 
   redis-e2e:
     profiles: ["e2e"]
-    image: redis:8.10.2-alpine@sha256:9f8d2d789b9a1d1e3f283f979aa9cbf393373806472e1ccd460e2f9c869b833b
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     restart: "no"
     cpus: "0.5"
     mem_limit: 256m

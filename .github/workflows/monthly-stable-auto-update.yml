@@ -1,0 +1,133 @@
+name: Monthly Stable Version Auto-Update
+
+on:
+  schedule:
+    - cron: '0 3 1 * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run version check only without modifying files or pushing'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: monthly-stable-auto-update-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  monthly-update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.3'
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: changepreneurship-enhanced/package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          cache: pnpm
+          cache-dependency-path: changepreneurship-enhanced/pnpm-lock.yaml
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+
+      - name: Run monthly stable version updater
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python3 scripts/monthly_version_updater.py --check --json
+            exit 0
+          fi
+          python3 scripts/monthly_version_updater.py --apply --json
+
+      - name: Check for version updates
+        id: diff
+        run: |
+          if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No stable version updates available; exiting cleanly."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run test gate and publish updates
+        if: steps.diff.outputs.changed == 'true' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          python3 scripts/check_onboarding_taxonomy_parity.py && (cd changepreneurship-enhanced && pnpm install --frozen-lockfile && pnpm run test && pnpm run lint)
+          GATE_RC=$?
+          set -e
+
+          MONTH_TAG="$(date -u +%Y-%m)"
+          BRANCH="chore/monthly-stable-update-${MONTH_TAG}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          AUTH_HEADER="Authorization: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git add -A
+
+          if [ "$GATE_RC" -eq 0 ]; then
+            git commit -m "chore(deps): monthly stable version update ${MONTH_TAG}"
+            if git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push origin "HEAD:main"; then
+              echo "Pushed directly to main."
+              exit 0
+            fi
+
+            echo "Direct push rejected; opening PR via branch ${BRANCH}."
+            git checkout -B "${BRANCH}"
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push --force-with-lease origin "${BRANCH}"
+
+            TITLE="chore(deps): monthly stable version update ${MONTH_TAG}"
+            BODY="Automated monthly stable-only update. Test gate passed."
+            if gh pr view "${BRANCH}" --json number >/dev/null 2>&1; then
+              gh pr edit "${BRANCH}" --title "${TITLE}" --body "${BODY}"
+            else
+              gh pr create --base "main" --head "${BRANCH}" \
+                --title "${TITLE}" --body "${BODY}"
+            fi
+            gh pr merge "${BRANCH}" --auto --squash --delete-branch || true
+          else
+            git commit -m "chore(deps): monthly stable update ${MONTH_TAG} (test gate failed)"
+            git checkout -B "${BRANCH}"
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push --force-with-lease origin "${BRANCH}"
+
+            TITLE="chore(deps): monthly update ${MONTH_TAG} (gate exit ${GATE_RC})"
+            BODY=$(cat <<'EOF'
+          Test gate failed for command: python3 scripts/check_onboarding_taxonomy_parity.py && (cd changepreneurship-enhanced && pnpm install --frozen-lockfile && pnpm run test && pnpm run lint)
+          Review workflow logs before merging.
+          EOF
+            )
+            if gh pr view "${BRANCH}" --json number >/dev/null 2>&1; then
+              gh pr edit "${BRANCH}" --title "${TITLE}" --body "${BODY}"
+            else
+              gh pr create --base "main" --head "${BRANCH}" \
+                --title "${TITLE}" --body "${BODY}"
+            fi
+            exit "$GATE_RC"
+          fi

@@ -1,23 +1,23 @@
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS frontend-toolchain
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS frontend-toolchain
 
 ARG TARGETARCH
-RUN apk add --no-cache nodejs-current=26.13.1-r0 && \
-    test "$(node --version)" = "v26.13.1"
+RUN apk add --no-cache nodejs-current=26.15.0-r0 && \
+    test "$(node --version)" = "v26.15.0"
 
 # Use the same native pnpm package selected by the upstream npm installer.
 RUN set -eu; \
     case "$TARGETARCH" in \
-        amd64) platform=linux-x64-musl; integrity=03d274260d11771faa414e2a5edc32493e6db68f483aed738b87c3937e676dce8359a86081b70ab45bd93ca1702f6aa0517197397fff857bfacffb29e9e98ef0 ;; \
-        arm64) platform=linux-arm64-musl; integrity=a4d0b7f24f8efbdd053a36cf3529f0d04edaa6ad4f2939b3ddf15ed5a9a7fa5cacfd4e642fefaece2afc6d18a1a3c38d73203777d114ef076a718d032a48fe24 ;; \
+        amd64) platform=linux-x64-musl; integrity=cd4040c7d408b60957b91d5db3a05808d8bf2be8d8cc8b217ce51971af30adb6ab56ff65e9db1c93b6034d5e4bbbf239b251b9f8df37c28eedc628fd6b3cdd9d ;; \
+        arm64) platform=linux-arm64-musl; integrity=40bc5341d22fe3c621103569aa38d63ced431ce6a5a3498729feb8cb1c05a48b5fd0cd68252f7e0dd1a3d8e281ea0eb964807d440b08995e2b3a5eba666fd5a9 ;; \
         *) echo "Unsupported pnpm platform: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
     archive=/tmp/pnpm.tgz; \
-    wget -q -O "$archive" "https://registry.npmjs.org/@pnpm/exe.$platform/-/exe.$platform-12.15.0.tgz"; \
+    wget -q -O "$archive" "https://registry.npmjs.org/@pnpm/exe.$platform/-/exe.$platform-12.29.0.tgz"; \
     printf '%s  %s\n' "$integrity" "$archive" | sha512sum -c -; \
     mkdir -p /usr/local/share/pnpm; \
     tar -xzf "$archive" -C /usr/local/share/pnpm --strip-components=1; \
     ln -s /usr/local/share/pnpm/pnpm /usr/local/bin/pnpm; \
-    test "$(pnpm --version)" = "12.15.0"; \
+    test "$(pnpm --version)" = "12.29.0"; \
     rm "$archive"
 
 # Multi-stage build for React/Vite frontend
@@ -51,15 +51,15 @@ RUN pnpm build
 
 # Production stage: use nginx's stable channel, not its newer mainline channel.
 # Exact versions fail closed if the repository loses this reviewed package set.
-FROM nginx:1.30.7-alpine3.24-slim@sha256:8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55 AS runtime
+FROM nginx:1.30.9-alpine3.24-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682 AS runtime
 
 RUN apk add --no-cache --upgrade \
         alpine-release=3.24.4-r0 \
-        apk-tools=3.0.9-r0 \
+        apk-tools=3.0.12-r0 \
         ca-certificates-bundle=20261020-r0 \
-        libapk=3.0.9-r0 \
-        libcrypto3=3.5.9-r0 \
-        libssl3=3.5.9-r0 \
+        libapk=3.0.12-r0 \
+        libcrypto3=3.5.10-r0 \
+        libssl3=3.5.10-r0 \
         tzdata=2026f-r0
 
 # Copy custom nginx config

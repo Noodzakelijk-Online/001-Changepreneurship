@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS build
-RUN apk add --no-cache python3 py3-setuptools make git g++ gcompat nodejs=24.22.3-r0 nodejs-dev=24.22.3-r0
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS build
+RUN apk add --no-cache python3 py3-setuptools make git g++ gcompat nodejs=26.15.0-r1 nodejs-dev=26.15.0-r1
 ENV npm_config_nodedir=/usr
 WORKDIR /usr/src/app
 ADD --checksum=sha256:98271f2bbd75d65fe7ff20b1bd4b150ef6aa35f08cbbb72da79fcf878742e168 https://codeload.github.com/redis/RedisInsight/tar.gz/b78f60417892e0d4b723cb4b50ffea12a123b562 /tmp/source.tar.gz
@@ -21,8 +21,8 @@ RUN node -e 'const fs=require("node:fs"); const path="redisinsight/api/package.j
 RUN --mount=type=cache,id=redisinsight-npm,target=/root/.npm,sharing=locked \
     npm ci --prefix redisinsight/api --omit=dev --no-fund --no-audit
 
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-RUN apk add --no-cache nodejs=24.22.3-r0 ca-certificates libcrypto3 libssl3 \
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+RUN apk add --no-cache nodejs=26.15.0-r1 ca-certificates libcrypto3 libssl3 \
     && addgroup -g 1000 node && adduser -D -u 1000 -G node node \
     && mkdir -p /data && chown node:node /data
 ENV NODE_ENV=production RI_SERVE_STATICS=true RI_BUILD_TYPE=DOCKER_ON_PREMISE RI_APP_FOLDER_ABSOLUTE_PATH=/data

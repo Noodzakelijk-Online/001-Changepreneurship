@@ -1,0 +1,7 @@
+{
+  "skip_packages": [
+    "ubuntu",
+    "nginx"
+  ],
+  "notes": "ubuntu:26.04 is the current LTS (27.04 is unreleased devel); nginx:1.30.x is the stable channel (1.31.x is mainline)."
+}

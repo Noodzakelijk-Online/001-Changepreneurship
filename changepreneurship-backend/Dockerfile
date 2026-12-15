@@ -1,21 +1,21 @@
 # syntax=docker/dockerfile:1
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS python-inputs
-ADD --checksum=sha256:8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz /bootstrap/Python-3.15.2.tar.xz
-ADD --checksum=sha256:d162669e3a7811c584b03690eaa11e796ad1d309aa8229d5dfe3cbcd68a90400 https://files.pythonhosted.org/packages/4f/b0/7dba2cb636d7f58e0d74e948ad1afc6b7923e84e82de025e9951a68055db/uv-0.13.5-py3-none-musllinux_1_1_x86_64.whl /bootstrap/wheels/uv-amd64.whl
-ADD --checksum=sha256:2386c2dc9b59fc1d39b1c500e4319d71d3268232eb3b38e29cd6775d6269e8d4 https://files.pythonhosted.org/packages/e8/2e/5bf9acf9d11fb790420e258a875e13bba36bc890858350642aca185efe0e/uv-0.13.5-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl /bootstrap/wheels/uv-arm64.whl
-ADD --checksum=sha256:d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl /bootstrap/wheels/packaging.whl
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS python-inputs
+ADD --checksum=sha256:56662f9aa410e0477977b21dcda5f81884e5e0083c915e7259d2f4ccde4fb1a8 https://www.python.org/ftp/python/3.15.3/Python-3.15.3.tar.xz /bootstrap/Python-3.15.3.tar.xz
+ADD --checksum=sha256:cbcd4a8fac06e9877de0351aca0dc0a5960cbf4fb56a4033cdc294ffa5e63a18 https://files.pythonhosted.org/packages/7c/d5/3eb6498bfbad205c966a9f3512d7d49581cb8f4f9e2e5fccb74ad2805266/uv-0.13.15-py3-none-musllinux_1_1_x86_64.whl /bootstrap/wheels/uv-amd64.whl
+ADD --checksum=sha256:90cdd39dec3db716a6cfcc3b90747c380c47ec5b5996f3c68df472f58ec34e77 https://files.pythonhosted.org/packages/eb/ef/2ebbe782b2304724c8b3db79e7913fec08700491b8b5367c8eb36055b763/uv-0.13.15-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.musllinux_1_1_aarch64.whl /bootstrap/wheels/uv-arm64.whl
+ADD --checksum=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2 https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl /bootstrap/wheels/packaging.whl
 
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS python-toolchain
-ENV PYTHON_VERSION=3.15.2
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS python-toolchain
+ENV PYTHON_VERSION=3.15.3
 
 ENV LANG=C.UTF-8
 ENV PATH="/usr/local/bin:${PATH}"
 
 # Install the application wheels offline without bundling a package installer.
-RUN --mount=type=bind,from=python-inputs,source=/bootstrap/Python-3.15.2.tar.xz,target=/tmp/python.tar.xz \
+RUN --mount=type=bind,from=python-inputs,source=/bootstrap/Python-3.15.3.tar.xz,target=/tmp/python.tar.xz \
     set -eu; \
-    echo '8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de  /tmp/python.tar.xz' | sha256sum -c -; \
-    apk add --no-cache ca-certificates tzdata musl=1.2.6-r3 musl-utils=1.2.6-r3 zlib=1.4-r0; \
+    echo '56662f9aa410e0477977b21dcda5f81884e5e0083c915e7259d2f4ccde4fb1a8  /tmp/python.tar.xz' | sha256sum -c -; \
+    apk add --no-cache ca-certificates tzdata musl=1.2.6-r7 musl-utils=1.2.6-r7 zlib=1.4-r0; \
     apk add --no-cache --virtual .python-build \
         bluez-dev bzip2-dev dpkg dpkg-dev findutils g++ gcc gdbm-dev libc-dev libffi-dev \
         libnsl-dev libtirpc-dev linux-headers make mpdecimal-dev ncurses-dev openssl-dev \
@@ -58,7 +58,7 @@ CMD ["python3"]
 FROM python-toolchain AS uv-tool
 ARG TARGETARCH
 RUN --network=none --mount=type=bind,from=python-inputs,source=/bootstrap/wheels,target=/tmp/bootstrap \
-    python -B -c 'from pathlib import Path; from zipfile import ZipFile; import sys; f = Path("/uv"); f.write_bytes(ZipFile(sys.argv[1]).read("uv-0.13.5.data/scripts/uv")); f.chmod(0o755)' \
+    python -B -c 'from pathlib import Path; from zipfile import ZipFile; import sys; f = Path("/uv"); f.write_bytes(ZipFile(sys.argv[1]).read("uv-0.13.15.data/scripts/uv")); f.chmod(0o755)' \
         "/tmp/bootstrap/uv-${TARGETARCH}.whl"
 
 FROM python-toolchain AS wheels
@@ -85,8 +85,8 @@ ENV PYTHONUNBUFFERED=1 \
 # Alpine 3.24 fixes CVE-2026-107891 in the matching musl and musl-utils packages.
 RUN apk add --no-cache \
     font-dejavu \
-    musl=1.2.6-r3 \
-    musl-utils=1.2.6-r3 \
+    musl=1.2.6-r7 \
+    musl-utils=1.2.6-r7 \
     zlib=1.4-r0 \
     so:libgobject-2.0.so.0 \
     so:libpango-1.0.so.0 \

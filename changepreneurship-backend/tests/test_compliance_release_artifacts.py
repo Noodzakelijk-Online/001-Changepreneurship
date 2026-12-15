@@ -54,11 +54,11 @@ def test_container_inventory_covers_every_built_base_and_service_image():
         if image["kind"] == "source"
     }
     assert source_images == {
-        "alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
+        "alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
         "axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e",
         "ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db",
-        "nginx:1.30.7-alpine3.24-slim@sha256:8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55",
-        "redis:8.10.2-alpine@sha256:9f8d2d789b9a1d1e3f283f979aa9cbf393373806472e1ccd460e2f9c869b833b",
+        "nginx:1.30.9-alpine3.24-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682",
+        "redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2",
     }
     assert all(
         re.search(r"@sha256:[0-9a-f]{64}$", reference)
@@ -170,10 +170,10 @@ def test_container_inventory_covers_every_built_base_and_service_image():
 
 def test_canonical_application_bases_do_not_resolve_to_playwright_tooling():
     frontend_base, frontend_version = generator._canonical_frontend_node_source(ROOT)
-    assert frontend_base.startswith('alpine:3.24.4@sha256:')
-    assert frontend_version == '26.13.1'
+    assert frontend_base.startswith('alpine:3.25.0@sha256:')
+    assert frontend_version == '26.15.0'
     assert generator._canonical_backend_python_source(ROOT) == (
-        "alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf", "3.15.2"
+        "alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc", "3.15.3"
     )
 
 
@@ -464,8 +464,8 @@ def test_compliance_workflow_materializes_and_records_alpine_release_inputs():
     assert "{{.Os}} {{.Architecture}}" in workflow
     assert '"$image_os/$image_architecture" != "$RELEASE_PLATFORM"' in workflow
     assert (
-        "NODE_BASE_IMAGE: alpine:3.24.4@sha256:"
-        "f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+        "NODE_BASE_IMAGE: alpine:3.25.0@sha256:"
+        "69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
     ) in workflow
     assert "pnpm licenses list --prod --json" in workflow
     assert "--node-license-inventory" in workflow

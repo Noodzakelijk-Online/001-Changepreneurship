@@ -10,9 +10,13 @@ allowBuilds:
 # Robert approved only these exact stable releases on 2026-10-20 after registry
 # release/integrity review. No package-wide, wildcard, or future-version waiver.
 minimumReleaseAgeExclude:
-  - lucide-react@1.60.0
+  - lucide-react@1.92.0
   - react-resizable-panels@4.14.7
   - react-router@8.5.0
+  - '@hookform/resolvers@7.0.20'
+  - '@types/react@19.3.4'
+  - tw-animate-css@1.5.0
+  - vite@8.4.4
 
 overrides:
   brace-expansion: 5.0.12

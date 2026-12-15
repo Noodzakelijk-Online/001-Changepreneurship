@@ -36,10 +36,13 @@ export default function builderRetryPlugin() {
       if (retryQuery.test(id) && isRetryableBuilderFile(id, root)) return readFile(id.split('?')[0], 'utf8')
       return null
     },
-    generateBundle(_options, bundle) {
-      if (!audit) return
-      const graph = Object.fromEntries(Object.values(bundle).filter(item => item.type === 'chunk').map(chunk => [chunk.fileName, { imports: chunk.imports, dynamicImports: chunk.dynamicImports, modules: Object.keys(chunk.modules).map(id => id.replaceAll('\\', '/').replace(root.replaceAll('\\', '/') + '/', '')) }]))
-      this.emitFile({ type: 'asset', fileName: '.vite/builder-module-graph.json', source: JSON.stringify(graph, null, 2) })
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        if (!audit) return
+        const graph = Object.fromEntries(Object.values(bundle).filter(item => item.type === 'chunk').map(chunk => [chunk.fileName, { imports: chunk.imports, dynamicImports: chunk.dynamicImports, modules: Object.keys(chunk.modules).map(id => id.replaceAll('\\', '/').replace(root.replaceAll('\\', '/') + '/', '')) }]))
+        this.emitFile({ type: 'asset', fileName: '.vite/builder-module-graph.json', source: JSON.stringify(graph, null, 2) })
+      },
     },
   }
 }

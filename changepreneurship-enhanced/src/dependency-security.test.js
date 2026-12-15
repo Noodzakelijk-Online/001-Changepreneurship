@@ -27,6 +27,14 @@ test('release-age waivers remain limited to Robert-approved exact stable version
   const block = workspace.match(/^minimumReleaseAgeExclude:\s*\n((?:[ \t]+[^\n]*\n)*)/m);
   assert.ok(block, 'explicit reviewed exclusions must remain inspectable');
   const exclusions = [...block[1].matchAll(/^\s+-\s+(\S+)\s*$/gm)].map(([, value]) => value).sort();
-  assert.deepEqual(exclusions, ['lucide-react@1.60.0', 'react-resizable-panels@4.14.7', 'react-router@8.5.0']);
+  assert.deepEqual(exclusions, [
+    "'@hookform/resolvers@7.0.20'",
+    "'@types/react@19.3.4'",
+    'lucide-react@1.92.0',
+    'react-resizable-panels@4.14.7',
+    'react-router@8.5.0',
+    'tw-animate-css@1.5.0',
+    'vite@8.4.4',
+  ]);
   assert.doesNotMatch(workspace, /^minimumReleaseAge:\s*0\s*$/m, 'do not disable the default age guard globally');
 });

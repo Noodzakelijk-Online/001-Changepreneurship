@@ -57,7 +57,7 @@ def redis_server(tmp_path):
             if process.poll() is not None or monotonic() >= deadline:
                 pytest.fail('Disposable Redis did not become ready')
             sleep(0.02)
-        assert client.info('server')['redis_version'] == '8.10.2'
+        assert client.info('server')['redis_version'] == '8.12.2'
         yield process, client, f'redis://127.0.0.1:{port}/0'
     finally:
         client.close()

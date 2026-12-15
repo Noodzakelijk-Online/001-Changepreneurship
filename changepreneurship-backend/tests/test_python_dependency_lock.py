@@ -79,26 +79,26 @@ def test_idna_is_a_direct_pinned_runtime_dependency():
     runtime_requirements = _requirement_lines(BACKEND / "requirements.txt")
     constraints = _requirement_lines(BACKEND / "constraints-py315.txt")
 
-    assert "idna==3.20" in runtime_requirements
-    assert "idna==3.20" in constraints
+    assert "idna==3.22" in runtime_requirements
+    assert "idna==3.22" in constraints
 
 
 def test_security_pins_cover_pdf_runtime_and_offline_container_install():
     from importlib.metadata import version
 
-    assert version('pypdf') == '6.21.4'
-    assert 'pypdf==6.21.4' in _requirement_lines(BACKEND / 'requirements.txt')
+    assert version('pypdf') == '7.4.0'
+    assert 'pypdf==7.4.0' in _requirement_lines(BACKEND / 'requirements.txt')
     for constraint_file in ('constraints-py315.txt',):
-        assert 'pypdf==6.21.4' in _requirement_lines(BACKEND / constraint_file)
+        assert 'pypdf==7.4.0' in _requirement_lines(BACKEND / constraint_file)
         assert 'weasyprint==70.0' in _requirement_lines(BACKEND / constraint_file)
     assert 'WeasyPrint==70.0' in _requirement_lines(BACKEND / 'requirements.txt')
-    assert 'pip==26.2.1' in _requirement_lines(BACKEND / 'constraints-py315.txt')
+    assert 'pip==26.3.1' in _requirement_lines(BACKEND / 'constraints-py315.txt')
     dockerfile = (BACKEND / 'Dockerfile').read_text(encoding='utf-8')
     builder, runtime = dockerfile.split(' AS app-runtime', 1)
     for architecture in ('amd64', 'arm64'):
         assert re.search(
             r'ADD --checksum=sha256:[a-f0-9]{64} '
-            r'https://files\.pythonhosted\.org/\S+/uv-0\.13\.5-\S+\.whl '
+            r'https://files\.pythonhosted\.org/\S+/uv-0\.13\.15-\S+\.whl '
             rf'/bootstrap/wheels/uv-{architecture}\.whl',
             builder,
         )
@@ -107,27 +107,27 @@ def test_security_pins_cover_pdf_runtime_and_offline_container_install():
     assert 'materialize_release_wheels.py' in builder
     assert '/uv pip sync --system --offline --no-index --no-build' in runtime
     assert '--find-links /wheels --require-hashes /tmp/requirements.release.txt' in runtime
-    assert 'pip-26.2.1-py3-none-any.whl' not in dockerfile
+    assert 'pip-26.3.1-py3-none-any.whl' not in dockerfile
     assert 'so:libpango-1.0.so.0' in runtime
     assert 'so:libfontconfig.so.1' in runtime
 
 
 @pytest.mark.parametrize('package,expected', [
-    ('openai', '3.35.1'),
-    ('anthropic', '1.15.0'),
-    ('gunicorn', '26.2.0'),
-    ('sqlalchemy', '2.1.6'),
-    ('redis', '8.1.0'),
-    ('stripe', '16.0.0'),
-    ('httpx', '0.28.1'),
-    ('httpx2', '2.15.1'),
-    ('httpcore2', '2.15.1'),
+    ('openai', '3.69.1'),
+    ('anthropic', '2.21.0'),
+    ('gunicorn', '27.0.1'),
+    ('sqlalchemy', '2.1.10'),
+    ('redis', '8.2.1'),
+    ('stripe', '17.1.0'),
+    ('httpx', '0.29.0'),
+    ('httpx2', '2.18.1'),
+    ('httpcore2', '2.18.1'),
     ('flask-cors', '6.0.5'),
     ('flask-migrate', '4.1.0'),
-    ('click', '8.5.0'),
-    ('idna', '3.20'),
+    ('click', '8.5.1'),
+    ('idna', '3.22'),
     ('brotli', '1.2.1'),
-    ('pypdf', '6.21.4'),
+    ('pypdf', '7.4.0'),
     ('python-dotenv', '1.2.4'),
     ('requests', '2.34.2'),
     ('rich', '15.0.0'),
@@ -177,9 +177,9 @@ def test_backend_install_consumers_use_matching_python_constraints():
         "-c constraints-py315.txt"
     ) in readme
     assert compliance.count("-c changepreneurship-backend/constraints-py315.txt") >= 3
-    assert "python-version: '3.15'" in ci
-    assert "python-version: '3.15'" in mvp_ci
-    assert "python-version: '3.15'" in compliance
+    assert "python-version: '3.15.3'" in ci
+    assert "python-version: '3.15.3'" in mvp_ci
+    assert "python-version: '3.15.3'" in compliance
 
 
 def test_backend_runtime_image_excludes_test_and_build_dependencies():
@@ -189,7 +189,7 @@ def test_backend_runtime_image_excludes_test_and_build_dependencies():
     assert "FROM python-toolchain AS uv-tool" in dockerfile
     assert "FROM python-toolchain AS wheels" in dockerfile
     assert "FROM python-toolchain AS app-runtime" in dockerfile
-    assert "ENV PYTHON_VERSION=3.15.2" in dockerfile
+    assert "ENV PYTHON_VERSION=3.15.3" in dockerfile
     assert "--with-ensurepip=no" in dockerfile
     assert " AS wheels" in dockerfile
     assert " AS runtime" in dockerfile

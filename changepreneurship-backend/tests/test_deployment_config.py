@@ -440,25 +440,25 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
     assert shipping_node
     assert tuple(map(int, shipping_node.group(1).split('.'))) >= tuple(map(int, minimum_node.group(1).split('.')))
     assert re.search(
-        r'^FROM alpine:3\.24\.4@sha256:[0-9a-f]{64} AS frontend-toolchain$',
+        r'^FROM alpine:3\.25\.0@sha256:[0-9a-f]{64} AS frontend-toolchain$',
         dockerfile,
         re.MULTILINE,
     )
     # Upstream calls 1.31 mainline, not stable. Keep the reviewed stable
     # release, Alpine series and verified multi-platform index together.
     assert (
-        'FROM nginx:1.30.7-alpine3.24-slim@sha256:'
-        '8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55'
+        'FROM nginx:1.30.9-alpine3.24-slim@sha256:'
+        '2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682'
         ' AS runtime'
     ) in dockerfile.splitlines()
     assert 'apk upgrade --no-cache' not in dockerfile
     for package_pin in (
         'alpine-release=3.24.4-r0',
-        'apk-tools=3.0.9-r0',
+        'apk-tools=3.0.12-r0',
         'ca-certificates-bundle=20261020-r0',
-        'libapk=3.0.9-r0',
-        'libcrypto3=3.5.9-r0',
-        'libssl3=3.5.9-r0',
+        'libapk=3.0.12-r0',
+        'libcrypto3=3.5.10-r0',
+        'libssl3=3.5.10-r0',
         'tzdata=2026f-r0',
     ):
         assert package_pin in dockerfile
@@ -486,7 +486,7 @@ def test_compliance_node_setup_and_base_match_the_shipping_frontend():
 
     dockerfile = (ROOT / 'changepreneurship-enhanced' / 'Dockerfile').read_text(encoding='utf-8')
     shipping = re.search(
-        r'^FROM (alpine:3\.24\.4@sha256:[0-9a-f]{64}) AS frontend-toolchain$',
+        r'^FROM (alpine:3\.25\.0@sha256:[0-9a-f]{64}) AS frontend-toolchain$',
         dockerfile,
         re.MULTILINE,
     )
@@ -707,7 +707,7 @@ def test_container_dependency_inputs_and_playwright_runtime_are_guarded():
     assert '.env.*' in backend_dockerignore
     assert '.flaskenv' in backend_dockerignore
     assert package_lock['packages']['node_modules/@playwright/test']['version'] == (
-        '1.64.1'
+        '1.66.0'
     )
     for package in (
         'node_modules/@playwright/test',
@@ -892,7 +892,7 @@ def test_compliance_gate_uses_wheel_backed_python_and_audits_all_lockfiles():
     assert 'Flask-Limiter==4.1.1' in requirements.splitlines()
     assert 'Flask-Limiter==3.9.0' not in requirements
     assert '--only-binary=:all:' in workflow
-    assert 'pip==26.2.1' in workflow
+    assert 'pip==26.3.1' in workflow
     assert 'pip-audit==2.10.1' in workflow
     assert (
         '--path "$RUNNER_TEMP/compliance-venv/lib/python3.15/site-packages"'
