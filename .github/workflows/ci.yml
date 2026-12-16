@@ -69,6 +69,10 @@ jobs:
           sudo apt-get install --yes --no-install-recommends ca-certificates postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install --yes --no-install-recommends postgresql-client-19
+          # The runner image preinstalls PostgreSQL 16 binaries; put the 19 client first for this and later steps.
+          echo '/usr/lib/postgresql/19/bin' >> "$GITHUB_PATH"
+          export PATH="/usr/lib/postgresql/19/bin:$PATH"
+          command -v pg_dump pg_restore psql
           psql --version | grep -E '^psql \(PostgreSQL\) 19\.'
           pg_dump --version | grep -E '^pg_dump \(PostgreSQL\) 19\.'
           pg_restore --version | grep -E '^pg_restore \(PostgreSQL\) 19\.'
