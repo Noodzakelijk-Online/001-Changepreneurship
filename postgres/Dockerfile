@@ -2,14 +2,14 @@ FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e2
 
 RUN apk add --no-cache \
         bash tzdata zstd icu-data-full nss_wrapper su-exec \
-        libxml2=2.13.9-r5 postgresql18=18.7-r1 postgresql18-client=18.7-r1 \
-        postgresql18-contrib=18.7-r1 postgresql18-jit=18.7-r1 postgresql18-contrib-jit=18.7-r1
+        libxml2=2.13.9-r5 postgresql19=19.0-r1 postgresql19-client=19.0-r1 \
+        postgresql19-contrib=19.0-r1 postgresql19-jit=19.0-r1 postgresql19-contrib-jit=19.0-r1
 
 ENV LANG=en_US.utf8
-ENV PG_MAJOR=18
-ENV PG_VERSION=18.7
-ENV PGDATA=/var/lib/postgresql/18/docker
-ENV PATH="/usr/libexec/postgresql18:${PATH}"
+ENV PG_MAJOR=19
+ENV PG_VERSION=19.0
+ENV PGDATA=/var/lib/postgresql/19/docker
+ENV PATH="/usr/libexec/postgresql19:${PATH}"
 
 COPY --chmod=0755 docker-entrypoint.sh docker-ensure-initdb.sh /usr/local/bin/
 COPY LICENSE.docker-library-postgres /usr/local/share/doc/docker-library-postgres/LICENSE
@@ -29,8 +29,8 @@ RUN set -eu; \
     test -f "$sample"; \
     sed -i -E "s!^#?(listen_addresses)[[:space:]]*=[[:space:]]*[^[:space:]]*.*!\1 = '*'!" "$sample"; \
     grep -Fx "listen_addresses = '*'" "$sample"; \
-    postgres --version | grep -Fx 'postgres (PostgreSQL) 18.7'; \
-    pg_restore --version | grep -Fx 'pg_restore (PostgreSQL) 18.7'
+    postgres --version | grep -Fx 'postgres (PostgreSQL) 19.0'; \
+    pg_restore --version | grep -Fx 'pg_restore (PostgreSQL) 19.0'
 
 VOLUME /var/lib/postgresql
 STOPSIGNAL SIGINT
