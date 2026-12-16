@@ -16,7 +16,7 @@ RUN go version && go mod download && go mod verify && \
 RUN --network=none go build -p 4 -trimpath -buildvcs=false -mod=readonly -ldflags='-s -w' -o /caddy . && \
     go version -m /caddy >/modules.txt && \
     test "$(awk '$2=="github.com/caddyserver/caddy/v2" {print $3}' /modules.txt)" = v2.11.9 && \
-    test "$(awk '$2=="golang.org/x/net" {print $3}' /modules.txt)" = v0.62.0 && \
+    test "$(awk '$2=="golang.org/x/net" {print $3}' /modules.txt)" = v0.65.0 && \
     test "$(awk '$2=="github.com/go-jose/go-jose/v4" {print $3}' /modules.txt)" = v4.1.9 && \
     ! awk '$2=="github.com/go-jose/go-jose/v3" {found=1} END {exit !found}' /modules.txt && \
     awk '$1=="dep" {n++} END {print "CI_CADDY_LINKED_MODULES",n}' /modules.txt
