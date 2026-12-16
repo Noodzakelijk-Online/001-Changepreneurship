@@ -367,6 +367,8 @@ textarea {
 /* Typography & Section Rhythm */
 .section-space {
   padding-block: clamp(4.25rem, 7vw, 6.5rem);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
 }
 
 .section-divider {
