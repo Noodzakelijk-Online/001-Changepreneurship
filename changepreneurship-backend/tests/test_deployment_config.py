@@ -303,8 +303,8 @@ def test_optional_operator_and_dev_images_are_immutable_and_profile_scoped():
     assert 'basicauth' in admin and 'reverse_proxy redisinsight:5540' in admin
     assert ':latest' not in redisinsight_block
     assert (
-        'image: axllent/mailpit:v1.34.0@sha256:'
-        '23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e'
+        'image: axllent/mailpit:v1.35.1@sha256:'
+        '1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721'
     ) in mailpit_block
     assert 'profiles: ["dev-tools"]' in mailpit_block
     assert '"127.0.0.1:8025:8025"' in mailpit_block
@@ -725,8 +725,9 @@ def test_ci_pins_postgres_clients_and_preserves_playwright_evidence():
     evidence_tail = ci.split('      - name: Upload Playwright evidence', 1)[1]
     evidence_block = evidence_tail.split('\n      - ', 1)[0]
 
-    assert 'postgresql-client-16' in ci
-    assert "pg_dump --version | grep -E '^pg_dump \\(PostgreSQL\\) 16\\.'" in ci
+    assert 'postgresql-client-19' in ci
+    assert 'postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89' in ci
+    assert "pg_dump --version | grep -E '^pg_dump \\(PostgreSQL\\) 19\\.'" in ci
     assert 'if: always()' in evidence_block
     assert 'graphify-out/screenshots' in evidence_block
     assert 'if-no-files-found: error' in evidence_block

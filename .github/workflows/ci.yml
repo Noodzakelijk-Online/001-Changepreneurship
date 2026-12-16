@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 60
     services:
       postgres:
-        image: postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+        image: postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci-backup-restore-password
@@ -63,13 +63,15 @@ jobs:
       - run: python -m pip_audit --strict --no-deps -r constraints-py315.txt
       - name: Verify onboarding taxonomy parity
         run: python ../scripts/check_onboarding_taxonomy_parity.py
-      - name: Install PostgreSQL 16 client tools
+      - name: Install PostgreSQL 19 client tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends postgresql-client-16
-          psql --version | grep -E '^psql \(PostgreSQL\) 16\.'
-          pg_dump --version | grep -E '^pg_dump \(PostgreSQL\) 16\.'
-          pg_restore --version | grep -E '^pg_restore \(PostgreSQL\) 16\.'
+          sudo apt-get install --yes --no-install-recommends ca-certificates postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install --yes --no-install-recommends postgresql-client-19
+          psql --version | grep -E '^psql \(PostgreSQL\) 19\.'
+          pg_dump --version | grep -E '^pg_dump \(PostgreSQL\) 19\.'
+          pg_restore --version | grep -E '^pg_restore \(PostgreSQL\) 19\.'
       - name: Create isolated PostgreSQL migration-path database
         run: >-
           psql
